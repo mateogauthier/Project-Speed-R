@@ -10,7 +10,7 @@ Parser: [`packages/formats/src/nif/`](../../packages/formats/src/nif/).
 - Block sizes are stored, so blocks without a parser can be skipped safely. The parser checks that every block it does decode consumes **exactly** its recorded size, so a field-layout mistake is always reported, never silent.
 - The footer is `u32 count` followed by that many root block references.
 
-Validation status: **all 92,933 blocks in the 892 PS2 NIF/TRK files** either parse exactly or have no parser yet (animation, particles, lights, the game's `SR*` blocks, `NiPS2GeometryStreamer`).
+Validation status: **all 92,933 blocks in the 892 PS2 NIF/TRK files** either parse exactly or have no parser yet (animation, particles, lights and the game's `SR*` blocks).
 
 ## PS2 differences from nif.xml
 
@@ -49,17 +49,38 @@ Bit `0x10000` marks PS2-native data. Three things differ from generic textures:
 
 Unflagged textures are linear, with 4-bit indices packed low nibble first and 16-entry palettes.
 
-### Geometry (`NiPS2GeometryStreamer`) — not decoded yet
+### Geometry (`NiPS2GeometryStreamer`)
 
-In track pieces and props, `NiTriStripsData` holds only the vertex and triangle **counts**: no vertices, strips, normals, UVs or colours. The real geometry is in a single `NiPS2GeometryStreamer` root block per file. Car models also have generic positions and normals, but their **UVs** exist only in the streamer.
+In PS2 files, `NiTriStripsData`/`NiTriShapeData` keep only vertex and triangle **counts**. Car models also keep generic positions and normals, but no UVs. The real vertex data is in one `NiPS2GeometryStreamer` block per file, laid out for upload to the PS2 vector unit. Decoder: [`ps2-geometry.ts`](../../packages/formats/src/nif/ps2-geometry.ts).
 
-First observations (`tracks/t01/models/t01gtunn.nif`: 142 vertices, 80 triangles, 4,242-byte streamer):
+Validated on all 140 streamer blocks (16,644 entries): every block is consumed exactly. Triangle counts match the referenced `NiTriStripsData` in every case. Car positions match their generic vertices exactly, and the normals match the generic normals.
 
-- It starts with a small header (`u32 1`, `u32 0x0f`, …).
-- After that come 16-byte vectors of `float x, y, z` plus a fourth word that is either `0x80000000` or `0x3f800000`. This looks like the PS2 VU convention, where a high bit marks "don't draw" (ADC) at strip restarts.
-- The data starts 2 bytes off 16-byte alignment, so the header is probably 18 bytes long.
+```
+u32 entryCount
+entry × entryCount:
+  ref  data          // NiTriStripsData / NiTriShapeData this geometry belongs to
+  u8   flags         // bit 0 UV, bit 1 normals, bit 2 colours (positions always present)
+  u16  vertexCount   // vertices in GS strip order (shared vertices repeated)
+  u8   ?  u8 ?       // always 0 so far
+  u8   uvSetCount    // 1 or 2
+  u8   ?             // 0x00 or 0x80
+  u8   ?             // non-zero, small; possibly a VU batch count
+  u8   ?  u8 ?       // always 0 so far
+  arrays, each padded to a multiple of 128 bytes:
+    positions  vertexCount × { f32 x, y, z; u32 w }   // w bit 15 = ADC (vertex doesn't draw)
+    uv         uvSetCount × vertexCount × { i16 u, v }  // fixed point, 4096 = 1.0   (flag bit 0)
+    normals    vertexCount × { i8 x, y, z; u8 ? }       // ÷127; 4th byte meaning unknown (bit 1)
+    colours    vertexCount × { u8 r, g, b, a }          // plain 0–255 range                (bit 2)
+```
 
-Next step: map the full layout (header fields, attribute arrays for UVs, colours and normals, and how strips are split) against the counts in the matching `NiTriStripsData` blocks.
+**Triangles** come from the GS strip-kick rule:
+
+- Every vertex without the ADC bit draws a triangle with the two vertices before it.
+- Two ADC vertices in a row start a new strip.
+- Winding alternates within a strip: even positions keep (i−2, i−1, i), odd positions swap the first two. This agrees with the stored normals for 99.8% of triangles.
+- Triangle-list blocks (`NiTriShapeData`) use the same rule with ADC, ADC, draw triplets.
+
+**Axes:** the assets come from Maya and are already **Y-up**, right-handed. Cars are long along Z. No axis conversion is needed for glTF.
 
 ## Wii differences (not handled yet)
 

@@ -171,7 +171,8 @@ Each phase ends with a demo you can check.
 - [x] Texture decoding: PS2 paletted (swizzle, CSM1, alpha) and RGB(A). All 1,202 PS2 textures decode. See [formats/nif.md](formats/nif.md).
 - [x] NIF → glTF export, validated with Khronos' `gltf-validator`.
 - [x] Extractor CLI: `pnpm extract` turns `dumps/*.iso` into `extracted/assets/` plus `manifest.json`. It takes about 1 s.
-- [ ] **Decode `NiPS2GeometryStreamer`.** Track and prop geometry and all PS2 UVs are stored there; until then, tracks export empty and cars export untextured.
+- [x] Decode `NiPS2GeometryStreamer` (PS2 vertex data: positions, UVs, normals, colours, strips). All tracks, props and cars now export with geometry, about 4 M triangles in total.
+- [ ] Bind road textures to track geometry. The `geo/` meshes carry no materials, so the texture assignment presumably comes from the track data (`resources.xml`, `.trk`/`.xds`).
 - [ ] Decode `.trk` (`SRTrackPieceSaveData`, `SRTrackGeometrySaveExtraData`) as far as rendering needs.
 - [ ] XDS: reverse-engineer the header and record layout, and document it in `docs/formats/xds.md`.
 - [ ] `apps/viewer`: browse and orbit any car, track or effect from `extracted/assets/`.

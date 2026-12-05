@@ -59,7 +59,8 @@ Every source file starts with:
   - The header's first fields are always little-endian.
   - PS2 `TexDesc` has extra `PS2 L`/`PS2 K` fields.
   - Texture format bit `0x10000` means GS-swizzled pixels, a CSM1 palette and 0x80-based alpha.
-  - PS2 track and prop geometry, and all UVs, are in `NiPS2GeometryStreamer`, which isn't decoded yet.
+  - PS2 vertex data (positions, UVs, normals, colours) lives in `NiPS2GeometryStreamer`, decoded in `ps2-geometry.ts`.
+  - Assets are Y-up (exported from Maya), so no axis conversion is needed for glTF.
 - NIF parsers must consume each block exactly (block sizes are in the header). A size mismatch means a wrong field layout; fix it, don't loosen the check.
 
 ## Asset sources (decided)
