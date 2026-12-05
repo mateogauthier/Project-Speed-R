@@ -1,0 +1,28 @@
+{
+  "name": "project-speed-r",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@11.17.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "extract": "tsx packages/extractor/src/cli.ts extract",
+    "cli": "tsx packages/extractor/src/cli.ts",
+    "viewer": "pnpm --filter @speed-r/viewer dev"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "gltf-validator": "2.0.0-dev.3.10",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,76 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+A browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii). It is **not an emulator**: it's a new TypeScript engine (renderer, physics, input, game rules, multiplayer) that loads the original game's data, which is extracted from the server operator's own disc. Roadmap, architecture and rationale are in [docs/PLAN.md](docs/PLAN.md).
+
+**Distribution model (user's decision, for private use with friends):** the server runs the extractor on `dumps/` → `extracted/` and serves those assets to authenticated (invited) players. Friends never upload anything. Keep asset serving behind auth. The client loads assets only through an `AssetSource` abstraction, and `formats`/`extractor` stay browser-compatible, so the project can move to in-browser extraction if it ever goes public. Don't re-argue this model unless public release comes up.
+
+**Status:** Phase 1 (asset pipeline) is mostly done. `packages/formats`, `packages/extractor`, `packages/engine` (just `AssetSource` so far) and `apps/viewer` exist; the other packages and apps are still README placeholders.
+
+## Commands
+
+pnpm workspace, Node ≥ 22, TypeScript run directly via `tsx`/Vitest (packages export `src/index.ts`, so there is no build step).
+
+```sh
+pnpm install
+pnpm test                      # all tests (Vitest)
+pnpm vitest run packages/formats/test/nif.test.ts   # one test file
+pnpm vitest run -t "CSM1"      # tests whose name matches
+pnpm typecheck                 # tsc --noEmit over all packages
+pnpm format                    # Prettier (format:check in CI)
+pnpm extract                   # dumps/*.iso -> extracted/assets (+ manifest.json)
+pnpm cli ls <disc.iso|x.zip>   # list a disc image or zip
+pnpm cli nif2glb <in.nif> <out.glb>
+pnpm viewer                    # asset viewer on http://localhost:5173 (needs pnpm extract)
+```
+
+Visual checks: run `pnpm viewer`, then screenshot a view with headless Chromium:
+`chromium-browser --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1400,850 --virtual-time-budget=20000 --screenshot=out.png 'http://localhost:5173/#m=<model.glb>&view=iso'`.
+
+Tests that need real game data (in `extracted/ps2-raw/`) skip themselves when it is absent, so the suite also passes in CI without any game files. Exported glTF is checked with Khronos' `gltf-validator` in tests.
+
+Every source file starts with:
+
+```ts
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Project Speed-R contributors
+```
+
+## Layout
+
+`packages/` holds the libraries: `formats` → `extractor` → `engine` → `game`, plus `server`. `apps/` holds `web` (the game) and `viewer` (the asset browser). Each folder's README states its purpose.
+
+- `packages/formats` must stay free of DOM and Node APIs, so the parsers can run in Node (server-side extraction, now) and in the browser (if the project goes public).
+- Reverse-engineering findings go in `docs/formats/<format>.md`, indexed in [docs/formats/README.md](docs/formats/README.md).
+
+## Game data rules (critical)
+
+- **Never commit, stage or paste game data:** disc images, extracted files, or verbatim XML/Lua copied from the disc. Describe structures instead. `.gitignore` blocks `dumps/*` (except `warning.md`), `extracted/`, disc images and raw asset extensions, but still check what you stage.
+- `dumps/` holds the user's own copies: `Speed Racer PS2.zip` / `Speed Racer Wii.zip` (torrentzip backups), plus the unpacked `.iso` (PS2, `SLUS_218.12`) and `.rvz` (Wii) as working copies. Don't unpack the multi-GB images inside the repo without asking. Ad-hoc inspection goes in a scratch location, and pipeline output goes in `extracted/`.
+- Never embed console encryption keys in the repo.
+
+## PS2 disc facts (verified)
+
+- Game data is in `DATA/PS2.ZIP` (deflate zip). Inside it, `ps2_ps2/` has these subfolders: `game/`, `tracks/t01`–`t06`, `ui/`, `scripts/`, `resourcesets/`, `replays/`.
+- Models, textures and track pieces are Gamebryo NIF **20.3.0.9**. `.trk` files are NIF containers with custom `SR*` blocks.
+- Tuning values (vehicle, AI, cameras) are plain XML. `.xds` is a custom binary format (`XDS!` magic, `MabStream`) that hasn't been decoded yet.
+- Lua 5.0 scripts ship with their source code. Audio is FMOD Ex (`.fsb`/`.fev`), video is Bink 1.
+- The executable is stripped MIPS C++ (no symbols). Use Ghidra with ghidra-emotionengine-reloaded.
+- NIF details are in [docs/formats/nif.md](docs/formats/nif.md). In short:
+  - The header's first fields are always little-endian.
+  - PS2 `TexDesc` has extra `PS2 L`/`PS2 K` fields.
+  - Texture format bit `0x10000` means GS-swizzled pixels, a CSM1 palette and 0x80-based alpha.
+  - PS2 vertex data (positions, UVs, normals, colours) lives in `NiPS2GeometryStreamer`, decoded in `ps2-geometry.ts`.
+  - Assets are Y-up (exported from Maya), so no axis conversion is needed for glTF.
+  - Material colour follows the NiVertexColorProperty modes. Most scenery is pre-lit (emissive-only, vertex colours × texture), so material diffuse is ignored there. Colours are written to glTF as linear.
+- Track road meshes (`tracks/tNN/geo/*.nif`) carry no materials. Textures come from the matching `.trk` segment records and the track's `resources.xml`; see [docs/formats/trk.md](docs/formats/trk.md). Note that `NiLODNode` there means road _segment_, not level of detail.
+- NIF parsers must consume each block exactly (block sizes are in the header). A size mismatch means a wrong field layout; fix it, don't loosen the check.
+
+## Asset sources (decided)
+
+**PS2 is the base, Wii is an optional upgrade layer.** The PS2 dump is required and supplies everything: all 6 tracks, pre-baked road meshes in `tracks/tNN/geo/`, the newer tuning XML and the Lua source. When the Wii dump is present, its textures (higher resolution, plain DDS/TGA files) and denser car models replace the PS2 ones, matched by asset name. The pipeline must work with the PS2 dump alone. The Wii has no baked road geometry (it builds roads at runtime) and no Skorost track. Its NIFs are big-endian and use a custom `SRWiiDisplayList` geometry block. Details are in [docs/formats/disc-layout.md](docs/formats/disc-layout.md).
+
+Extraction for development: PS2 with `7z`. For the Wii, use `dolphin-tool` via Flatpak (`flatpak run --filesystem="$PWD" --command=dolphin-tool org.DolphinEmu.dolphin-emu extract -g ...`). Output goes to `extracted/ps2-raw` and `extracted/wii-raw`.

@@ -1,0 +1,16 @@
+{
+  "name": "@speed-r/extractor",
+  "version": "0.0.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "cli": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@speed-r/formats": "workspace:*"
+  }
+}

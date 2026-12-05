@@ -1,0 +1,89 @@
+# NIF (Gamebryo 20.3.0.9)
+
+The game's models, textures and track pieces use Gamebryo's NIF format, version 20.3.0.9 (user version 0). The exporter strings in the files say Gamebryo 2.3 with the Maya exporter plugin 7.3. The community reference for the general format is niftools' `nif.xml`. This page records what differs from it, and what is specific to this game.
+
+Parser: [`packages/formats/src/nif/`](../../packages/formats/src/nif/).
+
+## Header
+
+- The version, endianness byte, user version and block count are **always little-endian**. Every field after the block count follows the file's endianness (PS2 little-endian, Wii big-endian).
+- Block sizes are stored, so blocks without a parser can be skipped safely. The parser checks that every block it does decode consumes **exactly** its recorded size, so a field-layout mistake is always reported, never silent.
+- The footer is `u32 count` followed by that many root block references.
+
+Validation status: **all 92,933 blocks in the 892 PS2 NIF/TRK files** either parse exactly or have no parser yet (animation, particles, lights and the game's `SR*` blocks).
+
+## PS2 differences from nif.xml
+
+### Texture slots (`TexDesc`)
+
+PS2 files store two extra 16-bit fields after `Flags` in **every** texture slot (`NiTexturingProperty` and shader maps):
+
+| Field                 | Type | Typical value                                        |
+| --------------------- | ---- | ---------------------------------------------------- |
+| Source                | ref  |                                                      |
+| Flags                 | u16  | `0x3400` (bits 0–7 UV set, 8–11 filter, 12–15 clamp) |
+| **PS2 L**             | i16  | `0`                                                  |
+| **PS2 K**             | i16  | `-95` (nif.xml default `-75`)                        |
+| Has Texture Transform | bool |                                                      |
+
+nif.xml lists `PS2 L`/`PS2 K` only up to version 10.4.0.1. The Wii files don't have them. The parser takes a `platform` option (`"ps2"` or `"generic"`) and auto-detects when it is omitted.
+
+### Textures (`NiPixelData` + `NiPalette`)
+
+All 1,202 PS2 textures are embedded. None are external files.
+
+| `pixelFormat`         | Meaning                              | Count |
+| --------------------- | ------------------------------------ | ----- |
+| `0x00003`             | PALA, linear layout, generic palette | 509   |
+| `0x10003`             | PALA, **PS2-native**                 | 662   |
+| `0x10002`             | PAL, PS2-native                      | 17    |
+| `0x00001` / `0x00000` | RGBA32 / RGB24                       | 8 / 6 |
+
+Bit `0x10000` marks PS2-native data. Three things differ from generic textures:
+
+1. **Pixels are swizzled** in the GS memory layout:
+   - 8-bit indices use the standard PSMT8 unswizzle.
+   - 4-bit indices: unpack the nibbles linearly (low nibble first), _then_ apply the PSMT8 unswizzle. The usual PSMT4 algorithm gives garbage here. This was verified visually on UI text.
+2. **256-colour palettes use CSM1 ordering**: in each block of 32 entries, entries 8–15 and 16–23 are swapped.
+3. **Alpha uses the PS2 range**: `0x80` = opaque, so it's rescaled ×2 and clamped.
+
+Unflagged textures are linear, with 4-bit indices packed low nibble first and 16-entry palettes.
+
+### Geometry (`NiPS2GeometryStreamer`)
+
+In PS2 files, `NiTriStripsData`/`NiTriShapeData` keep only vertex and triangle **counts**. Car models also keep generic positions and normals, but no UVs. The real vertex data is in one `NiPS2GeometryStreamer` block per file, laid out for upload to the PS2 vector unit. Decoder: [`ps2-geometry.ts`](../../packages/formats/src/nif/ps2-geometry.ts).
+
+Validated on all 140 streamer blocks (16,644 entries): every block is consumed exactly. Triangle counts match the referenced `NiTriStripsData` in every case. Car positions match their generic vertices exactly, and the normals match the generic normals.
+
+```
+u32 entryCount
+entry × entryCount:
+  ref  data          // NiTriStripsData / NiTriShapeData this geometry belongs to
+  u8   flags         // bit 0 UV, bit 1 normals, bit 2 colours (positions always present)
+  u16  vertexCount   // vertices in GS strip order (shared vertices repeated)
+  u8   ?  u8 ?       // always 0 so far
+  u8   uvSetCount    // 1 or 2
+  u8   ?             // 0x00 or 0x80
+  u8   ?             // non-zero, small; possibly a VU batch count
+  u8   ?  u8 ?       // always 0 so far
+  arrays, each padded to a multiple of 128 bytes:
+    positions  vertexCount × { f32 x, y, z; u32 w }   // w bit 15 = ADC (vertex doesn't draw)
+    uv         uvSetCount × vertexCount × { i16 u, v }  // fixed point, 4096 = 1.0   (flag bit 0)
+    normals    vertexCount × { i8 x, y, z; u8 ? }       // ÷127; 4th byte meaning unknown (bit 1)
+    colours    vertexCount × { u8 r, g, b, a }          // plain 0–255 range                (bit 2)
+```
+
+**Triangles** come from the GS strip-kick rule:
+
+- Every vertex without the ADC bit draws a triangle with the two vertices before it.
+- Two ADC vertices in a row start a new strip.
+- Winding alternates within a strip: even positions keep (i−2, i−1, i), odd positions swap the first two. This agrees with the stored normals for 99.8% of triangles.
+- Triangle-list blocks (`NiTriShapeData`) use the same rule with ADC, ADC, draw triplets.
+
+**Axes:** the assets come from Maya and are already **Y-up**, right-handed. Cars are long along Z. No axis conversion is needed for glTF.
+
+## Wii differences (not handled yet)
+
+- `NiTriStripsData` and `NiPersistentSrcTextureRendererData` don't match the generic layout (3,742 and 718 blocks fail validation).
+- Geometry is in the custom `SRWiiDisplayList` block (GX display lists).
+- Many textures are external `.dds`/`.tga` files next to the models. These are the main value of the Wii upgrade layer and are simple to read.
