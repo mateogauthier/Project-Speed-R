@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Project Speed-R contributors
+
+import type RAPIER from "@dimforge/rapier3d-compat";
+import type { Vehicle, VehicleControls } from "./vehicle.ts";
+
+/** Physics rate. Fixed, so results don't depend on the display's frame rate. */
+export const STEP = 1 / 60;
+/** At most this many steps per frame, so a stalled tab doesn't spiral. */
+const MAX_STEPS = 5;
+
+/** Advances the world in fixed steps; returns the leftover fraction of a step (for interpolation). */
+export class Simulation {
+  private accumulator = 0;
+
+  constructor(
+    readonly world: RAPIER.World,
+    readonly vehicles: Vehicle[],
+  ) {
+    world.timestep = STEP;
+  }
+
+  advance(frameSeconds: number, controls: (vehicle: Vehicle) => VehicleControls): number {
+    this.accumulator = Math.min(this.accumulator + frameSeconds, STEP * MAX_STEPS);
+    while (this.accumulator >= STEP) {
+      this.step(controls);
+      this.accumulator -= STEP;
+    }
+    return this.accumulator / STEP;
+  }
+
+  step(controls: (vehicle: Vehicle) => VehicleControls): void {
+    for (const v of this.vehicles) v.update(STEP, controls(v));
+    this.world.step();
+    for (const v of this.vehicles) v.afterStep();
+  }
+}
