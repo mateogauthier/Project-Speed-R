@@ -61,6 +61,7 @@ Every source file starts with:
   - Texture format bit `0x10000` means GS-swizzled pixels, a CSM1 palette and 0x80-based alpha.
   - PS2 vertex data (positions, UVs, normals, colours) lives in `NiPS2GeometryStreamer`, decoded in `ps2-geometry.ts`.
   - Assets are Y-up (exported from Maya), so no axis conversion is needed for glTF.
+- Track road meshes (`tracks/tNN/geo/*.nif`) carry no materials. Textures come from the matching `.trk` segment records and the track's `resources.xml`; see [docs/formats/trk.md](docs/formats/trk.md). Note that `NiLODNode` there means road _segment_, not level of detail.
 - NIF parsers must consume each block exactly (block sizes are in the header). A size mismatch means a wrong field layout; fix it, don't loosen the check.
 
 ## Asset sources (decided)

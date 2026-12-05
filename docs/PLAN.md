@@ -172,8 +172,7 @@ Each phase ends with a demo you can check.
 - [x] NIF → glTF export, validated with Khronos' `gltf-validator`.
 - [x] Extractor CLI: `pnpm extract` turns `dumps/*.iso` into `extracted/assets/` plus `manifest.json`. It takes about 1 s.
 - [x] Decode `NiPS2GeometryStreamer` (PS2 vertex data: positions, UVs, normals, colours, strips). All tracks, props and cars now export with geometry, about 4 M triangles in total.
-- [ ] Bind road textures to track geometry. The `geo/` meshes carry no materials, so the texture assignment presumably comes from the track data (`resources.xml`, `.trk`/`.xds`).
-- [ ] Decode `.trk` (`SRTrackPieceSaveData`, `SRTrackGeometrySaveExtraData`) as far as rendering needs.
+- [x] Bind road textures to track geometry. The `.trk` segment records give each segment's surface (road, start grid, tunnel) and V repeat factor, and `resources.xml` maps surfaces to textures. See [formats/trk.md](formats/trk.md). The UV scales are derived visually; confirm them against PCSX2.
 - [ ] XDS: reverse-engineer the header and record layout, and document it in `docs/formats/xds.md`.
 - [ ] `apps/viewer`: browse and orbit any car, track or effect from `extracted/assets/`.
 - **Demo:** the Mach 6 and the Thunderhead track rendered in a browser, served from `extracted/assets/`.
