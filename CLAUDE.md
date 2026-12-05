@@ -56,7 +56,7 @@ Every source file starts with:
 
 - Game data is in `DATA/PS2.ZIP` (deflate zip). Inside it, `ps2_ps2/` has these subfolders: `game/`, `tracks/t01`–`t06`, `ui/`, `scripts/`, `resourcesets/`, `replays/`.
 - Models, textures and track pieces are Gamebryo NIF **20.3.0.9**. `.trk` files are NIF containers with custom `SR*` blocks.
-- Tuning values (vehicle, AI, cameras) are plain XML. `.xds` is a custom binary format (`XDS!` magic, `MabStream`) that hasn't been decoded yet.
+- Tuning values (vehicle, AI, cameras) are plain XML. `.xds` is the game's binary data format ("MabStream"): raw C++ structs plus string/array tails, with struct sizes _inferred_ by `parseXds`. See [docs/formats/xds.md](docs/formats/xds.md). The extractor writes `<file>.xds.json` (generic view with guessed fields) and typed `game/tracks.json` / `game/vehicles.json`. Add new typed decoders in `xds-registries.ts`.
 - Lua 5.0 scripts ship with their source code. Audio is FMOD Ex (`.fsb`/`.fev`), video is Bink 1.
 - The executable is stripped MIPS C++ (no symbols). Use Ghidra with ghidra-emotionengine-reloaded.
 - NIF details are in [docs/formats/nif.md](docs/formats/nif.md). In short:
