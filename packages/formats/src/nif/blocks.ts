@@ -7,6 +7,7 @@
  */
 
 import { BinaryReader } from "../binary.ts";
+import { readPs2GeometryStreamer, type NiPS2GeometryStreamer } from "./ps2-geometry.ts";
 
 /** A reference to another block by index, or -1 for none. */
 export type Ref = number;
@@ -539,7 +540,8 @@ export type NifBlock =
   | NiSourceTexture
   | NiPixelData
   | NiPalette
-  | NiExtraData;
+  | NiExtraData
+  | NiPS2GeometryStreamer;
 
 type BlockParser = (r: NifReader) => NifBlock;
 
@@ -567,6 +569,7 @@ export const BLOCK_PARSERS: Readonly<Record<string, BlockParser>> = {
   NiPixelData: (r) => readPixelData(r, "NiPixelData"),
   NiPersistentSrcTextureRendererData: (r) => readPixelData(r, "NiPersistentSrcTextureRendererData"),
   NiPalette: readPalette,
+  NiPS2GeometryStreamer: readPs2GeometryStreamer,
   NiStringExtraData: (r) => readExtraData(r, "NiStringExtraData"),
   NiIntegerExtraData: (r) => readExtraData(r, "NiIntegerExtraData"),
   NiBooleanExtraData: (r) => readExtraData(r, "NiBooleanExtraData"),
