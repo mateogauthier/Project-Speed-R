@@ -4,8 +4,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { validateBytes } from "gltf-validator";
-import { describe, expect, it } from "vitest";
-import { decodeTrackLayout, parseXds } from "@speed-r/formats";
+import { beforeAll, describe, expect, it } from "vitest";
+import { decodeTrackLayout, parseXds, type TrackLayout } from "@speed-r/formats";
 import { trackLayoutDebugGlb, trackLayoutJson } from "../src/index.ts";
 
 const T01 = resolve(
@@ -14,7 +14,11 @@ const T01 = resolve(
 );
 
 describe.skipIf(!existsSync(T01))("track layout outputs (PS2 game data)", () => {
-  const track = decodeTrackLayout(parseXds(readFileSync(T01)));
+  // Read in beforeAll, not the describe body: the body runs during collection even when skipped.
+  let track: TrackLayout;
+  beforeAll(() => {
+    track = decodeTrackLayout(parseXds(readFileSync(T01)));
+  });
 
   it("resolves a path and lap length for every layout", () => {
     const json = trackLayoutJson(track);

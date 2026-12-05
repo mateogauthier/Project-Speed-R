@@ -59,7 +59,7 @@ Useful external tools are listed in [docs/PLAN.md §6](docs/PLAN.md#6-what-we-ne
 - TypeScript, strict mode, formatted by Prettier (100 columns).
 - `packages/formats` must stay free of DOM and Node APIs, so the parsers can also run in a browser.
 - Assets are loaded only through `AssetSource` (`packages/engine`), never through hard-coded URLs.
-- Tests live in `packages/*/test/`. Use synthetic data (see `Bytes` in `packages/formats/test/helpers.ts`) for unit tests, and `describe.skipIf(!hasPs2Data)` for tests on real data.
+- Tests live in `packages/*/test/`. Use synthetic data (see `Bytes` in `packages/formats/test/helpers.ts`) for unit tests, and `describe.skipIf(!hasPs2Data)` for tests on real data. Read game files inside `it`/`beforeAll`, never directly in a `describe` body: the body runs during collection even when the block is skipped, which breaks CI (no game data there).
 
 ## Commits and pull requests
 
