@@ -2,8 +2,12 @@
 // Copyright (C) 2026 Project Speed-R contributors
 
 import {
+  decodeTrackRegistry,
+  decodeVehicleRegistry,
   nif,
   openIso9660,
+  parseXds,
+  xdsToJson,
   openZip,
   type AssetManifest,
   type AssetManifestEntry,
@@ -143,8 +147,52 @@ export async function extractPs2(
             : "other";
       await options.write(relative, data);
       manifest.entries.push({ path: relative, source: entry.path, kind, bytes: data.byteLength });
+      if (ext === "xds") {
+        for (const out of await convertXds(relative, data)) {
+          await options.write(out.path, out.data);
+          const item: AssetManifestEntry = {
+            path: out.path,
+            source: entry.path,
+            kind: "data",
+            bytes: out.data.byteLength,
+          };
+          if (out.warning) item.warnings = [out.warning];
+          manifest.entries.push(item);
+        }
+      }
     }
   }
   options.onProgress?.(entries.length, entries.length, "");
   return manifest;
+}
+
+const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 1));
+
+/** Typed decoders for XDS files whose layout is known, keyed by path. */
+const XDS_DECODERS: Record<
+  string,
+  { output: string; decode: typeof decodeTrackRegistry | typeof decodeVehicleRegistry }
+> = {
+  "game/track_registry.xds": { output: "game/tracks.json", decode: decodeTrackRegistry },
+  "game/vehicle_registry.xds": { output: "game/vehicles.json", decode: decodeVehicleRegistry },
+};
+
+/**
+ * Converts an XDS file to JSON: a generic view of every file (`<name>.xds.json`, object tree with
+ * guessed fields) plus a typed view for files with a known layout.
+ */
+async function convertXds(
+  path: string,
+  data: Uint8Array,
+): Promise<{ path: string; data: Uint8Array; warning?: string }[]> {
+  let file;
+  try {
+    file = parseXds(data);
+  } catch (err) {
+    return [{ path: `${path}.json`, data: json(null), warning: `xds: ${(err as Error).message}` }];
+  }
+  const out = [{ path: `${path}.json`, data: json(xdsToJson(file)) }];
+  const typed = XDS_DECODERS[path.toLowerCase()];
+  if (typed) out.push({ path: typed.output, data: json(typed.decode(file)) });
+  return out;
 }
