@@ -30,4 +30,10 @@ A browser-based engine for *Speed Racer: The Videogame* (2008, PS2/Wii). It is *
 - Tuning values (vehicle, AI, cameras) are plain XML. `.xds` is a custom binary format (`XDS!` magic, `MabStream`) that hasn't been decoded yet.
 - Lua 5.0 scripts ship with their source code. Audio is FMOD Ex (`.fsb`/`.fev`), video is Bink 1.
 - The executable is stripped MIPS C++ (no symbols). Use Ghidra with ghidra-emotionengine-reloaded.
-- The Wii disc hasn't been inspected yet. It's expected to use the same engine, but big-endian and with GX texture formats.
+- NIF header quirk: version, endianness byte, user version and block count are always little-endian. Every field after them follows the file's endianness.
+
+## Asset sources (decided)
+
+**PS2 is the base, Wii is an optional upgrade layer.** The PS2 dump is required and supplies everything: all 6 tracks, pre-baked road meshes in `tracks/tNN/geo/`, the newer tuning XML and the Lua source. When the Wii dump is present, its textures (higher resolution, plain DDS/TGA files) and denser car models replace the PS2 ones, matched by asset name. The pipeline must work with the PS2 dump alone. The Wii has no baked road geometry (it builds roads at runtime) and no Skorost track. Its NIFs are big-endian and use a custom `SRWiiDisplayList` geometry block. Details are in [docs/formats/disc-layout.md](docs/formats/disc-layout.md).
+
+Extraction for development: PS2 with `7z`. For the Wii, use `dolphin-tool` via Flatpak (`flatpak run --filesystem="$PWD" --command=dolphin-tool org.DolphinEmu.dolphin-emu extract -g ...`). Output goes to `extracted/ps2-raw` and `extracted/wii-raw`.

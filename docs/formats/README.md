@@ -4,7 +4,7 @@ One document per format, covering what we know about it, how we found out, and w
 
 | Format | Doc | Status |
 |---|---|---|
-| Disc layout (PS2 / Wii) | `disc-layout.md` | PS2 surveyed (see [PLAN.md §1](../PLAN.md#1-what-the-discs-contain-recon-2026-12-05)); Wii pending |
+| Disc layout (PS2 / Wii) | [disc-layout.md](disc-layout.md) | Both surveyed and compared |
 | NIF (Gamebryo 20.3.0.9) | `nif.md` | Documented upstream by niftools; game-specific blocks TBD |
 | XDS (`XDS!` / `MabStream`) | `xds.md` | Unknown |
 | TRK (`SRTrackPieceSaveData`) | `trk.md` | Unknown |

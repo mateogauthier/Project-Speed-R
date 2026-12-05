@@ -51,6 +51,8 @@ Feasibility of each goal under approach C:
 
 ### PS2 or Wii?
 
+> **Update (Phase 0 results):** measured in [formats/disc-layout.md](formats/disc-layout.md). The Wii has higher-resolution textures (up to 1024²) and about 2× denser car models. Only the PS2 has baked road geometry and the sixth track (Skorost); the Wii generates its roads at runtime. **Decided: PS2 base plus a Wii upgrade layer.** The notes below are the original pre-survey expectations.
+
 - **Start with the PS2 disc.** It's a plain ISO9660 image, the data is unencrypted and in a zip, its files use little-endian byte order (easy for JavaScript), and it's already inspected.
 - **Add the Wii disc as a second source** once Phase 0 confirms it. Expected differences, not yet verified:
   - Wii discs are encrypted, and `.rvz` is a Dolphin-specific compressed format, so the browser can't open them directly.
@@ -154,10 +156,10 @@ Each phase ends with a demo you can check.
 
 ### Phase 0 — Groundwork & recon
 - [x] Add a `.gitignore` covering `dumps/*` (except `warning.md`), `extracted/`, disc images and raw asset formats.
-- [ ] Install the tools listed in §6.
-- [ ] Extract the Wii disc: `dolphin-tool extract`, or Dolphin → right-click → Extract Entire Disc.
-- [ ] Write `docs/formats/disc-layout.md` comparing the two discs: file lists, track and car counts, texture resolutions, polygon counts, endianness, and texture formats.
-- [ ] Decide which version is the primary asset source.
+- [x] Install Dolphin (Flatpak) for `dolphin-tool`. The other tools in §6 aren't needed until Phase 1–2.
+- [x] Extract both discs to `extracted/ps2-raw` and `extracted/wii-raw`.
+- [x] Write [docs/formats/disc-layout.md](formats/disc-layout.md) comparing the two discs.
+- [x] Decide the primary asset source. **Decided (2026-12-05): PS2 base plus a Wii upgrade layer.** The PS2 dump is required and supplies the complete game. The Wii dump is optional and, when present, replaces textures and car models matched by asset name. Reason: only the PS2 has baked road geometry and the sixth track.
 - **Demo:** a written comparison of PS2 and Wii assets, with numbers.
 
 ### Phase 1 — Asset pipeline & viewer
