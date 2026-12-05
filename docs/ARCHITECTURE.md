@@ -23,20 +23,27 @@ formats: openIso9660 ──► DATA/PS2.ZIP ──► openZip ──► entries 
 extracted/assets/  + manifest.json               gitignored; served by the operator
    │  AssetSource (engine): HttpAssetSource today
    ▼
-apps/viewer (three.js)                           dev tool; the game client comes in Phase 2
+   ├──► apps/viewer (three.js)                   dev tool: browse models
+   └──► apps/web (three.js + Rapier)             drivable prototype:
+          layout.json ─► TrackGuide (driving line)
+          geo/*.glb + physics/*.physics.json ─► Rapier world (static colliders)
+          vehicle_settings_*.xml ─► VehicleTuning ─► Vehicle (ray-cast suspension)
+          cameras.xml ─► ChaseCamera;  keyboard/gamepads ─► InputManager ─► prompts
 ```
 
 ## Packages
 
-| Package              | Role                                                                                                           | Depends on        | Runs in                                                             |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------- |
-| `@speed-r/formats`   | Parsers: ISO9660, zip, PNG encoder, NIF (+ PS2 textures, geometry streamer, track blocks), XDS, manifest types | —                 | Node and browser (no DOM/Node APIs)                                 |
-| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, CLI (`pnpm extract`, `pnpm cli`)         | formats           | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
-| `@speed-r/engine`    | `AssetSource` / `HttpAssetSource`; later renderer, physics, input, audio                                       | formats           | browser                                                             |
-| `apps/viewer`        | Model browser (Vite + three.js)                                                                                | engine, formats   | browser; dev server on localhost                                    |
-| `tools/`             | Inspection scripts for reverse-engineering                                                                     | formats (by path) | Node                                                                |
+| Package              | Role                                                                                                           | Depends on             | Runs in                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
+| `@speed-r/formats`   | Parsers: ISO9660, zip, PNG encoder, NIF (+ PS2 textures, geometry streamer, track blocks), XDS, manifest types | —                      | Node and browser (no DOM/Node APIs)                                 |
+| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, CLI (`pnpm extract`, `pnpm cli`)         | formats                | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
+| `@speed-r/engine`    | `AssetSource` / `HttpAssetSource`, input (keyboard, gamepads, rebinding), button prompts, chase camera         | formats, three         | browser (input logic testable in Node)                              |
+| `@speed-r/game`      | Track guide, Rapier world and colliders, vehicle handling, fixed-step simulation, autopilot                    | formats, three, Rapier | Node and browser                                                    |
+| `apps/viewer`        | Model browser (Vite + three.js)                                                                                | engine, formats        | browser; dev server on localhost                                    |
+| `apps/web`           | Drivable prototype: menus, HUD, main loop                                                                      | engine, game, formats  | browser; dev server on localhost                                    |
+| `tools/`             | Inspection scripts for reverse-engineering                                                                     | formats (by path)      | Node                                                                |
 
-Each package exports its TypeScript source directly (`"exports": "./src/index.ts"`). There is no build step except the viewer's Vite build.
+Each package exports its TypeScript source directly (`"exports": "./src/index.ts"`). There is no build step except the Vite builds of the two apps.
 
 ## Key design points
 
@@ -58,3 +65,6 @@ Each package exports its TypeScript source directly (`"exports": "./src/index.ts
 | Name the fields of an XDS file          | `pnpm tool:xds tree <file>`, then a decoder in `packages/formats/src/xds-registries.ts`, wired into `XDS_DECODERS` in `packages/extractor/src/ps2.ts` |
 | New output written during extraction    | `packages/extractor/src/ps2.ts`                                                                                                                       |
 | Viewer features                         | `apps/viewer/src/main.ts`                                                                                                                             |
+| Handling                                | `packages/game/src/vehicle.ts` (keys read in `tuning.ts`); see [vehicle-physics.md](vehicle-physics.md)                                               |
+| Controls, prompts                       | `packages/engine/src/input.ts`, `glyphs.ts`                                                                                                           |
+| Game client (menus, HUD, loading)       | `apps/web/src/main.ts`                                                                                                                                |

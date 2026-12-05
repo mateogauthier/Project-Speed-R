@@ -2,7 +2,7 @@
 
 An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii), with online multiplayer, modern graphics, and button prompts that match your controller.
 
-> **Status: planning / pre-alpha.** Nothing is playable yet. See the [roadmap](docs/PLAN.md).
+> **Status: pre-alpha.** A drivable prototype runs in the browser (any car, any track, approximate handling); there are no races yet. See the [roadmap](docs/PLAN.md).
 
 ## No game files included
 
@@ -25,11 +25,11 @@ The approach is the same as projects like OpenMW: the original content, running 
 packages/
   formats/     parsers for the game's file formats (ISO, zip, NIF, XDS, TRK, FSB)
   extractor/   disc image → normalized assets (runs on the server)
-  engine/      asset loading (AssetSource); later renderer, physics, input, audio
-  game/        Speed Racer rules: racing, boost, car-fu, AI, HUD, menus
+  engine/      asset loading (AssetSource), input and button prompts, chase camera
+  game/        driving line, physics world, handling; later racing, boost, car-fu, AI
   server/      serves the app + extracted assets to invited players; multiplayer
 apps/
-  web/         the playable site
+  web/         the game (drivable prototype for now)
   viewer/      dev tool for browsing extracted models
 tools/         inspection scripts for reverse-engineering
 docs/
@@ -46,7 +46,7 @@ Requires Node.js 22+ and pnpm.
 
 1. Put your own disc image(s) in [`dumps/`](dumps/warning.md). The PS2 version (`SLUS_218.12`) is the primary target; `pnpm cli verify` checks it.
 2. `pnpm install`, then `pnpm extract` to convert the disc into `extracted/assets/`.
-3. `pnpm viewer` to browse the extracted models at http://localhost:5173.
+3. `pnpm viewer` to browse the extracted models at http://localhost:5173, or `pnpm web` to drive at http://localhost:5174.
 4. `pnpm test` runs the test suite. Tests that need game data skip themselves if it's absent.
 
 More reading:

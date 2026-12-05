@@ -8,7 +8,7 @@ A browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii). It is *
 
 **Distribution model (user's decision, for private use with friends):** the server runs the extractor on `dumps/` → `extracted/` and serves those assets to authenticated (invited) players. Friends never upload anything. Keep asset serving behind auth. The client loads assets only through an `AssetSource` abstraction, and `formats`/`extractor` stay browser-compatible, so the project can move to in-browser extraction if it ever goes public. Don't re-argue this model unless public release comes up.
 
-**Status:** Phase 1 (asset pipeline) is mostly done. `packages/formats`, `packages/extractor`, `packages/engine` (just `AssetSource` so far) and `apps/viewer` exist; the other packages and apps are still README placeholders.
+**Status:** Phase 1 (asset pipeline) is mostly done; Phase 2 has a drivable prototype. `packages/formats`, `packages/extractor`, `packages/engine` (assets, input, prompts, chase camera), `packages/game` (driving line, Rapier world, handling) and `apps/viewer` / `apps/web` exist; `packages/server` is still a README placeholder.
 
 ## Commands
 
@@ -25,12 +25,13 @@ pnpm extract                   # dumps/*.iso -> extracted/assets (+ manifest.jso
 pnpm cli ls <disc.iso|x.zip>   # list a disc image or zip
 pnpm cli nif2glb <in.nif> <out.glb>
 pnpm viewer                    # asset viewer on http://localhost:5173 (needs pnpm extract)
+pnpm web                       # drivable prototype on http://localhost:5174 (needs pnpm extract)
 pnpm cli verify                # hash the PS2 image against the known dump
 pnpm tool:nif survey|tree|block|textures ...   # NIF inspection (tools/)
 pnpm tool:xds survey|tree ...                  # XDS inspection (tools/)
 ```
 
-Visual checks: run `pnpm viewer`, then `tools/screenshot.sh out.png 'm=<model.glb>&view=iso'` (headless Chromium).
+Visual checks: run `pnpm viewer`, then `tools/screenshot.sh out.png 'm=<model.glb>&view=iso'` (headless Chromium). For the game: `pnpm web`, then `PORT=5174 BUDGET=120000 tools/screenshot.sh out.png 't=t01&l=short&car=mach_6&go&at=800'`. Software WebGL manages only a few frames, so use the data tests for driving behaviour.
 
 CI (`.github/workflows/ci.yml`) runs typecheck, format check, tests (without game data), the viewer build and a no-game-data guard. Human-facing rules and workflow are in [CONTRIBUTING.md](CONTRIBUTING.md); the code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Keep both current when conventions or structure change.
 
@@ -73,6 +74,8 @@ Every source file starts with:
 - Track road meshes (`tracks/tNN/geo/*.nif`) carry no materials. Textures come from the matching `.trk` segment records and the track's `resources.xml`; see [docs/formats/trk.md](docs/formats/trk.md). Note that `NiLODNode` there means road _segment_, not level of detail.
 - Track layouts (`tNN.xds`, see [docs/formats/track-layout.md](docs/formats/track-layout.md)): Hermite spline pieces + joins. Use `layoutPath` for a layout's driving order. Its join order comes from the data, but spline/direction come from geometry because join connector numbers aren't branch indices. Each baked `geo/*.nif` holds the whole network, not one layout.
 - Environment physics (`physics/*.xds`, see [docs/formats/physics.md](docs/formats/physics.md)): one 100-byte shape struct for all types. Heightfield samples are **signed** int16; rotations apply X then Y then Z; boxes store half extents. The last two are derived from evidence, so recheck them when collisions are implemented.
+- Settings XML (`vehicle_settings_*.xml`, `cameras.xml`; see [docs/formats/settings-xml.md](docs/formats/settings-xml.md)): flat, attribute-free XML, parsed without a DOM. `world_settings.xml` shows the original uses ODE. The handling formulas are unknown. The prototype's model ([docs/vehicle-physics.md](docs/vehicle-physics.md)) is our approximation, so name every non-game constant in `vehicle.ts`. Cars face −Z.
+- The spline `up` doesn't include all the road banking (up to ~0.5 rad off on Thunderhead). Grounded logic must use ray-cast road normals.
 - NIF parsers must consume each block exactly (block sizes are in the header). A size mismatch means a wrong field layout; fix it, don't loosen the check.
 
 ## Asset sources (decided)

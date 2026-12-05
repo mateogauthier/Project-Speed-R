@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Speed-R</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <div id="hud" hidden>
+      <div id="speed"><span id="speed-value">0</span><small>km/h</small></div>
+      <div id="progress"></div>
+      <div id="prompts" aria-label="Controls"></div>
+    </div>
+
+    <div id="menu" class="overlay">
+      <form id="setup" class="panel">
+        <h1>Speed-R <small>drivable prototype</small></h1>
+        <div class="field">
+          <label for="track">Track</label>
+          <select id="track"></select>
+        </div>
+        <div class="field">
+          <label for="layout">Layout</label>
+          <select id="layout">
+            <option value="short">Short</option>
+            <option value="medium">Medium</option>
+            <option value="long">Long</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="car">Car</label>
+          <select id="car"></select>
+        </div>
+        <div class="field">
+          <label for="class">Class</label>
+          <select id="class">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+          </select>
+        </div>
+        <div class="buttons">
+          <button id="start" type="submit">Drive</button>
+          <button id="open-controls" type="button">Controls</button>
+        </div>
+        <p id="device" class="muted"></p>
+      </form>
+    </div>
+
+    <div id="pause" class="overlay" hidden>
+      <div class="panel">
+        <h2>Paused</h2>
+        <div class="buttons vertical">
+          <button id="resume" type="button">Resume</button>
+          <button id="pause-controls" type="button">Controls</button>
+          <button id="quit" type="button">Change track or car</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="controls" class="overlay" hidden>
+      <div class="panel wide">
+        <h2>Controls</h2>
+        <p class="muted">Click a binding, then press the key or button to use.</p>
+        <table id="bindings">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>Keyboard</th>
+              <th>Gamepad</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="buttons">
+          <button id="reset-bindings" type="button">Restore defaults</button>
+          <button id="close-controls" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

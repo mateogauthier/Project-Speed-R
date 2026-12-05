@@ -176,7 +176,7 @@ Each phase ends with a demo you can check.
 - [x] XDS: header and object structure decoded for every file, PS2 and Wii (struct sizes inferred). Typed decoders for the track and vehicle registries, and a generic JSON view of every file. See [formats/xds.md](formats/xds.md).
 - [x] Track layouts (`tNN.xds`): spline pieces, joins, short/medium/long loops, scenery placement. Every layout resolves to a closed driving path. See [formats/track-layout.md](formats/track-layout.md).
 - [x] Environment physics: boxes, capsules, spheres, convex hulls and terrain heightfields, with debug overlays. See [formats/physics.md](formats/physics.md).
-- [ ] Remaining for Phase 2: road profiles (`profile_dictionary.xds`), start/finish and grid positions.
+- [ ] Remaining: road profiles (`profile_dictionary.xds`), start/finish and grid positions.
 - [x] `apps/viewer`: browse and orbit any car, track or scenery model from `extracted/assets/` (Vite + three.js, through `AssetSource`). Views are stored in the URL.
 - [x] Material fidelity: Gamebryo vertex-colour modes (pre-lit vs lit) and sRGB→linear colours in the glTF export.
 - **Demo:** ✅ the Mach 6 and the Thunderhead track rendered in a browser, served from `extracted/assets/`.
@@ -184,12 +184,13 @@ Each phase ends with a demo you can check.
 
 ### Phase 2 — Drivable prototype
 
-- [ ] Load the track visuals and collision mesh (`*_colr.nif`, physics XDS).
-- [ ] Build the car physics in Rapier, seeded from `vehicle_settings_*.xml`.
-- [ ] Add a chase camera driven by `cameras.xml`.
-- [ ] Add an input layer: keyboard plus Gamepad API, controller detection, a glyph system (CC0 glyphs) and rebinding.
+- [x] Load the track visuals and collision: the baked road mesh (`geo/*.nif`) plus the environment physics shapes. (The `*_colr.nif` files contain no geometry.)
+- [x] Build the car physics in Rapier, seeded from `vehicle_settings_*.xml`: ray-cast suspension, road-following gravity, speed-dependent steering, air guidance, respawn. It's our own approximation; see [vehicle-physics.md](vehicle-physics.md).
+- [x] Add a chase camera driven by `cameras.xml` (offsets, per-axis lag, boost FOV). See [formats/settings-xml.md](formats/settings-xml.md).
+- [x] Add an input layer: keyboard plus Gamepad API, controller detection (Xbox, PlayStation, Switch, generic), button prompts and rebinding saved in the browser. Prompts are text labels for now; CC0 icon glyphs can replace them.
 - [ ] Start reverse engineering handling: in Ghidra, find the code that reads the vehicle XML keys. The tag strings are good anchors. Compare behavior frame-by-frame against PCSX2 or Dolphin, and use the `.rpl` replays as reference.
-- **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller.
+- [ ] Remaining: sliding, drifting and grinding; start line and grid positions; car paint colours (car textures are tinted at runtime); test with physical controllers.
+- **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller. ✅ Playable with `pnpm web` (handling still approximate; controller prompts not yet tested on hardware).
 
 ### Phase 3 — The game
 

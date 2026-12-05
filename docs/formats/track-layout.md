@@ -32,7 +32,7 @@ All sizes are raw struct sizes; arrays are `{count, pointer}` in the raw data pl
 
 The remaining fields hold zeros, `-0.0` and a runtime pointer.
 
-**Spline point** (40 bytes): `f32 t` (0..1), `position` (3 × f32), `tangent` (3 × f32), `up` (3 × f32, unit length). The curve is a **cubic Hermite spline**. Tangents are dPosition/dt over the whole spline, so between two points they're scaled by the `t` difference. `up` carries banking, loops and corkscrews.
+**Spline point** (40 bytes): `f32 t` (0..1), `position` (3 × f32), `tangent` (3 × f32), `up` (3 × f32, unit length). The curve is a **cubic Hermite spline**. Tangents are dPosition/dt over the whole spline, so between two points they're scaled by the `t` difference. `up` carries loops and corkscrews, but **not all of the banking**: the baked road can tilt up to about 0.5 rad further (measured on Thunderhead with ray casts), presumably from the profile keys' rotation. Use the road surface's normal for anything that touches the road.
 
 **Profile key** (104 bytes): `f32 t` at offset 4, the road cross-section profile name at offset 8 (`char[64]`, e.g. `P20F1`), and a rotation (3 × f32, apparently Euler angles) and position (3 × f32) at offsets 80 and 92. Every piece has keys at its start and end (split pieces have one end key per branch); some have keys in between, where rotation and position are zero. Profile names follow the pattern `P<width><kind><n>`: widths 10, 15, 20 and 30, kinds F, N, H and B. The profiles themselves are in `game/profile_dictionary.xds` (not decoded yet).
 
@@ -96,5 +96,6 @@ Each `geo/<dir>_<length>.nif` contains the **whole track network**, not just one
 
 - Meaning of the join connector numbers and the samples.
 - How the forward/reverse (`fwd_*` / `rev_*`) geo files relate to driving direction.
-- Where the start/finish line and the grid positions are defined. The start-grid road segments are known from the `.trk` files; this file doesn't state the start.
+- Where the start/finish line and the grid positions are defined. The start-grid road segments are known from the `.trk` files; this file doesn't state the start. (The prototype starts cars at the beginning of the first piece.)
+- How the profile keys' rotation combines with the spline's `up` to give the road's banking.
 - Scenery `offset`/`rotation`/`scale` semantics, and which model each scenery type uses.

@@ -1,0 +1,48 @@
+# Vehicle physics (prototype)
+
+How the drivable prototype moves a car, which values come from the game data, and which parts are our own approximation. The original handling code is in the game executable and hasn't been reverse engineered yet (Phase 2 in [PLAN.md](PLAN.md)). Until it is, this model aims to be playable and structurally similar, not faithful.
+
+Code: [`packages/game/src/vehicle.ts`](../packages/game/src/vehicle.ts) (handling), [`tuning.ts`](../packages/game/src/tuning.ts) (which XML keys are read), [`track-guide.ts`](../packages/game/src/track-guide.ts) (driving line) and [`physics-world.ts`](../packages/game/src/physics-world.ts) (colliders). The physics engine is Rapier (`@dimforge/rapier3d-compat`, Apache-2.0).
+
+## World
+
+- **No global gravity.** Each car applies its own, so it can follow banking, loops and corkscrews.
+- **Road:** the baked road mesh (`tracks/tNN/geo/fwd_<layout>.glb`) as one static trimesh, with Rapier's internal-edge fix. Without the fix, a car scraping the road snags on triangle seams between segments.
+- **Environment:** every shape from `physics/*.physics.json` (boxes, capsules, spheres, convex hulls, and heightfields built as trimeshes). See [formats/physics.md](formats/physics.md).
+- Fixed 60 Hz steps (`Simulation`), up to 5 per frame.
+
+## Car
+
+A dynamic rigid body with a box collider (`physics_shape_box_*`, mass `vehicle_mass`). The car faces −Z, as the camera offsets in `cameras.xml` imply.
+
+| Part       | Model                                                                                                                                                                                                                                                                                      | Game values used                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Suspension | 4 rays along the car's down axis from the wheel mounts. Spring plus damper, applied as impulses at the mounts. A bump stop stiffens the spring past 2.5× static sag. The mount height is chosen so the model's lowest point (its wheels) rests on the road under static load.              | `wheel_offset_l/w`, `wheel_radius`, `suspension_length`, `suspension_spring_stiffness`, `suspension_damping_compression` |
+| Gravity    | Grounded: along the average ray normal, at `fake_gravity`. Airborne: towards the driving line's up vector at `fake_gravity` while within `cushioning_max_dist` of the road, `standard_gravity` higher up, and world-down when further than `downforce_gravity_max_distance` from the line. | `fake_gravity`, `standard_gravity`, `cushioning_max_dist`, `downforce_gravity_max_distance`                              |
+| Drive      | Acceleration fades linearly to zero at the class's top speed. Braking, then reverse, then rolling resistance when coasting. Boost raises the top speed and adds acceleration (unlimited for now; the boost meter comes with the game rules).                                               | `max_speed_N`, `boost_max_speed_N_1`, `boost_acceleration_force`, `friction_lowspeed_resistance`                         |
+| Grip       | Removes a fixed fraction of sideways velocity per second while grounded. No sliding or drifting yet.                                                                                                                                                                                       | (constant)                                                                                                               |
+| Steering   | Sets the yaw rate around the ground normal towards a target that fades from full at `steering_min_tween_down_speed` to `steering_min_proportion` at `steering_max_tween_down_speed`, approached at `steering_rotation_acceleration`. No turning while stopped.                             | `steering_*`                                                                                                             |
+| In the air | Turns the car's up towards the track's up. Air guidance pulls it sideways back towards the driving line, softened by `airguidance_softening`.                                                                                                                                              | `airguidance_max_distance`, `airguidance_softening`                                                                      |
+| Respawn    | Back on the driving line, at rest, when further than `trackpiece_reset_distance` from it, or on the reset button.                                                                                                                                                                          | `trackpiece_reset_distance`                                                                                              |
+
+Constants that aren't from the game (acceleration time, brake rate, grip, base yaw rate, bump-stop stiffness, chassis clearance, air alignment) are named at the top of `vehicle.ts`.
+
+## Driving line
+
+`TrackGuide` samples the layout's spline path (see [formats/track-layout.md](formats/track-layout.md)) into a closed polyline with forward and up vectors and lap distances. It provides spawn points, gravity when airborne, respawns, lap counting and the autopilot. Per-frame queries search a window around the previous result, so they stay cheap and don't jump to a crossing piece of track.
+
+The spline's up vector **doesn't include the road's banking**: on Thunderhead the road surface tilts up to about 0.5 rad further than the spline's up (presumably the profile keys add roll). So grounded cars use the ray normals, never the guide's up.
+
+Cars start at the beginning of the layout's first piece. The real start line and grid positions aren't decoded yet.
+
+## Validation
+
+- Unit tests on synthetic ground (`packages/game/test/vehicle.test.ts`): the car settles on its springs at the expected height, approaches its top speed, brakes and reverses, steers the right way, and respawns after leaving the track.
+- Data test (`track-drive.test.ts`): on Thunderhead's short layout, the Mach 6 at full throttle under the autopilot stays on the road for 20 s (1.2 km, top speed reached, no respawns, wheels down ≥ 95% of the time). Guides for all 18 layouts are checked for closure and smoothness.
+- Visual: `pnpm web`, or headless with `PORT=5174 BUDGET=120000 tools/screenshot.sh out.png 't=t01&l=short&car=mach_6&go&at=800'`.
+
+## Next steps
+
+1. Reverse engineer the handling in Ghidra, starting from code that reads the vehicle XML keys (the key strings are anchors), and compare against PCSX2 and the `.rpl` replays.
+2. Sliding, drifting and grinding (`slide_*`, `drift_*`, `grind*`), track alignment assists (`trackalign_*`) and the engine and gear model (`engine_*`).
+3. Collisions between cars, and damage classes from the physics files.

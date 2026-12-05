@@ -1,0 +1,509 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Project Speed-R contributors
+
+/*
+ * Drivable prototype: pick a track, layout and car, then drive with keyboard or gamepad.
+ * The setup is mirrored in the URL hash (`#t=t01&l=short&car=mach_6&class=1&go`), so a session
+ * can be reproduced or opened straight into driving (`go`). Debug options: `demo` (the car drives
+ * itself) and `at=<metres>` (start that far along the lap).
+ */
+
+import * as THREE from "three";
+import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import {
+  ACTIONS,
+  ChaseCamera,
+  defaultBindings,
+  familyName,
+  glyphLabel,
+  HttpAssetSource,
+  InputManager,
+  type Action,
+  type AssetSource,
+  type Bindings,
+  type ControllerFamily,
+  type InputFrame,
+} from "@speed-r/engine";
+import {
+  parseGameSettings,
+  parseVehicleCameras,
+  type AssetManifest,
+  type PhysicsObject,
+  type TrackLayout,
+  type VehicleCameraConfig,
+} from "@speed-r/formats";
+import {
+  autopilotSteer,
+  createTrackWorld,
+  loadRapier,
+  physicsFromJson,
+  Simulation,
+  TrackGuide,
+  Vehicle,
+  vehicleTuning,
+  type CollisionMesh,
+  type VehicleControls,
+} from "@speed-r/game";
+import { meshesFromScene } from "./collision.ts";
+
+const assets: AssetSource = new HttpAssetSource("/assets/");
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("view");
+const status = $("status");
+const menu = $("menu");
+const pauseMenu = $("pause");
+const controlsMenu = $("controls");
+const hud = $("hud");
+
+const BINDINGS_KEY = "speed-r.bindings";
+
+// --- Rendering --------------------------------------------------------------------------------
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fb4d8);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x50505a, 1.8));
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(0.4, 1, 0.3);
+scene.add(sun);
+const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 15000);
+
+function resize(): void {
+  const { clientWidth: w, clientHeight: h } = canvas;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(h, 1);
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas);
+
+const loader = new GLTFLoader();
+async function loadModel(path: string): Promise<THREE.Group> {
+  const data = await assets.read(path);
+  const gltf = await new Promise<GLTF>((ok, fail) => loader.parse(data, "", ok, fail));
+  gltf.scene.name = path;
+  return gltf.scene;
+}
+
+const text = async (path: string) => new TextDecoder().decode(await assets.read(path));
+const json = async <T>(path: string) => JSON.parse(await text(path)) as T;
+
+// --- Catalogue ---------------------------------------------------------------------------------
+
+interface TrackEntry {
+  id: string;
+  name: string;
+  dir: string;
+}
+interface CarEntry {
+  id: string;
+  name: string;
+  model: string;
+  settings: string;
+}
+
+let manifest: AssetManifest;
+let tracks: TrackEntry[] = [];
+let cars: CarEntry[] = [];
+let cameraConfigs: VehicleCameraConfig[] = [];
+
+async function loadCatalogue(): Promise<void> {
+  manifest = await assets.manifest();
+  const paths = new Set(manifest.entries.map((e) => e.path));
+  tracks = (await json<{ id: string; name: string }[]>("game/tracks.json")).map((t) => ({
+    ...t,
+    dir: t.id.toLowerCase(),
+  }));
+  const registry = await json<{
+    vehicles: { id: string; carName: string; vehicleModel: string }[];
+  }>("game/vehicles.json");
+  cars = registry.vehicles.flatMap((v) => {
+    // vehicle_<name> → game/models/vNN_<name>/vNNgsrp.glb (the player model).
+    const name = v.vehicleModel.replace(/^vehicle_/, "");
+    const model = manifest.entries.find((e) =>
+      new RegExp(`^game/models/v\\d+_${name}/v\\d+gsrp\\.glb$`).test(e.path),
+    )?.path;
+    const settings = `game/vehicle_settings_${v.id}.xml`;
+    if (!model || !paths.has(settings)) return [];
+    return [{ id: v.id, name: v.carName, model, settings }];
+  });
+  cameraConfigs = parseVehicleCameras(await text("game/cameras.xml")).filter((c) => c.selectable);
+
+  const trackSelect = $<HTMLSelectElement>("track");
+  trackSelect.replaceChildren(...tracks.map((t) => new Option(t.name, t.dir)));
+  const carSelect = $<HTMLSelectElement>("car");
+  carSelect.replaceChildren(...cars.map((c) => new Option(c.name, c.id)));
+}
+
+// --- Session ------------------------------------------------------------------------------------
+
+interface Setup {
+  track: string;
+  layout: string;
+  car: string;
+  carClass: 1 | 2 | 3 | 4;
+}
+
+interface Session {
+  setup: Setup;
+  sim: Simulation;
+  vehicle: Vehicle;
+  carModel: THREE.Object3D;
+  world: THREE.Group;
+  chase: ChaseCamera;
+  cameraIndex: number;
+}
+
+let session: Session | undefined;
+let paused = false;
+/** `#…&demo`: the car drives itself along the driving line. */
+let demo = false;
+/** `#…&at=<metres>`: start this far along the lap instead of at its start. */
+let startAt = 0;
+
+function readSetup(): Setup {
+  return {
+    track: $<HTMLSelectElement>("track").value,
+    layout: $<HTMLSelectElement>("layout").value,
+    car: $<HTMLSelectElement>("car").value,
+    carClass: Number($<HTMLSelectElement>("class").value) as Setup["carClass"],
+  };
+}
+
+function writeHash(setup: Setup, go: boolean): void {
+  const p = new URLSearchParams({
+    t: setup.track,
+    l: setup.layout,
+    car: setup.car,
+    class: String(setup.carClass),
+  });
+  history.replaceState(null, "", `#${p}${go ? "&go" : ""}${demo ? "&demo" : ""}`);
+}
+
+function applyHash(): boolean {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const set = (id: string, value: string | null) => {
+    const el = $<HTMLSelectElement>(id);
+    if (value && [...el.options].some((o) => o.value === value)) el.value = value;
+  };
+  set("track", p.get("t"));
+  set("layout", p.get("l"));
+  set("car", p.get("car"));
+  set("class", p.get("class"));
+  demo = p.has("demo");
+  startAt = Number(p.get("at")) || 0;
+  return p.has("go");
+}
+
+async function start(setup: Setup): Promise<void> {
+  document.body.dataset.ready = "false";
+  menu.hidden = true;
+  stop();
+  const track = tracks.find((t) => t.dir === setup.track)!;
+  const car = cars.find((c) => c.id === setup.car)!;
+  try {
+    status.textContent = `Loading ${track.name}…`;
+    const dir = `tracks/${track.dir}`;
+    // The road, and the track's environment: the largest model in its models/ folder.
+    const environment = manifest.entries
+      .filter((e) => e.path.startsWith(`${dir}/models/`) && e.path.endsWith(".glb"))
+      .sort((a, b) => b.bytes - a.bytes)[0]?.path;
+    const physicsFiles = manifest.entries
+      .filter((e) => e.path.startsWith(`${dir}/physics/`) && e.path.endsWith(".physics.json"))
+      .map((e) => e.path);
+    const [rapier, layout, road, env, physics, settings, carModel] = await Promise.all([
+      loadRapier(),
+      json<TrackLayout>(`${dir}/layout.json`),
+      loadModel(`${dir}/geo/fwd_${setup.layout}.glb`),
+      environment ? loadModel(environment) : Promise.resolve(new THREE.Group()),
+      Promise.all(physicsFiles.map(async (p) => physicsFromJson(await json<PhysicsObject>(p)))),
+      text(car.settings),
+      loadModel(car.model),
+    ]);
+
+    status.textContent = "Building collision…";
+    await nextFrame();
+    const world = new THREE.Group();
+    world.add(road, env);
+    scene.add(world);
+    world.updateMatrixWorld(true);
+    const roadMeshes: CollisionMesh[] = meshesFromScene(road);
+    const physicsWorld = createTrackWorld(rapier, roadMeshes, physics);
+
+    const guide = TrackGuide.fromLayout(layout, setup.layout);
+    const bounds = new THREE.Box3().setFromObject(carModel);
+    const startIndex = Math.max(
+      0,
+      guide.samples.findIndex((sample) => sample.distance >= startAt % guide.length),
+    );
+    const vehicle = new Vehicle(
+      rapier,
+      physicsWorld,
+      vehicleTuning(parseGameSettings(settings)),
+      guide,
+      {
+        carClass: setup.carClass,
+        rideHeight: Math.max(0.1, -bounds.min.y),
+        startIndex,
+      },
+    );
+    scene.add(carModel);
+
+    const chase = new ChaseCamera(camera, cameraConfigs[0]!);
+    session = {
+      setup,
+      sim: new Simulation(physicsWorld, [vehicle]),
+      vehicle,
+      carModel,
+      world,
+      chase,
+      cameraIndex: 0,
+    };
+    writeHash(setup, true);
+    status.textContent = "";
+    hud.hidden = false;
+    paused = false;
+    syncCar();
+    chase.snap();
+    document.body.dataset.ready = "true";
+  } catch (err) {
+    status.textContent = `Could not load: ${(err as Error).message}`;
+    menu.hidden = false;
+    throw err;
+  }
+}
+
+function stop(): void {
+  if (!session) return;
+  scene.remove(session.world, session.carModel);
+  session.sim.world.free();
+  session = undefined;
+  hud.hidden = true;
+}
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+
+function syncCar(): void {
+  if (!session) return;
+  const { state } = session.vehicle;
+  session.carModel.position.copy(state.position);
+  session.carModel.quaternion.copy(state.quaternion);
+}
+
+// --- Input ------------------------------------------------------------------------------------
+
+function loadBindings(): Bindings {
+  try {
+    const saved = localStorage.getItem(BINDINGS_KEY);
+    if (saved) return { ...defaultBindings(), ...(JSON.parse(saved) as Bindings) };
+  } catch {
+    // Ignore unreadable saved bindings.
+  }
+  return defaultBindings();
+}
+
+const input = new InputManager(window, () => navigator.getGamepads(), loadBindings());
+const saveBindings = () => localStorage.setItem(BINDINGS_KEY, JSON.stringify(input.bindings));
+
+const ACTION_NAMES: Record<Action, string> = {
+  accelerate: "Accelerate",
+  brake: "Brake / reverse",
+  steerLeft: "Steer left",
+  steerRight: "Steer right",
+  boost: "Boost",
+  camera: "Change camera",
+  reset: "Back on track",
+  pause: "Pause",
+};
+
+function deviceBindings(family: ControllerFamily): Bindings["keyboard"] {
+  return family === "keyboard" ? input.bindings.keyboard : input.bindings.gamepad;
+}
+
+function glyph(action: Action, family: ControllerFamily): string {
+  const b = deviceBindings(family)[action][0];
+  return b ? glyphLabel(b, family) : "—";
+}
+
+let promptFamily: ControllerFamily | undefined;
+function renderPrompts(family: ControllerFamily): void {
+  if (family === promptFamily) return;
+  promptFamily = family;
+  const prompt = (keys: string[], label: string) => {
+    const el = document.createElement("span");
+    el.className = "prompt";
+    for (const k of keys) {
+      const g = document.createElement("span");
+      g.className = `glyph ${family}`;
+      g.textContent = k;
+      el.append(g);
+    }
+    el.append(label);
+    return el;
+  };
+  const steer =
+    family === "keyboard"
+      ? [glyph("steerLeft", family), glyph("steerRight", family)]
+      : [glyph("steerLeft", family).replace(/ ←$/, "")];
+  $("prompts").replaceChildren(
+    prompt([glyph("accelerate", family)], "Accelerate"),
+    prompt([glyph("brake", family)], "Brake"),
+    prompt(steer, "Steer"),
+    prompt([glyph("boost", family)], "Boost"),
+    prompt([glyph("camera", family)], "Camera"),
+    prompt([glyph("reset", family)], "Reset"),
+    prompt([glyph("pause", family)], "Pause"),
+  );
+  $("device").textContent = `Using: ${familyName(family)}`;
+}
+
+function renderBindings(): void {
+  const rows = ACTIONS.map((action) => {
+    const tr = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = ACTION_NAMES[action];
+    tr.append(name);
+    for (const device of ["keyboard", "gamepad"] as const) {
+      const td = document.createElement("td");
+      const button = document.createElement("button");
+      button.type = "button";
+      const family: ControllerFamily =
+        device === "keyboard"
+          ? "keyboard"
+          : promptFamily === "keyboard"
+            ? "xbox"
+            : (promptFamily ?? "xbox");
+      button.textContent =
+        input.bindings[device][action].map((b) => glyphLabel(b, family)).join(" / ") || "—";
+      button.addEventListener("click", async () => {
+        button.textContent = device === "keyboard" ? "Press a key…" : "Press a button…";
+        button.classList.add("listening");
+        await input.rebind(action, device);
+        saveBindings();
+        promptFamily = undefined;
+        renderBindings();
+      });
+      td.append(button);
+      tr.append(td);
+    }
+    return tr;
+  });
+  $("bindings")
+    .querySelector("tbody")!
+    .replaceChildren(...rows);
+}
+
+function controls(frame: InputFrame): VehicleControls {
+  return {
+    throttle: frame.values.accelerate,
+    brake: frame.values.brake,
+    steer: frame.steer,
+    boost: frame.values.boost >= 0.5,
+  };
+}
+
+// --- Menus --------------------------------------------------------------------------------------
+
+function setPaused(value: boolean): void {
+  paused = value;
+  pauseMenu.hidden = !value;
+  if (!value) controlsMenu.hidden = true;
+}
+
+function openControls(): void {
+  renderBindings();
+  controlsMenu.hidden = false;
+}
+
+$("setup").addEventListener("submit", (e) => {
+  e.preventDefault();
+  void start(readSetup());
+});
+$("open-controls").addEventListener("click", openControls);
+$("pause-controls").addEventListener("click", openControls);
+$("close-controls").addEventListener("click", () => {
+  input.cancelRebind();
+  controlsMenu.hidden = true;
+});
+$("reset-bindings").addEventListener("click", () => {
+  input.bindings = defaultBindings();
+  saveBindings();
+  promptFamily = undefined;
+  renderBindings();
+});
+$("resume").addEventListener("click", () => setPaused(false));
+$("quit").addEventListener("click", () => {
+  setPaused(false);
+  stop();
+  history.replaceState(null, "", location.pathname);
+  menu.hidden = false;
+});
+
+// --- Main loop ------------------------------------------------------------------------------------
+
+const progress = $("progress");
+const speedValue = $("speed-value");
+let last = performance.now();
+
+let loopError: string | undefined;
+
+renderer.setAnimationLoop((now) => {
+  try {
+    frameUpdate(now);
+  } catch (err) {
+    // Report once instead of throwing every frame.
+    const message = `Error: ${(err as Error).message}`;
+    if (message !== loopError) console.error(err);
+    loopError = message;
+    status.textContent = message;
+  }
+  document.body.dataset.frames = String(Number(document.body.dataset.frames ?? 0) + 1);
+});
+
+function frameUpdate(now: number): void {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const frame = input.poll();
+  renderPrompts(frame.family);
+
+  if (session) {
+    if (frame.pressed.has("pause") && controlsMenu.hidden) setPaused(!paused);
+    if (!paused) {
+      if (frame.pressed.has("reset")) {
+        session.vehicle.respawn();
+        session.chase.snap();
+      }
+      if (frame.pressed.has("camera") && cameraConfigs.length > 1) {
+        session.cameraIndex = (session.cameraIndex + 1) % cameraConfigs.length;
+        session.chase.config = cameraConfigs[session.cameraIndex]!;
+      }
+      const c = demo
+        ? { throttle: 1, brake: 0, steer: autopilotSteer(session.vehicle), boost: false }
+        : controls(frame);
+      const respawns = session.vehicle.state.respawns;
+      session.sim.advance(dt, () => c);
+      if (session.vehicle.state.respawns !== respawns) session.chase.snap();
+      syncCar();
+      const { state } = session.vehicle;
+      session.chase.update(dt, state);
+      // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
+      speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
+      const guide = session.vehicle.guide;
+      progress.textContent = `Lap ${state.lap + 1} · ${(state.guide.distance / 1000).toFixed(2)} / ${(guide.length / 1000).toFixed(2)} km · ${cameraConfigs[session.cameraIndex]?.name ?? ""}`;
+    }
+  }
+  renderer.render(scene, camera);
+}
+
+// --- Boot ---------------------------------------------------------------------------------------
+
+status.textContent = "Loading…";
+loadCatalogue()
+  .then(() => {
+    status.textContent = "";
+    if (applyHash()) void start(readSetup());
+  })
+  .catch((err: Error) => {
+    status.textContent = err.message;
+  });
