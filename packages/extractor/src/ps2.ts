@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Project Speed-R contributors
 
-import { nif, openIso9660, openZip, type ByteSource } from "@speed-r/formats";
+import {
+  nif,
+  openIso9660,
+  openZip,
+  type AssetManifest,
+  type AssetManifestEntry,
+  type ByteSource,
+} from "@speed-r/formats";
 import { nifToGltf, type NifToGltfOptions } from "./nif-to-gltf.ts";
 import {
   nifTextureToPng,
@@ -13,24 +20,6 @@ import {
 
 /** Serial number of the supported PS2 disc (NTSC-U, v1.02). */
 export const PS2_SERIAL = "SLUS_218.12";
-
-export interface ManifestEntry {
-  /** Output path relative to the asset root. */
-  path: string;
-  /** Path inside the source data zip. */
-  source: string;
-  kind: "model" | "data" | "script" | "other";
-  bytes: number;
-  stats?: { meshes: number; triangles: number; textures: number };
-  warnings?: string[];
-}
-
-export interface Manifest {
-  generator: string;
-  formatVersion: 1;
-  source: { platform: "ps2"; serial: string };
-  entries: ManifestEntry[];
-}
 
 export interface ExtractPs2Options {
   /** Writes one output file (path relative to the asset root). */
@@ -47,7 +36,10 @@ const ZIP_PREFIX = "ps2_ps2/";
  * Extracts the game data from a PS2 disc image: models are converted to glTF, data and script
  * files are copied unchanged. Streamed audio and video are not handled yet.
  */
-export async function extractPs2(iso: ByteSource, options: ExtractPs2Options): Promise<Manifest> {
+export async function extractPs2(
+  iso: ByteSource,
+  options: ExtractPs2Options,
+): Promise<AssetManifest> {
   const disc = await openIso9660(iso);
   if (!disc.find(PS2_SERIAL)) {
     throw new Error(`not the supported PS2 disc: ${PS2_SERIAL} not found on the image`);
@@ -57,7 +49,7 @@ export async function extractPs2(iso: ByteSource, options: ExtractPs2Options): P
   const zip = await openZip(disc.open(zipEntry));
 
   const entries = zip.entries.filter((e) => !options.filter || options.filter(e.path));
-  const manifest: Manifest = {
+  const manifest: AssetManifest = {
     generator: "Project Speed-R extractor",
     formatVersion: 1,
     source: { platform: "ps2", serial: PS2_SERIAL },
@@ -127,7 +119,7 @@ export async function extractPs2(iso: ByteSource, options: ExtractPs2Options): P
       result.warnings.push(...warnings);
       const path = relative.replace(/\.nif$/i, ".glb");
       await options.write(path, result.glb);
-      const item: ManifestEntry = {
+      const item: AssetManifestEntry = {
         path,
         source: entry.path,
         kind: "model",
