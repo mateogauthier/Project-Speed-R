@@ -1,0 +1,35 @@
+# --- Game data: NEVER commit (see docs/PLAN.md §3) ---
+
+# User-provided disc dumps; keep only the notice
+dumps/*
+!dumps/warning.md
+
+# Local extraction output
+extracted/
+
+# Disc image formats, wherever they end up
+*.iso
+*.rvz
+*.wbfs
+*.wia
+*.gcz
+*.ciso
+
+# Raw game asset formats, in case extracted files land outside extracted/
+*.nif
+*.kf
+*.trk
+*.xds
+*.fsb
+*.fev
+*.bik
+*.rpl
+*.luc
+
+# --- Tooling ---
+node_modules/
+dist/
+.vite/
+*.log
+.DS_Store
+.claude/settings.local.json
