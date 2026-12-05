@@ -1,6 +1,6 @@
 # Project Speed-R
 
-An open-source, browser-based engine for *Speed Racer: The Videogame* (2008, PS2/Wii), with online multiplayer, modern graphics, and button prompts that match your controller.
+An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii), with online multiplayer, modern graphics, and button prompts that match your controller.
 
 > **Status: planning / pre-alpha.** Nothing is playable yet. See the [roadmap](docs/PLAN.md).
 
@@ -51,4 +51,4 @@ The build tooling isn't set up yet. For now:
 
 [GPL-3.0](LICENSE).
 
-*Speed Racer* and all related names and assets are the property of their respective owners. This project is not affiliated with or endorsed by them.
+_Speed Racer_ and all related names and assets are the property of their respective owners. This project is not affiliated with or endorsed by them.
