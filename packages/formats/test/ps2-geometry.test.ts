@@ -84,3 +84,32 @@ describe.skipIf(!hasPs2Data)("NiPS2GeometryStreamer (PS2 game data)", () => {
     expect(mismatches).toEqual([]);
   });
 });
+
+describe.skipIf(!hasPs2Data)("track segments (PS2 game data)", () => {
+  it("has one .trk segment record per segment node in every track layout", () => {
+    const tracks = ["t01", "t02", "t03", "t04", "t05", "t06"];
+    let layouts = 0;
+    const surfaces = new Set<number>();
+    const vScales = new Set<string>();
+    for (const t of tracks) {
+      const dir = join(PS2_DATA, "tracks", t, "geo");
+      for (const name of readdirSync(dir).filter((n) => n.endsWith(".trk"))) {
+        layouts++;
+        const trk = nif.parseNif(readFileSync(join(dir, name)), { strict: true });
+        const geo = nif.parseNif(readFileSync(join(dir, name.replace(/\.trk$/, ".nif"))));
+        const segments = trk.blocks.filter(
+          (b): b is nif.SRTrackGeometrySaveExtraData => b.type === "SRTrackGeometrySaveExtraData",
+        );
+        const nodes = geo.blocks.filter((b) => b.type === "NiLODNode");
+        expect(segments.length, name).toBe(nodes.length);
+        for (const s of segments) {
+          surfaces.add(s.surface);
+          vScales.add(`${s.surface}:${s.vScale.toFixed(3)}`);
+        }
+      }
+    }
+    expect(layouts).toBe(36);
+    expect([...surfaces].sort()).toEqual([1, 2, 3]);
+    expect([...vScales].sort()).toEqual(["1:1.667", "2:13.333", "3:13.333"]);
+  });
+});
