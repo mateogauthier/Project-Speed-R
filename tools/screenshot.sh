@@ -2,11 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Project Speed-R contributors
 #
-# Screenshot the asset viewer with headless Chromium (software WebGL), for checking rendering
-# changes without a display. The viewer must be running (`pnpm viewer`).
+# Screenshot the asset viewer (or, with PORT=5174, the game) with headless Chromium (software
+# WebGL), for checking rendering changes without a display. The app must be running
+# (`pnpm viewer` / `pnpm web`).
 #
-#   tools/screenshot.sh <out.png> '<viewer hash>' [width height]
+#   tools/screenshot.sh <out.png> '<hash>' [width height]
 #   tools/screenshot.sh /tmp/mach6.png 'm=game/models/v01_mach6/v01gsrp.glb&view=side'
+#   PORT=5174 BUDGET=60000 tools/screenshot.sh /tmp/drive.png 't=t01&l=short&car=mach_6&go&demo'
+#
+# BUDGET is the virtual time in ms the page gets before the shot (default 25000).
 set -euo pipefail
 
 out=${1:?usage: screenshot.sh <out.png> '<hash>' [width height]}
@@ -20,6 +24,6 @@ trap 'rm -rf "$profile"' EXIT
 
 "$browser" --headless=new --no-first-run --user-data-dir="$profile" \
   --use-angle=swiftshader --enable-unsafe-swiftshader \
-  --window-size="$width,$height" --virtual-time-budget=25000 \
-  --screenshot="$out" "http://localhost:5173/#$hash" 2>/dev/null
+  --window-size="$width,$height" --virtual-time-budget="${BUDGET:-25000}" \
+  --screenshot="$out" "http://localhost:${PORT:-5173}/#$hash" 2>/dev/null
 echo "$out"
