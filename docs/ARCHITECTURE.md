@@ -1,0 +1,56 @@
+# Architecture (current code)
+
+How the code that exists today fits together. The _target_ architecture (game client, physics, multiplayer server) is in [PLAN.md §4](PLAN.md#4-architecture-target).
+
+## Data flow
+
+```
+dumps/Speed Racer (USA).iso                     operator's own disc image
+   │  ByteSource (random access; no full read)
+   ▼
+formats: openIso9660 ──► DATA/PS2.ZIP ──► openZip ──► entries (inflated on demand)
+   │
+   ├─ *.nif ─► parseNif ─► blocks (scene graph, geometry, textures, NiPS2GeometryStreamer)
+   │             │
+   │             └─ extractor: nifToGltf ─► .glb   (+ track road textures via trackMaterials:
+   │                                                 .trk segment records + resources.xml)
+   ├─ *.xds ─► parseXds ─► object tree ─► extractor: .xds.json (generic) + typed JSON
+   │                                                 (game/tracks.json, game/vehicles.json)
+   └─ other ─► copied unchanged (.xml, .trk, .lua, …)
+   ▼
+extracted/assets/  + manifest.json               gitignored; served by the operator
+   │  AssetSource (engine): HttpAssetSource today
+   ▼
+apps/viewer (three.js)                           dev tool; the game client comes in Phase 2
+```
+
+## Packages
+
+| Package              | Role                                                                                                           | Depends on        | Runs in                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------- |
+| `@speed-r/formats`   | Parsers: ISO9660, zip, PNG encoder, NIF (+ PS2 textures, geometry streamer, track blocks), XDS, manifest types | —                 | Node and browser (no DOM/Node APIs)                                 |
+| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, CLI (`pnpm extract`, `pnpm cli`)         | formats           | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
+| `@speed-r/engine`    | `AssetSource` / `HttpAssetSource`; later renderer, physics, input, audio                                       | formats           | browser                                                             |
+| `apps/viewer`        | Model browser (Vite + three.js)                                                                                | engine, formats   | browser; dev server on localhost                                    |
+| `tools/`             | Inspection scripts for reverse-engineering                                                                     | formats (by path) | Node                                                                |
+
+Each package exports its TypeScript source directly (`"exports": "./src/index.ts"`). There is no build step except the viewer's Vite build.
+
+## Key design points
+
+- **Streaming disc access.** `ByteSource` reads byte ranges, so a 3 GB image never has to fit in memory. The same interface can wrap a browser `File` (`blobSource`).
+- **Self-validating parsers.** NIF blocks must consume their recorded size exactly. The XDS structure must consume the whole file, with array counts matching the raw structs. Unknown NIF blocks are kept raw instead of failing the file.
+- **Platform variants inside the parsers.** PS2 vs generic NIF layouts (`platform` option, auto-detected per block) and little- vs big-endian XDS raw data are handled where the data is read. Converters see one model.
+- **The extractor owns cross-file knowledge.** Things no single file says, such as which road texture a track segment uses, live in the extractor (`track-materials.ts`), not in the parsers.
+- **Manifest as the contract.** `manifest.json` lists every output with its kind and stats. Consumers discover assets through it via `AssetSource`.
+- **glTF as the interchange format.** Models leave the pipeline as standard `.glb` files, validated in tests with Khronos' `gltf-validator`, so any engine or Blender can load them.
+
+## Where to change things
+
+| Task                                    | Start in                                                                                                                                              |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New NIF block type                      | `packages/formats/src/nif/blocks.ts` (register in `BLOCK_PARSERS`), then `pnpm tool:nif survey`                                                       |
+| Better model output (materials, LOD, …) | `packages/extractor/src/nif-to-gltf.ts`                                                                                                               |
+| Name the fields of an XDS file          | `pnpm tool:xds tree <file>`, then a decoder in `packages/formats/src/xds-registries.ts`, wired into `XDS_DECODERS` in `packages/extractor/src/ps2.ts` |
+| New output written during extraction    | `packages/extractor/src/ps2.ts`                                                                                                                       |
+| Viewer features                         | `apps/viewer/src/main.ts`                                                                                                                             |

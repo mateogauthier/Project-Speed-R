@@ -25,10 +25,14 @@ pnpm extract                   # dumps/*.iso -> extracted/assets (+ manifest.jso
 pnpm cli ls <disc.iso|x.zip>   # list a disc image or zip
 pnpm cli nif2glb <in.nif> <out.glb>
 pnpm viewer                    # asset viewer on http://localhost:5173 (needs pnpm extract)
+pnpm cli verify                # hash the PS2 image against the known dump
+pnpm tool:nif survey|tree|block|textures ...   # NIF inspection (tools/)
+pnpm tool:xds survey|tree ...                  # XDS inspection (tools/)
 ```
 
-Visual checks: run `pnpm viewer`, then screenshot a view with headless Chromium:
-`chromium-browser --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1400,850 --virtual-time-budget=20000 --screenshot=out.png 'http://localhost:5173/#m=<model.glb>&view=iso'`.
+Visual checks: run `pnpm viewer`, then `tools/screenshot.sh out.png 'm=<model.glb>&view=iso'` (headless Chromium).
+
+CI (`.github/workflows/ci.yml`) runs typecheck, format check, tests (without game data), the viewer build and a no-game-data guard. Human-facing rules and workflow are in [CONTRIBUTING.md](CONTRIBUTING.md); the code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Keep both current when conventions or structure change.
 
 Tests that need real game data (in `extracted/ps2-raw/`) skip themselves when it is absent, so the suite also passes in CI without any game files. Exported glTF is checked with Khronos' `gltf-validator` in tests.
 
