@@ -25,12 +25,12 @@ The approach is the same as projects like OpenMW: the original content, running 
 packages/
   formats/     parsers for the game's file formats (ISO, zip, NIF, XDS, TRK, FSB)
   extractor/   disc image → normalized assets (runs on the server)
-  engine/      renderer, physics, input & controller glyphs, audio
+  engine/      asset loading (AssetSource); later renderer, physics, input, audio
   game/        Speed Racer rules: racing, boost, car-fu, AI, HUD, menus
   server/      serves the app + extracted assets to invited players; multiplayer
 apps/
   web/         the playable site
-  viewer/      dev tool for browsing extracted assets
+  viewer/      dev tool for browsing extracted models
 docs/
   PLAN.md      feasibility, architecture and roadmap
   formats/     reverse-engineering notes for each file format
@@ -40,10 +40,14 @@ extracted/     local extraction output (gitignored)
 
 ## For developers
 
-The build tooling isn't set up yet. For now:
+Requires Node.js 22+ and pnpm.
 
 1. Put your own disc image(s) in [`dumps/`](dumps/warning.md). The PS2 version (`SLUS_218.12`) is the primary target.
-2. Read [docs/PLAN.md](docs/PLAN.md) for the roadmap and the list of tools (PCSX2, Dolphin, Ghidra, NifSkope, ImHex).
+2. `pnpm install`, then `pnpm extract` to convert the disc into `extracted/assets/`.
+3. `pnpm viewer` to browse the extracted models at http://localhost:5173.
+4. `pnpm test` runs the test suite. Tests that need game data skip themselves if it's absent.
+
+See [docs/PLAN.md](docs/PLAN.md) for the roadmap and [docs/formats/](docs/formats/) for the reverse-engineered file formats.
 
 **Never commit game data:** no disc images, extracted assets, or files copied from the disc. The [.gitignore](.gitignore) blocks the common formats, but check what you stage.
 

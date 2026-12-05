@@ -8,7 +8,7 @@ A browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii). It is *
 
 **Distribution model (user's decision, for private use with friends):** the server runs the extractor on `dumps/` → `extracted/` and serves those assets to authenticated (invited) players. Friends never upload anything. Keep asset serving behind auth. The client loads assets only through an `AssetSource` abstraction, and `formats`/`extractor` stay browser-compatible, so the project can move to in-browser extraction if it ever goes public. Don't re-argue this model unless public release comes up.
 
-**Status:** Phase 1 (asset pipeline) is in progress. `packages/formats` and `packages/extractor` exist; the other packages and apps are still README placeholders.
+**Status:** Phase 1 (asset pipeline) is mostly done. `packages/formats`, `packages/extractor`, `packages/engine` (just `AssetSource` so far) and `apps/viewer` exist; the other packages and apps are still README placeholders.
 
 ## Commands
 
@@ -24,7 +24,11 @@ pnpm format                    # Prettier (format:check in CI)
 pnpm extract                   # dumps/*.iso -> extracted/assets (+ manifest.json)
 pnpm cli ls <disc.iso|x.zip>   # list a disc image or zip
 pnpm cli nif2glb <in.nif> <out.glb>
+pnpm viewer                    # asset viewer on http://localhost:5173 (needs pnpm extract)
 ```
+
+Visual checks: run `pnpm viewer`, then screenshot a view with headless Chromium:
+`chromium-browser --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1400,850 --virtual-time-budget=20000 --screenshot=out.png 'http://localhost:5173/#m=<model.glb>&view=iso'`.
 
 Tests that need real game data (in `extracted/ps2-raw/`) skip themselves when it is absent, so the suite also passes in CI without any game files. Exported glTF is checked with Khronos' `gltf-validator` in tests.
 
@@ -61,6 +65,7 @@ Every source file starts with:
   - Texture format bit `0x10000` means GS-swizzled pixels, a CSM1 palette and 0x80-based alpha.
   - PS2 vertex data (positions, UVs, normals, colours) lives in `NiPS2GeometryStreamer`, decoded in `ps2-geometry.ts`.
   - Assets are Y-up (exported from Maya), so no axis conversion is needed for glTF.
+  - Material colour follows the NiVertexColorProperty modes. Most scenery is pre-lit (emissive-only, vertex colours × texture), so material diffuse is ignored there. Colours are written to glTF as linear.
 - Track road meshes (`tracks/tNN/geo/*.nif`) carry no materials. Textures come from the matching `.trk` segment records and the track's `resources.xml`; see [docs/formats/trk.md](docs/formats/trk.md). Note that `NiLODNode` there means road _segment_, not level of detail.
 - NIF parsers must consume each block exactly (block sizes are in the header). A size mismatch means a wrong field layout; fix it, don't loosen the check.
 
