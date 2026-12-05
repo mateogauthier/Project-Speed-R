@@ -174,7 +174,8 @@ Each phase ends with a demo you can check.
 - [x] Decode `NiPS2GeometryStreamer` (PS2 vertex data: positions, UVs, normals, colours, strips). All tracks, props and cars now export with geometry, about 4 M triangles in total.
 - [x] Bind road textures to track geometry. The `.trk` segment records give each segment's surface (road, start grid, tunnel) and V repeat factor, and `resources.xml` maps surfaces to textures. See [formats/trk.md](formats/trk.md). The UV scales are derived visually; confirm them against PCSX2.
 - [x] XDS: header and object structure decoded for every file, PS2 and Wii (struct sizes inferred). Typed decoders for the track and vehicle registries, and a generic JSON view of every file. See [formats/xds.md](formats/xds.md).
-- [ ] Decode the XDS fields needed by Phase 2: track splines and layouts (`tNN.xds`), physics props and heightfields, and prop placement.
+- [x] Track layouts (`tNN.xds`): spline pieces, joins, short/medium/long loops, scenery placement. Every layout resolves to a closed driving path. See [formats/track-layout.md](formats/track-layout.md).
+- [ ] Remaining XDS fields for Phase 2: physics props and heightfields, road profiles (`profile_dictionary.xds`), start/finish and grid positions.
 - [x] `apps/viewer`: browse and orbit any car, track or scenery model from `extracted/assets/` (Vite + three.js, through `AssetSource`). Views are stored in the URL.
 - [x] Material fidelity: Gamebryo vertex-colour modes (pre-lit vs lit) and sRGB→linear colours in the glTF export.
 - **Demo:** ✅ the Mach 6 and the Thunderhead track rendered in a browser, served from `extracted/assets/`.

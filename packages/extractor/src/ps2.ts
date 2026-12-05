@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Project Speed-R contributors
 
 import {
+  decodeTrackLayout,
   decodeTrackRegistry,
   decodeVehicleRegistry,
   nif,
@@ -14,6 +15,7 @@ import {
   type ByteSource,
 } from "@speed-r/formats";
 import { nifToGltf, type NifToGltfOptions } from "./nif-to-gltf.ts";
+import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
 import {
   nifTextureToPng,
   parseTextureResources,
@@ -153,9 +155,10 @@ export async function extractPs2(
           const item: AssetManifestEntry = {
             path: out.path,
             source: entry.path,
-            kind: "data",
+            kind: out.path.endsWith(".glb") ? "model" : "data",
             bytes: out.data.byteLength,
           };
+          if (item.kind === "model") item.stats = { meshes: 1, triangles: 0, textures: 0 };
           if (out.warning) item.warnings = [out.warning];
           manifest.entries.push(item);
         }
@@ -191,8 +194,25 @@ async function convertXds(
   } catch (err) {
     return [{ path: `${path}.json`, data: json(null), warning: `xds: ${(err as Error).message}` }];
   }
-  const out = [{ path: `${path}.json`, data: json(xdsToJson(file)) }];
+  const out: { path: string; data: Uint8Array; warning?: string }[] = [
+    { path: `${path}.json`, data: json(xdsToJson(file)) },
+  ];
   const typed = XDS_DECODERS[path.toLowerCase()];
   if (typed) out.push({ path: typed.output, data: json(typed.decode(file)) });
+  const layout = /^tracks\/(t\d\d)\/\1\.xds$/i.exec(path);
+  if (layout) {
+    const dir = `tracks/${layout[1]!.toLowerCase()}`;
+    try {
+      const track = decodeTrackLayout(file);
+      out.push({ path: `${dir}/layout.json`, data: json(trackLayoutJson(track)) });
+      out.push({ path: `${dir}/layout_lines.glb`, data: trackLayoutDebugGlb(track) });
+    } catch (err) {
+      out.push({
+        path: `${dir}/layout.json`,
+        data: json(null),
+        warning: `layout: ${(err as Error).message}`,
+      });
+    }
+  }
   return out;
 }

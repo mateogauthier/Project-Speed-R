@@ -15,7 +15,8 @@ formats: openIso9660 ──► DATA/PS2.ZIP ──► openZip ──► entries 
    │             └─ extractor: nifToGltf ─► .glb   (+ track road textures via trackMaterials:
    │                                                 .trk segment records + resources.xml)
    ├─ *.xds ─► parseXds ─► object tree ─► extractor: .xds.json (generic) + typed JSON
-   │                                                 (game/tracks.json, game/vehicles.json)
+   │                                                 (game/tracks.json, game/vehicles.json,
+   │                                                  tracks/tNN/layout.json + layout_lines.glb)
    └─ other ─► copied unchanged (.xml, .trk, .lua, …)
    ▼
 extracted/assets/  + manifest.json               gitignored; served by the operator
@@ -51,6 +52,7 @@ Each package exports its TypeScript source directly (`"exports": "./src/index.ts
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | New NIF block type                      | `packages/formats/src/nif/blocks.ts` (register in `BLOCK_PARSERS`), then `pnpm tool:nif survey`                                                       |
 | Better model output (materials, LOD, …) | `packages/extractor/src/nif-to-gltf.ts`                                                                                                               |
+| Track layout logic (paths, splines)     | `packages/formats/src/xds-track.ts`; outputs in `packages/extractor/src/track-layout.ts`                                                              |
 | Name the fields of an XDS file          | `pnpm tool:xds tree <file>`, then a decoder in `packages/formats/src/xds-registries.ts`, wired into `XDS_DECODERS` in `packages/extractor/src/ps2.ts` |
 | New output written during extraction    | `packages/extractor/src/ps2.ts`                                                                                                                       |
 | Viewer features                         | `apps/viewer/src/main.ts`                                                                                                                             |
