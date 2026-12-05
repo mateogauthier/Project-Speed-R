@@ -2,7 +2,14 @@
 // Copyright (C) 2026 Project Speed-R contributors
 
 import { nif, openIso9660, openZip, type ByteSource } from "@speed-r/formats";
-import { nifToGltf } from "./nif-to-gltf.ts";
+import { nifToGltf, type NifToGltfOptions } from "./nif-to-gltf.ts";
+import {
+  nifTextureToPng,
+  parseTextureResources,
+  ROAD_TEXTURE_ROLES,
+  trackMaterials,
+  type RoadTextureRole,
+} from "./track-materials.ts";
 
 /** Serial number of the supported PS2 disc (NTSC-U, v1.02). */
 export const PS2_SERIAL = "SLUS_218.12";
@@ -57,6 +64,36 @@ export async function extractPs2(iso: ByteSource, options: ExtractPs2Options): P
     entries: [],
   };
 
+  const readZip = async (path: string): Promise<Uint8Array | undefined> => {
+    const e = zip.find(ZIP_PREFIX + path);
+    return e ? zip.read(e) : undefined;
+  };
+
+  // Road textures per track, decoded once (track id -> role -> PNG).
+  const roadTextures = new Map<string, Partial<Record<RoadTextureRole, Uint8Array>>>();
+  async function roadTexturesFor(trackId: string) {
+    let textures = roadTextures.get(trackId);
+    if (textures) return textures;
+    textures = {};
+    const xml = await readZip(`tracks/${trackId}/resources.xml`);
+    if (xml) {
+      const resources = parseTextureResources(new TextDecoder().decode(xml));
+      for (const [role, name] of Object.entries(ROAD_TEXTURE_ROLES) as [
+        RoadTextureRole,
+        string,
+      ][]) {
+        const path = resources.get(name);
+        const bytes = path ? await readZip(path) : undefined;
+        const png = bytes
+          ? await nifTextureToPng(nif.parseNif(bytes, { platform: "ps2" }))
+          : undefined;
+        if (png) textures[role] = png;
+      }
+    }
+    roadTextures.set(trackId, textures);
+    return textures;
+  }
+
   for (const [i, entry] of entries.entries()) {
     options.onProgress?.(i, entries.length, entry.path);
     const relative = entry.path.toLowerCase().startsWith(ZIP_PREFIX)
@@ -67,7 +104,27 @@ export async function extractPs2(iso: ByteSource, options: ExtractPs2Options): P
 
     if (ext === "nif") {
       const parsed = nif.parseNif(data, { platform: "ps2" });
-      const result = await nifToGltf(parsed);
+      const convertOptions: NifToGltfOptions = {};
+      const warnings: string[] = [];
+      const trackGeo = /^tracks\/(t\d\d)\/geo\/(.+)\.nif$/i.exec(relative);
+      if (trackGeo) {
+        const [, trackId, layout] = trackGeo as unknown as [string, string, string];
+        const trkBytes = await readZip(`tracks/${trackId}/geo/${layout}.trk`);
+        if (trkBytes) {
+          const materials = trackMaterials(
+            parsed,
+            nif.parseNif(trkBytes, { platform: "ps2" }),
+            await roadTexturesFor(trackId.toLowerCase()),
+            trackId.toLowerCase(),
+          );
+          convertOptions.materialOverride = materials.override;
+          warnings.push(...materials.warnings);
+        } else {
+          warnings.push(`no ${layout}.trk next to the track layout`);
+        }
+      }
+      const result = await nifToGltf(parsed, convertOptions);
+      result.warnings.push(...warnings);
       const path = relative.replace(/\.nif$/i, ".glb");
       await options.write(path, result.glb);
       const item: ManifestEntry = {
@@ -84,8 +141,8 @@ export async function extractPs2(iso: ByteSource, options: ExtractPs2Options): P
       if (result.warnings.length) item.warnings = result.warnings;
       manifest.entries.push(item);
     } else {
-      // .trk track pieces are also NIF containers, but need the SR* blocks decoded first;
-      // they are copied raw until then.
+      // .trk files are also copied as data: they hold track metadata (segments, pieces) that
+      // the game logic will need, not renderable geometry.
       const kind =
         ext === "xml" || ext === "xds" || ext === "trk" || ext === "rpl"
           ? "data"

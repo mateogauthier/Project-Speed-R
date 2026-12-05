@@ -9,6 +9,22 @@ export interface NifToGltfOptions {
   highestLodOnly?: boolean;
   /** Include nodes flagged as hidden (default false). */
   includeHidden?: boolean;
+  /**
+   * Supplies a material for geometry whose texture is assigned outside the NIF (e.g. track
+   * road meshes, textured by the track's resource list). Called with the geometry's block index.
+   */
+  materialOverride?: (geometryRef: nif.Ref) => MaterialOverride | undefined;
+}
+
+/** A material defined outside the NIF file. */
+export interface MaterialOverride {
+  /** Materials with the same key are shared. */
+  key: string;
+  name: string;
+  /** PNG image for the base colour texture. */
+  texture: Uint8Array;
+  /** Multiplies the mesh UVs before export. */
+  uvScale?: [number, number];
 }
 
 export interface NifToGltfResult {
@@ -132,10 +148,41 @@ export async function nifToGltf(
     return index;
   }
 
+  async function overrideMaterial(o: MaterialOverride, hasNormals: boolean): Promise<number> {
+    const key = `override:${o.key}:${hasNormals}`;
+    const cached = materialCache.get(key);
+    if (cached !== undefined) return cached;
+    const image = gltf.addImage(o.texture, o.name);
+    const sampler = gltf.addSampler({
+      magFilter: GL.LINEAR,
+      minFilter: GL.LINEAR_MIPMAP_LINEAR,
+      wrapS: GL.REPEAT,
+      wrapT: GL.REPEAT,
+    });
+    gltf.textures.push({ source: image, sampler });
+    const out: GltfMaterial = {
+      name: o.name,
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: gltf.textures.length - 1 },
+        metallicFactor: 0,
+        roughnessFactor: 1,
+      },
+    };
+    if (!hasNormals) {
+      out.extensions = { KHR_materials_unlit: {} };
+      gltf.useExtension("KHR_materials_unlit");
+    }
+    gltf.materials.push(out);
+    materialCache.set(key, gltf.materials.length - 1);
+    return gltf.materials.length - 1;
+  }
+
   async function geometry(
+    geomRef: nif.Ref,
     geom: nif.NiGeometry,
     props: Map<string, Block>,
   ): Promise<number | undefined> {
+    const override = options.materialOverride?.(geomRef);
     const mesh = meshData(geom.data);
     if (!mesh || mesh.indices.length === 0) return undefined;
     triangles += mesh.indices.length / 3;
@@ -147,12 +194,20 @@ export async function nifToGltf(
     const vertexColor = props.get("NiVertexColorProperty") as nif.NiFlagsProperty | undefined;
     const ignoreColors = vertexColor !== undefined && ((vertexColor.flags >>> 4) & 3) === 0;
     if (mesh.colors && !ignoreColors) attributes.COLOR_0 = gltf.addFloatAccessor(mesh.colors, 4);
-    if (mesh.uv) attributes.TEXCOORD_0 = gltf.addFloatAccessor(mesh.uv, 2);
+    let uv = mesh.uv;
+    if (uv && override?.uvScale) {
+      const [su, sv] = override.uvScale;
+      uv = uv.map((x, i) => x * (i % 2 === 0 ? su : sv));
+    }
+    if (uv) attributes.TEXCOORD_0 = gltf.addFloatAccessor(uv, 2);
 
     const primitive: GltfPrimitive = {
       attributes,
       indices: gltf.addIndexAccessor(mesh.indices, mesh.positions.length / 3 - 1),
-      material: await material(props, mesh.normals !== null, mesh.uv !== null),
+      material:
+        override && uv
+          ? await overrideMaterial(override, mesh.normals !== null)
+          : await material(props, mesh.normals !== null, uv !== null),
     };
     gltf.meshes.push({ ...(geom.name ? { name: geom.name } : {}), primitives: [primitive] });
     return gltf.meshes.length - 1;
@@ -219,7 +274,7 @@ export async function nifToGltf(
     if (isIdentity(node.matrix!)) delete node.matrix;
 
     if (av.type === "NiTriStrips" || av.type === "NiTriShape") {
-      const mesh = await geometry(av as nif.NiGeometry, props);
+      const mesh = await geometry(ref, av as nif.NiGeometry, props);
       if (mesh !== undefined) node.mesh = mesh;
     } else if ("children" in av) {
       const n = av as nif.NiNode;

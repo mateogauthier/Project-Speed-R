@@ -4,3 +4,4 @@
 export * from "./gltf.ts";
 export * from "./nif-to-gltf.ts";
 export * from "./ps2.ts";
+export * from "./track-materials.ts";
