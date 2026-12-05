@@ -6,7 +6,14 @@ import { resolve } from "node:path";
 import { validateBytes } from "gltf-validator";
 import { describe, expect, it } from "vitest";
 import { nif } from "@speed-r/formats";
-import { nifToGltf, srgbToLinear, stripsToTriangles, vertexLighting } from "../src/index.ts";
+import {
+  blendFactors,
+  BlendFactor,
+  nifToGltf,
+  srgbToLinear,
+  stripsToTriangles,
+  vertexLighting,
+} from "../src/index.ts";
 
 const TRACK_PIECE = resolve(
   import.meta.dirname,
@@ -16,6 +23,26 @@ const MACH6 = resolve(
   import.meta.dirname,
   "../../../extracted/ps2-raw/zip/ps2_ps2/game/models/v01_mach6/v01gsrp.nif",
 );
+
+const PS2_MODEL = (path: string) =>
+  resolve(import.meta.dirname, "../../../extracted/ps2-raw/zip/ps2_ps2", path);
+const GRAND_PRIX = PS2_MODEL("tracks/t05/models/t05ggp.nif");
+
+/** The JSON chunk of a GLB. */
+function glbJson(glb: Uint8Array): {
+  materials: { alphaMode?: string; extras?: { blend?: string } }[];
+} {
+  const length = new DataView(glb.buffer, glb.byteOffset).getUint32(12, true);
+  return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + length)));
+}
+
+describe("blendFactors", () => {
+  it("reads source and destination factors from NiAlphaProperty flags", () => {
+    // blend on, src = SRC_ALPHA (6), dst = ONE (0)
+    expect(blendFactors(1 | (6 << 1) | (0 << 5))).toEqual({ src: BlendFactor.SRC_ALPHA, dst: 0 });
+    expect(blendFactors(1 | (6 << 1) | (7 << 5)).dst).toBe(BlendFactor.INV_SRC_ALPHA);
+  });
+});
 
 describe("stripsToTriangles", () => {
   it("alternates winding and drops degenerate triangles", () => {
@@ -32,6 +59,15 @@ describe.skipIf(!existsSync(MACH6))("nifToGltf (PS2 game data)", () => {
     expect(result.stats.textures).toBeGreaterThan(0); // UVs come from NiPS2GeometryStreamer
     const report = await validateBytes(result.glb);
     expect(report.issues.numErrors, JSON.stringify(report.issues.messages.slice(0, 5))).toBe(0);
+  });
+
+  it.skipIf(!existsSync(GRAND_PRIX))("marks additive materials (glows, screens)", async () => {
+    const result = await nifToGltf(nif.parseNif(readFileSync(GRAND_PRIX), { platform: "ps2" }));
+    const additive = glbJson(result.glb).materials.filter((m) => m.extras?.blend === "additive");
+    expect(additive.length).toBeGreaterThan(5);
+    expect(additive.every((m) => m.alphaMode === "BLEND")).toBe(true);
+    const report = await validateBytes(result.glb);
+    expect(report.issues.numErrors).toBe(0);
   });
 
   it.skipIf(!existsSync(TRACK_PIECE))(

@@ -44,6 +44,8 @@ export interface GltfMaterial {
   alphaCutoff?: number;
   doubleSided?: boolean;
   extensions?: Record<string, unknown>;
+  /** Application data; loaders such as three.js expose it (as `material.userData`). */
+  extras?: Record<string, unknown>;
 }
 
 export class GltfBuilder {

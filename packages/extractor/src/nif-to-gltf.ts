@@ -144,8 +144,11 @@ export async function nifToGltf(
       if (tex !== null) out.pbrMetallicRoughness.baseColorTexture = { index: tex };
     }
     if (alpha) {
-      if (alpha.flags & 0x1) out.alphaMode = "BLEND";
-      else if (alpha.flags & 0x200) {
+      if (alpha.flags & 0x1) {
+        out.alphaMode = "BLEND";
+        // glTF has no additive blending, so record it for the renderer (see docs/formats/nif.md).
+        if (blendFactors(alpha.flags).dst === BlendFactor.ONE) out.extras = { blend: "additive" };
+      } else if (alpha.flags & 0x200) {
         out.alphaMode = "MASK";
         out.alphaCutoff = alpha.threshold / 255;
       }
@@ -411,6 +414,14 @@ export function vertexLighting(props: Map<string, { type: string }>): {
     emissiveOnly: ((vc.flags >>> 3) & 1) === 0,
     source: sources[(vc.flags >>> 4) & 3] ?? "ambientDiffuse",
   };
+}
+
+/** Gamebryo `NiAlphaProperty` blend factors (the values that matter here). */
+export const BlendFactor = { ONE: 0, ZERO: 1, SRC_ALPHA: 6, INV_SRC_ALPHA: 7 } as const;
+
+/** Source and destination blend factors from `NiAlphaProperty` flags (bits 1–4 and 5–8). */
+export function blendFactors(flags: number): { src: number; dst: number } {
+  return { src: (flags >>> 1) & 0xf, dst: (flags >>> 5) & 0xf };
 }
 
 /**
