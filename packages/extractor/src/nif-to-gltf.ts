@@ -103,13 +103,16 @@ export async function nifToGltf(
     const mat = props.get("NiMaterialProperty") as nif.NiMaterialProperty | undefined;
     const alpha = props.get("NiAlphaProperty") as nif.NiAlphaProperty | undefined;
     const stencil = props.get("NiStencilProperty") as nif.NiStencilProperty | undefined;
+    const lighting = vertexLighting(props);
     const base = texturing?.base ?? null;
     const key = JSON.stringify([
       base?.source,
       base?.flags,
       mat?.name,
       mat?.diffuse,
+      mat?.emissive,
       mat?.alpha,
+      lighting,
       alpha?.flags,
       alpha?.threshold,
       stencil?.flags,
@@ -123,7 +126,17 @@ export async function nifToGltf(
       pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 },
     };
     if (mat?.name) out.name = mat.name;
-    if (mat) out.pbrMetallicRoughness.baseColorFactor = [...mat.diffuse, mat.alpha];
+    // Base colour follows Gamebryo's vertex colour modes (see vertexLighting).
+    const unlit = lighting.emissiveOnly || !hasNormals;
+    let color: readonly number[] | undefined;
+    if (lighting.emissiveOnly) color = lighting.source === "emissive" ? undefined : mat?.emissive;
+    else color = lighting.source === "ambientDiffuse" ? undefined : mat?.diffuse;
+    if (color || mat) {
+      out.pbrMetallicRoughness.baseColorFactor = [
+        ...(color ?? [1, 1, 1]).map(srgbToLinear),
+        mat?.alpha ?? 1,
+      ];
+    }
     if (base && hasUv) {
       const tex = await texture(base.source, base.flags);
       if (tex !== null) out.pbrMetallicRoughness.baseColorTexture = { index: tex };
@@ -137,8 +150,8 @@ export async function nifToGltf(
     }
     // Stencil draw mode (bits 10-11): 3 = draw both faces.
     if (stencil && ((stencil.flags >>> 10) & 3) === 3) out.doubleSided = true;
-    if (!hasNormals) {
-      // Vertex-lit geometry: lighting is baked into vertex colours.
+    if (unlit) {
+      // Pre-lit geometry: lighting is baked into vertex colours (or the emissive colour).
       out.extensions = { KHR_materials_unlit: {} };
       gltf.useExtension("KHR_materials_unlit");
     }
@@ -193,7 +206,9 @@ export async function nifToGltf(
     if (mesh.normals) attributes.NORMAL = gltf.addFloatAccessor(normalized(mesh.normals), 3);
     const vertexColor = props.get("NiVertexColorProperty") as nif.NiFlagsProperty | undefined;
     const ignoreColors = vertexColor !== undefined && ((vertexColor.flags >>> 4) & 3) === 0;
-    if (mesh.colors && !ignoreColors) attributes.COLOR_0 = gltf.addFloatAccessor(mesh.colors, 4);
+    if (mesh.colors && !ignoreColors) {
+      attributes.COLOR_0 = gltf.addFloatAccessor(srgbColorsToLinear(mesh.colors), 4);
+    }
     let uv = mesh.uv;
     if (uv && override?.uvScale) {
       const [su, sv] = override.uvScale;
@@ -376,6 +391,34 @@ export function stripsToTriangles(strips: readonly Uint16Array[]): Uint32Array {
     }
   }
   return Uint32Array.from(out);
+}
+
+/**
+ * How a mesh's colour is computed, from its NiVertexColorProperty: whether lighting is
+ * emissive-only (pre-lit, no dynamic lights) and which material term the vertex colours replace.
+ * Without the property, vertex colours act as ambient/diffuse under normal lighting.
+ */
+export function vertexLighting(props: Map<string, { type: string }>): {
+  emissiveOnly: boolean;
+  source: "ignore" | "emissive" | "ambientDiffuse";
+} {
+  const vc = props.get("NiVertexColorProperty") as nif.NiFlagsProperty | undefined;
+  if (!vc) return { emissiveOnly: false, source: "ambientDiffuse" };
+  const sources = ["ignore", "emissive", "ambientDiffuse"] as const;
+  return {
+    emissiveOnly: ((vc.flags >>> 3) & 1) === 0,
+    source: sources[(vc.flags >>> 4) & 3] ?? "ambientDiffuse",
+  };
+}
+
+/** Converts one sRGB-encoded channel (0..1) to linear, as glTF expects for colours. */
+export function srgbToLinear(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/** Converts RGBA vertex colours from sRGB to linear (alpha is already linear). */
+function srgbColorsToLinear(colors: Float32Array): Float32Array {
+  return colors.map((c, i) => (i % 4 === 3 ? c : srgbToLinear(c)));
 }
 
 /** glTF requires unit-length normals; some source meshes store scaled ones. */

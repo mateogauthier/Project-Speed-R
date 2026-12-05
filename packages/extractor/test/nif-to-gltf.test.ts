@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { validateBytes } from "gltf-validator";
 import { describe, expect, it } from "vitest";
 import { nif } from "@speed-r/formats";
-import { nifToGltf, stripsToTriangles } from "../src/index.ts";
+import { nifToGltf, srgbToLinear, stripsToTriangles, vertexLighting } from "../src/index.ts";
 
 const TRACK_PIECE = resolve(
   import.meta.dirname,
@@ -43,4 +43,28 @@ describe.skipIf(!existsSync(MACH6))("nifToGltf (PS2 game data)", () => {
       expect(report.issues.numErrors, JSON.stringify(report.issues.messages.slice(0, 5))).toBe(0);
     },
   );
+});
+
+describe("vertexLighting", () => {
+  const props = (flags?: number) =>
+    new Map(
+      flags === undefined
+        ? []
+        : [["NiVertexColorProperty", { type: "NiVertexColorProperty", flags }]],
+    );
+
+  it("treats emissive-only lighting with emissive vertex colours as pre-lit", () => {
+    expect(vertexLighting(props(1 << 4))).toEqual({ emissiveOnly: true, source: "emissive" });
+  });
+
+  it("defaults to lit, with vertex colours as ambient/diffuse", () => {
+    expect(vertexLighting(props())).toEqual({ emissiveOnly: false, source: "ambientDiffuse" });
+    expect(vertexLighting(props(1 << 3))).toEqual({ emissiveOnly: false, source: "ignore" });
+  });
+
+  it("converts sRGB to linear", () => {
+    expect(srgbToLinear(0)).toBe(0);
+    expect(srgbToLinear(1)).toBeCloseTo(1);
+    expect(srgbToLinear(0.5)).toBeCloseTo(0.214, 3);
+  });
 });
