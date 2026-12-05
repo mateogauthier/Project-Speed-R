@@ -72,6 +72,7 @@ Every source file starts with:
   - Material colour follows the NiVertexColorProperty modes. Most scenery is pre-lit (emissive-only, vertex colours × texture), so material diffuse is ignored there. Colours are written to glTF as linear.
 - Track road meshes (`tracks/tNN/geo/*.nif`) carry no materials. Textures come from the matching `.trk` segment records and the track's `resources.xml`; see [docs/formats/trk.md](docs/formats/trk.md). Note that `NiLODNode` there means road _segment_, not level of detail.
 - Track layouts (`tNN.xds`, see [docs/formats/track-layout.md](docs/formats/track-layout.md)): Hermite spline pieces + joins. Use `layoutPath` for a layout's driving order. Its join order comes from the data, but spline/direction come from geometry because join connector numbers aren't branch indices. Each baked `geo/*.nif` holds the whole network, not one layout.
+- Environment physics (`physics/*.xds`, see [docs/formats/physics.md](docs/formats/physics.md)): one 100-byte shape struct for all types. Heightfield samples are **signed** int16; rotations apply X then Y then Z; boxes store half extents. The last two are derived from evidence, so recheck them when collisions are implemented.
 - NIF parsers must consume each block exactly (block sizes are in the header). A size mismatch means a wrong field layout; fix it, don't loosen the check.
 
 ## Asset sources (decided)
