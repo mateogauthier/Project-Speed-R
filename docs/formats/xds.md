@@ -4,7 +4,7 @@ XDS is the game's binary data format: registries, track layouts, physics props, 
 
 Decoder: [`packages/formats/src/xds.ts`](../../packages/formats/src/xds.ts). Typed views: [`xds-registries.ts`](../../packages/formats/src/xds-registries.ts).
 
-**Status:** the structure of **all 276 PS2 and 242 Wii files** parses completely. Field meanings are known for the files listed under [Decoded files](#decoded-files) and for the track layouts ([track-layout.md](track-layout.md)).
+**Status:** the structure of **all 276 PS2 and 242 Wii files** parses completely. Field meanings are known for the files listed under [Decoded files](#decoded-files) for the track layouts ([track-layout.md](track-layout.md)) and for environment physics ([physics.md](physics.md)).
 
 ## Header (36 bytes)
 
@@ -93,11 +93,10 @@ The 32-byte text fields have no room for a terminator: longer values are **trunc
 
 ## Observed, not yet decoded
 
-| File(s)                                                                     | Contents                                                                                                       |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `tracks/tNN/tNN.xds`                                                        | **Decoded:** see [track-layout.md](track-layout.md) (pieces, splines, joins, layouts, scenery).                |
-| `tracks/tNN/physics/*_props*.xds`                                           | Physics props: a 100-byte struct per prop with a shape string (`BOX`), apparently half-extents and a position. |
-| `tracks/tNN/physics/*_ground_hf.xds`                                        | Ground heightfield: arrays of 16-bit samples (e.g. 4,096 = 64 × 64).                                           |
-| `game/champ_struct.xds`, `profile_dictionary.xds`, `handmade_profile_*.xds` | Championship structure, road profiles and splines.                                                             |
-| `ui/menudefs`, `ui/language`, `ui/font`, `ui/hud/splines`                   | Menu layouts, string tables, font metrics, HUD curves (NURBS control points and weights).                      |
-| `resourcesets/*_action_map_*.xds`                                           | Input action maps: action names with controller bindings (`MabPS2Controller`, `MAB_PS2_STICK_LX`, …).          |
+| File(s)                                                                     | Contents                                                                                              |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `tracks/tNN/tNN.xds`                                                        | **Decoded:** see [track-layout.md](track-layout.md) (pieces, splines, joins, layouts, scenery).       |
+| `tracks/tNN/physics/*.xds`                                                  | **Decoded:** see [physics.md](physics.md) (boxes, capsules, spheres, convex hulls, heightfields).     |
+| `game/champ_struct.xds`, `profile_dictionary.xds`, `handmade_profile_*.xds` | Championship structure, road profiles and splines.                                                    |
+| `ui/menudefs`, `ui/language`, `ui/font`, `ui/hud/splines`                   | Menu layouts, string tables, font metrics, HUD curves (NURBS control points and weights).             |
+| `resourcesets/*_action_map_*.xds`                                           | Input action maps: action names with controller bindings (`MabPS2Controller`, `MAB_PS2_STICK_LX`, …). |

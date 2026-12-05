@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Project Speed-R contributors
 
 import {
+  decodePhysics,
   decodeTrackLayout,
   decodeTrackRegistry,
   decodeVehicleRegistry,
@@ -16,6 +17,7 @@ import {
 } from "@speed-r/formats";
 import { nifToGltf, type NifToGltfOptions } from "./nif-to-gltf.ts";
 import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
+import { physicsDebugGlb } from "./physics-debug.ts";
 import {
   nifTextureToPng,
   parseTextureResources,
@@ -199,6 +201,30 @@ async function convertXds(
   ];
   const typed = XDS_DECODERS[path.toLowerCase()];
   if (typed) out.push({ path: typed.output, data: json(typed.decode(file)) });
+  const physicsFile = /^tracks\/(t\d\d)\/physics\/([^/]+)\.xds$/i.exec(path);
+  if (physicsFile) {
+    const name = physicsFile[2]!.toLowerCase();
+    try {
+      const physics = decodePhysics(file);
+      out.push({
+        path: `${path.replace(/\.xds$/i, "")}.physics.json`,
+        data: json(physicsJson(physics)),
+      });
+      out.push({
+        path: `${path.replace(/\.xds$/i, "")}.glb`,
+        data: physicsDebugGlb(physics, physicsColor(name)),
+        ...(physics.unknownShapes.length
+          ? { warning: `physics: unknown shapes ${physics.unknownShapes.join(", ")}` }
+          : {}),
+      });
+    } catch (err) {
+      out.push({
+        path: `${path}.physics.json`,
+        data: json(null),
+        warning: `physics: ${(err as Error).message}`,
+      });
+    }
+  }
   const layout = /^tracks\/(t\d\d)\/\1\.xds$/i.exec(path);
   if (layout) {
     const dir = `tracks/${layout[1]!.toLowerCase()}`;
@@ -215,4 +241,23 @@ async function convertXds(
     }
   }
   return out;
+}
+
+/** Debug colour per physics file kind (props, "CONCRETE" nokill, "NOHURT" nodmg, terrain). */
+function physicsColor(name: string): [number, number, number] {
+  if (name.endsWith("_hf")) return [0.2, 0.9, 0.3];
+  if (name.includes("nodmg")) return [0.3, 0.6, 1];
+  if (name.includes("nokill")) return [1, 0.6, 0.1];
+  if (name.includes("splash")) return [0.2, 0.9, 0.9];
+  return [1, 0.2, 0.2];
+}
+
+/** JSON view of a physics object (heightfield samples as a plain array). */
+function physicsJson(physics: ReturnType<typeof decodePhysics>): unknown {
+  return {
+    ...physics,
+    shapes: physics.shapes.map((s) =>
+      s.type === "HEIGHTFIELD" ? { ...s, samples: Array.from(s.samples) } : s,
+    ),
+  };
 }
