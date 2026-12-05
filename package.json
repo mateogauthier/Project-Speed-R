@@ -14,7 +14,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "extract": "tsx packages/extractor/src/cli.ts extract",
-    "cli": "tsx packages/extractor/src/cli.ts"
+    "cli": "tsx packages/extractor/src/cli.ts",
+    "viewer": "pnpm --filter @speed-r/viewer dev"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Speed-R asset viewer</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <aside id="sidebar">
+      <header>
+        <h1>Asset viewer</h1>
+        <input id="search" type="search" placeholder="Filter models…" autocomplete="off" />
+        <p class="hint">Click to view · Shift-click to add to the scene</p>
+      </header>
+      <nav id="tree" aria-label="Models"></nav>
+    </aside>
+    <main>
+      <canvas id="view"></canvas>
+      <div id="toolbar">
+        <button id="frame" title="Frame the scene (F)">Frame</button>
+        <label><input id="wireframe" type="checkbox" /> Wireframe</label>
+        <label><input id="grid" type="checkbox" checked /> Grid</label>
+        <label><input id="lighting" type="checkbox" checked /> Lights</label>
+        <button id="clear">Clear</button>
+      </div>
+      <div id="info" aria-live="polite"></div>
+      <div id="status" aria-live="polite"></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
