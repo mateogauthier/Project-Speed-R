@@ -9,6 +9,8 @@ Survey of both NTSC-U discs, done 2026-12-05. All numbers were measured from the
 | Build date of data files | 2008-08-24                                                   | 2008-03-14                                                                           |
 | Executable               | `SLUS_218.12`: MIPS ELF, 5.3 MB, stripped                    | `sys/main.dol`: PowerPC DOL, 5.1 MB                                                  |
 
+Checksums of these dumps are in [dumps/warning.md](../../dumps/warning.md#checking-your-dump) (`pnpm cli verify` checks the PS2 image).
+
 The PS2 data is about five months newer. It looks like a later build of the same codebase, reworked for weaker hardware (see Tracks).
 
 ## How to extract
