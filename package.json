@@ -15,7 +15,9 @@
     "format:check": "prettier --check .",
     "extract": "tsx packages/extractor/src/cli.ts extract",
     "cli": "tsx packages/extractor/src/cli.ts",
-    "viewer": "pnpm --filter @speed-r/viewer dev"
+    "viewer": "pnpm --filter @speed-r/viewer dev",
+    "tool:nif": "tsx tools/nif-inspect.ts",
+    "tool:xds": "tsx tools/xds-inspect.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

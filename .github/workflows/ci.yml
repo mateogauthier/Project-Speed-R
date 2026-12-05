@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Checks every push and pull request. CI has no game data, so tests that need it skip
+# themselves; run `pnpm test` locally with extracted data before opening a PR.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm --filter @speed-r/viewer build
+      - name: Ensure no game data is tracked
+        run: |
+          if git ls-files | grep -iE '\.(iso|rvz|wbfs|nif|kf|trk|xds|fsb|fev|bik|rpl|luc|glb)$'; then
+            echo "::error::Game data files are tracked in git"; exit 1
+          fi

@@ -349,6 +349,14 @@ export function guessFields(raw: Uint8Array, littleEndian: boolean): GuessedFiel
   const out: GuessedField[] = [];
   let o = 0;
   while (o < raw.length) {
+    // Pointers first: their bytes can look like short text (e.g. "8q4\0"). Heap pointers are
+    // aligned, which text rarely is.
+    const word = o % 4 === 0 && o + 4 <= raw.length ? v.getUint32(o, true) : 0;
+    if (isPointer(word) && word % 4 === 0) {
+      out.push({ offset: o, type: "pointer", value: word });
+      o += 4;
+      continue;
+    }
     // Text: at least 3 printable characters followed by a terminator.
     let t = o;
     while (t < raw.length && raw[t]! >= 0x20 && raw[t]! < 0x7f) t++;

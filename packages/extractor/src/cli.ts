@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Project Speed-R contributors
 
-import { readdir, readFile, mkdir, writeFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { readdir, readFile, mkdir, writeFile, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { nif, openIso9660, openZip } from "@speed-r/formats";
+import { crc32, nif, openIso9660, openZip } from "@speed-r/formats";
+import { KNOWN_DISCS, knownPs2DiscBySize } from "./discs.ts";
 import { fileSource } from "./node-source.ts";
 import { nifToGltf } from "./nif-to-gltf.ts";
 import { extractPs2 } from "./ps2.ts";
@@ -15,6 +18,8 @@ const USAGE = `Project Speed-R extractor
 Usage:
   extract [--iso <path>] [--out <dir>] [--only <substring>]
       Extract the PS2 disc to the asset folder (default: dumps/*.iso -> extracted/assets).
+  verify [--iso <path>]
+      Hash the PS2 disc image and compare it with the known good dump (takes ~10 s).
   ls <disc.iso | archive.zip>
       List the files in a disc image or zip archive.
   nif2glb <model.nif> <out.glb>
@@ -26,6 +31,8 @@ async function main(argv: string[]): Promise<void> {
   switch (command) {
     case "extract":
       return extract(rest);
+    case "verify":
+      return verify(rest);
     case "ls":
       return list(rest);
     case "nif2glb":
@@ -46,6 +53,13 @@ async function extract(args: string[]): Promise<void> {
   const only = values.only?.toLowerCase();
 
   console.log(`source: ${isoPath}\noutput: ${outDir}`);
+  const { size } = await stat(isoPath);
+  if (!knownPs2DiscBySize(size)) {
+    console.warn(
+      `warning: this image's size (${size} bytes) doesn't match the known PS2 dump; ` +
+        "extraction may fail or produce wrong results. Run `pnpm cli verify` for details.",
+    );
+  }
   if (!only) await rm(outDir, { recursive: true, force: true });
   const iso = await fileSource(isoPath);
   const started = performance.now();
@@ -70,6 +84,34 @@ async function extract(args: string[]): Promise<void> {
       console.log(`${withWarnings.length} files with warnings (see manifest.json)`);
   } finally {
     await iso.close();
+  }
+}
+
+async function verify(args: string[]): Promise<void> {
+  const { values } = parseArgs({ args, options: { iso: { type: "string" } } });
+  const isoPath = values.iso ?? (await findPs2Iso());
+  const sha1 = createHash("sha1");
+  let crc = 0;
+  let size = 0;
+  for await (const chunk of createReadStream(isoPath, { highWaterMark: 1 << 22 })) {
+    const bytes = chunk as Buffer;
+    sha1.update(bytes);
+    crc = crc32(bytes, crc);
+    size += bytes.length;
+  }
+  const result = { size, crc32: crc.toString(16).padStart(8, "0"), sha1: sha1.digest("hex") };
+  console.log(
+    `${isoPath}\n  size  ${result.size}\n  crc32 ${result.crc32}\n  sha1  ${result.sha1}`,
+  );
+  const match = KNOWN_DISCS.find((d) => d.sha1 === result.sha1);
+  if (match) {
+    console.log(`OK: matches ${match.title} (${match.serial})`);
+  } else {
+    console.log("NOT a known dump: expected one of");
+    for (const d of KNOWN_DISCS.filter((k) => k.platform === "ps2")) {
+      console.log(`  ${d.title}: sha1 ${d.sha1}`);
+    }
+    process.exitCode = 1;
   }
 }
 
