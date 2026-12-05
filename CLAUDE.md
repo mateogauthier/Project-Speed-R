@@ -71,6 +71,7 @@ Every source file starts with:
   - Assets are Y-up (exported from Maya), so no axis conversion is needed for glTF.
   - Material colour follows the NiVertexColorProperty modes. Most scenery is pre-lit (emissive-only, vertex colours × texture), so material diffuse is ignored there. Colours are written to glTF as linear.
 - Track road meshes (`tracks/tNN/geo/*.nif`) carry no materials. Textures come from the matching `.trk` segment records and the track's `resources.xml`; see [docs/formats/trk.md](docs/formats/trk.md). Note that `NiLODNode` there means road _segment_, not level of detail.
+- Track layouts (`tNN.xds`, see [docs/formats/track-layout.md](docs/formats/track-layout.md)): Hermite spline pieces + joins. Use `layoutPath` for a layout's driving order. Its join order comes from the data, but spline/direction come from geometry because join connector numbers aren't branch indices. Each baked `geo/*.nif` holds the whole network, not one layout.
 - NIF parsers must consume each block exactly (block sizes are in the header). A size mismatch means a wrong field layout; fix it, don't loosen the check.
 
 ## Asset sources (decided)

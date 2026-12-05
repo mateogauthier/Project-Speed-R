@@ -1,0 +1,100 @@
+# Track layouts (`tracks/tNN/tNN.xds`)
+
+Each track's layout file describes the track as a **graph of spline pieces** connected by **joins**. The short, medium and long layouts each pick a loop through that graph, and the file also lists the trackside **scenery** (speed-up pads, obstacles, adverts, streetlights). The file is an [XDS](xds.md) file; its recorded source name is `tNN.xml`.
+
+Decoder: `decodeTrackLayout`, `layoutPath`, `evaluateSpline` and `sampleSpline` in [`xds-track.ts`](../../packages/formats/src/xds-track.ts). The extractor writes `tracks/tNN/layout.json` (decoded data plus each layout's driving order and lap length) and `tracks/tNN/layout_lines.glb`, debug lines that can be overlaid on the road in the viewer.
+
+**Status:** PS2 files for all 6 tracks decode. All **18 layouts close into loops with gaps of at most 12 mm**, and the splines run along the centre of the baked road meshes (checked visually in the viewer). The Wii files use 108-byte pieces instead of 100 and aren't supported yet.
+
+## Structs
+
+All sizes are raw struct sizes; arrays are `{count, pointer}` in the raw data plus elements in the tail.
+
+### Root (104 bytes)
+
+| Offset | Type     | Field                   |
+| ------ | -------- | ----------------------- |
+| 0      | char[64] | source name (`t01.xml`) |
+| 72     | array    | pieces                  |
+| 80     | array    | joins                   |
+| 88     | array    | layouts                 |
+| 96     | array    | scenery                 |
+
+### Piece (100 bytes)
+
+| Offset | Type     | Field                                                                                        |
+| ------ | -------- | -------------------------------------------------------------------------------------------- |
+| 0      | char[32] | name (`track_piece_N`)                                                                       |
+| 32     | char[16] | type: `none` (one spline), `split` (one input, two outputs), `join` (two inputs, one output) |
+| 48     | array    | splines, one per branch; each is an 8-byte struct holding an array of points                 |
+| 84     | array    | profile keys                                                                                 |
+| 92     | array    | samples (20 per spline)                                                                      |
+
+The remaining fields hold zeros, `-0.0` and a runtime pointer.
+
+**Spline point** (40 bytes): `f32 t` (0..1), `position` (3 × f32), `tangent` (3 × f32), `up` (3 × f32, unit length). The curve is a **cubic Hermite spline**. Tangents are dPosition/dt over the whole spline, so between two points they're scaled by the `t` difference. `up` carries banking, loops and corkscrews.
+
+**Profile key** (104 bytes): `f32 t` at offset 4, the road cross-section profile name at offset 8 (`char[64]`, e.g. `P20F1`), and a rotation (3 × f32, apparently Euler angles) and position (3 × f32) at offsets 80 and 92. Every piece has keys at its start and end (split pieces have one end key per branch); some have keys in between, where rotation and position are zero. Profile names follow the pattern `P<width><kind><n>`: widths 10, 15, 20 and 30, kinds F, N, H and B. The profiles themselves are in `game/profile_dictionary.xds` (not decoded yet).
+
+**Sample** (32 bytes): a position, a vector and two `0x7fffffff` values. Purpose unclear: the vector is the same in many samples.
+
+### Join (104 bytes)
+
+| Offset | Type           | Field                 |
+| ------ | -------------- | --------------------- |
+| 0      | char[32]       | name (`track_join_N`) |
+| 32     | char[32] + u32 | from piece, connector |
+| 68     | char[32] + u32 | to piece, connector   |
+
+The connector numbers are small integers. They **don't** say which branch or end of the piece is used: the geometry contradicts that reading.
+
+### Layout (40 bytes)
+
+`char[32]` name (`short` / `medium` / `long`) and an array of 33-byte entries `{char[32] join, bool forward}`.
+
+The joins are a **set**, not always in driving order. `forward = false` means the layout drives that join backwards (to → from). Oriented this way, every piece in the loop has exactly one join in and one join out.
+
+### Scenery item (204 bytes)
+
+| Offset | Type           | Field                                                                              |
+| ------ | -------------- | ---------------------------------------------------------------------------------- |
+| 0      | char[32]       | name (`track_scenery_N`)                                                           |
+| 32     | char[32] + u32 | piece, u32 (rarely non-zero)                                                       |
+| 68     | f32            | `t` along the piece                                                                |
+| 72     | char[64]       | type: `SPEEDUP`, `OBSTACLE`, `ADVERTISING`, `STREETLIGHT`                          |
+| 136    | char[32]       | placement: `centre`, `midinnerleft/right`, `midouterleft/right`, `lowerleft/right` |
+| 168    | 3 × f32        | offset (zero in all PS2 data)                                                      |
+| 180    | 3 × f32        | rotation (one component set on 41 items)                                           |
+| 192    | f32            | scale (1 on most items)                                                            |
+| 196    | array          | path: world-space points (12 bytes each), e.g. the strip of a speed-up pad         |
+
+## Resolving a layout's driving path
+
+`layoutPath(track, "short")` returns the pieces in driving order, with the spline and direction of each:
+
+1. **Order from the joins.** Orient each listed join by its `forward` flag and follow them from piece to piece around the loop.
+2. **Spline and direction from the geometry.** A piece entered through a reversed join isn't necessarily driven backwards, and the connector numbers don't identify branches. So each piece's state (which spline, which direction) is chosen so that consecutive pieces meet end to end. A small cyclic dynamic programme minimises the total gap around the loop; each piece has at most 4 states.
+
+Medium layouts on three tracks drive 5–8 pieces backwards.
+
+| Track           | Short   | Medium  | Long    |
+| --------------- | ------- | ------- | ------- |
+| T01 Thunderhead | 4.0 km  | 8.4 km  | 15.7 km |
+| T02 Onuris      | 6.0 km  | 10.9 km | 19.8 km |
+| T03 Fuji        | 11.5 km | 13.6 km | 20.8 km |
+| T04 Aurora      | 9.1 km  | 13.9 km | 24.8 km |
+| T05 Grand Prix  | 5.1 km  | 11.3 km | 23.9 km |
+| T06 Skorost     | 6.8 km  | 12.1 km | 20.7 km |
+
+These are lengths of the spline polylines in world units; one unit appears to be one metre, since the roads are 10–30 wide, matching the profile names.
+
+## Relation to the baked road meshes
+
+Each `geo/<dir>_<length>.nif` contains the **whole track network**, not just one layout: the `.trk` segment lengths total about the same for short, medium and long. That total is 5–7% below the sum of all spline lengths, and the baked data counts fewer pieces (e.g. 19 against 21), which is consistent with split and join pieces sharing road. A few splines have no baked road at all.
+
+## Open questions
+
+- Meaning of the join connector numbers and the samples.
+- How the forward/reverse (`fwd_*` / `rev_*`) geo files relate to driving direction.
+- Where the start/finish line and the grid positions are defined. The start-grid road segments are known from the `.trk` files; this file doesn't state the start.
+- Scenery `offset`/`rotation`/`scale` semantics, and which model each scenery type uses.
