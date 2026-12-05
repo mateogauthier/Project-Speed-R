@@ -121,6 +121,7 @@ async function textures(path: string, outDir: string): Promise<void> {
     const image = nif.decodePixelData(
       pixels,
       file.blocks[pixels.palette] as nif.NiPalette | undefined,
+      { alphaRange: file.platform === "ps2" ? "ps2" : "full" },
     );
     const name = `${basename(path).replace(/\.\w+$/, "")}_${k++}_${pixels.pixelFormat.toString(16)}.png`;
     writeFileSync(join(outDir, name), await encodePng(image));

@@ -72,7 +72,9 @@ export async function nifToGltf(
         const pd = pixels as nif.NiPixelData;
         try {
           const palette = block(pd.palette) as nif.NiPalette | undefined;
-          const png = await encodePng(nif.decodePixelData(pd, palette));
+          const png = await encodePng(
+            nif.decodePixelData(pd, palette, { alphaRange: alphaRange(file) }),
+          );
           const image = gltf.addImage(png, src.fileName ?? undefined);
           const clamp = (flags >>> 12) & 0xf; // 0: clamp/clamp, 1: clamp S, 2: clamp T, 3: wrap
           const sampler = gltf.addSampler({
@@ -409,6 +411,14 @@ export function vertexLighting(props: Map<string, { type: string }>): {
     emissiveOnly: ((vc.flags >>> 3) & 1) === 0,
     source: sources[(vc.flags >>> 4) & 3] ?? "ambientDiffuse",
   };
+}
+
+/**
+ * Texture alpha encoding for a parsed file: every texture in a PS2 file uses the PS2 range
+ * (0x80 = opaque), whether or not it carries the PS2-native pixel format flag.
+ */
+export function alphaRange(file: nif.NifFile): "ps2" | "full" {
+  return file.platform === "ps2" ? "ps2" : "full";
 }
 
 /** Converts one sRGB-encoded channel (0..1) to linear, as glTF expects for colours. */

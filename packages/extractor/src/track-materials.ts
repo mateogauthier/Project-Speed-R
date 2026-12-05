@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Project Speed-R contributors
 
 import { encodePng, nif } from "@speed-r/formats";
-import type { MaterialOverride } from "./nif-to-gltf.ts";
+import { alphaRange, type MaterialOverride } from "./nif-to-gltf.ts";
 
 /**
  * Road textures of one track, by role. The names are the resource names used in the track's
@@ -39,7 +39,7 @@ export async function nifTextureToPng(file: nif.NifFile): Promise<Uint8Array | u
     nif.NiPixelData | undefined;
   if (!pixels) return undefined;
   const palette = file.blocks[pixels.palette] as nif.NiPalette | undefined;
-  return encodePng(nif.decodePixelData(pixels, palette));
+  return encodePng(nif.decodePixelData(pixels, palette, { alphaRange: alphaRange(file) }));
 }
 
 export interface TrackMaterialResult {
