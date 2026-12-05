@@ -39,15 +39,19 @@ All 1,202 PS2 textures are embedded. None are external files.
 | `0x10002`             | PAL, PS2-native                      | 17    |
 | `0x00001` / `0x00000` | RGBA32 / RGB24                       | 8 / 6 |
 
-Bit `0x10000` marks PS2-native data. Three things differ from generic textures:
+Bit `0x10000` marks PS2-native data. Two things differ from generic textures, and a third applies to every texture in a PS2 file:
 
 1. **Pixels are swizzled** in the GS memory layout:
    - 8-bit indices use the standard PSMT8 unswizzle.
    - 4-bit indices: unpack the nibbles linearly (low nibble first), _then_ apply the PSMT8 unswizzle. The usual PSMT4 algorithm gives garbage here. This was verified visually on UI text.
 2. **256-colour palettes use CSM1 ordering**: in each block of 32 entries, entries 8–15 and 16–23 are swapped.
-3. **Alpha uses the PS2 range**: `0x80` = opaque, so it's rescaled ×2 and clamped.
+3. **Alpha uses the PS2 range** (`0x80` = opaque), so it's rescaled ×2 and clamped. This holds for **unflagged textures too**: in the PS2 data, none of the 509 unflagged palettes or 8 RGBA textures has an alpha above `0x80` (473 top out at exactly `0x80`). Decoding them as 0..255 made opaque car bodies render half-transparent. Pass `alphaRange: "ps2"` to `decodePixelData` for PS2 files; the extractor does this from the file's platform.
 
 Unflagged textures are linear, with 4-bit indices packed low nibble first and 16-entry palettes.
+
+### Blending (`NiAlphaProperty`)
+
+Flags: bit 0 enables blending, bits 1–4 and 5–8 hold the source and destination factors (0 = ONE, 6 = SRC_ALPHA, 7 = INV_SRC_ALPHA), bit 9 enables the alpha test. Most blended materials use SRC_ALPHA / INV_SRC_ALPHA. **Additive** blending (destination ONE) is used for glows, coronas, light trails and screens in the track environments: over 400 meshes in Grand Prix alone. glTF can't express it, so the exporter writes `extras: { blend: "additive" }` on those materials, and the apps apply it with `applyBlendModes` from the engine package. A few properties combine destination ONE with blending disabled; those are exported opaque.
 
 ### Geometry (`NiPS2GeometryStreamer`)
 

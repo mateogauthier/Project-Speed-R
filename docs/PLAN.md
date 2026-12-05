@@ -180,7 +180,7 @@ Each phase ends with a demo you can check.
 - [x] `apps/viewer`: browse and orbit any car, track or scenery model from `extracted/assets/` (Vite + three.js, through `AssetSource`). Views are stored in the URL.
 - [x] Material fidelity: Gamebryo vertex-colour modes (pre-lit vs lit) and sRGB→linear colours in the glTF export.
 - **Demo:** ✅ the Mach 6 and the Thunderhead track rendered in a browser, served from `extracted/assets/`.
-- Remaining polish: alpha-tested backdrops show speckled edges (Grand Prix skyline); scenery props placed by XDS data aren't positioned yet (needs the XDS field work above).
+- Remaining polish: scenery props placed by XDS data aren't positioned yet (needs the XDS field work above). The speckled backdrop edges reported earlier are probably fixed by the PS2 alpha-range fix (alpha sat at the 0.5 cut-off); check in the viewer.
 
 ### Phase 2 — Drivable prototype
 
@@ -189,7 +189,8 @@ Each phase ends with a demo you can check.
 - [x] Add a chase camera driven by `cameras.xml` (offsets, per-axis lag, boost FOV). See [formats/settings-xml.md](formats/settings-xml.md).
 - [x] Add an input layer: keyboard plus Gamepad API, controller detection (Xbox, PlayStation, Switch, generic), button prompts and rebinding saved in the browser. Prompts are text labels for now; CC0 icon glyphs can replace them.
 - [ ] Start reverse engineering handling: in Ghidra, find the code that reads the vehicle XML keys. The tag strings are good anchors. Compare behavior frame-by-frame against PCSX2 or Dolphin, and use the `.rpl` replays as reference.
-- [ ] Remaining: sliding, drifting and grinding; start line and grid positions; car paint colours (car textures are tinted at runtime); test with physical controllers.
+- [x] Car colours: they're in each car's own textures (no runtime tint; the Mach 6 is white). Fixed along the way: all 24 car models are selectable (the Mach 7 has no PS2 model), PS2 texture alpha is decoded in the PS2 range for every texture, and additive glows render as glows.
+- [ ] Remaining: sliding, drifting and grinding; start line and grid positions; test with physical controllers.
 - **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller. ✅ Playable with `pnpm web` (handling still approximate; controller prompts not yet tested on hardware).
 
 ### Phase 3 — The game
