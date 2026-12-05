@@ -1,6 +1,6 @@
 # Project Speed-R — Plan
 
-Goal: play *Speed Racer: The Videogame* (2008, PS2/Wii) in a web browser, with online multiplayer, better graphics, and button prompts that match the player's controller.
+Goal: play _Speed Racer: The Videogame_ (2008, PS2/Wii) in a web browser, with online multiplayer, better graphics, and button prompts that match the player's controller.
 
 Ground rule: the repository never contains game data. Whoever runs the server supplies their own disc images. The server extracts the assets and serves them to the friends it invites, who just open the link.
 
@@ -10,18 +10,18 @@ Ground rule: the repository never contains game data. Whoever runs the server su
 
 This section comes from inspecting the PS2 disc (`SLUS_218.12`, v1.02, NTSC-U). The Wii disc hasn't been inspected yet (see Phase 0).
 
-| Content | Format | Notes |
-|---|---|---|
-| Engine | **Gamebryo**, NIF version **20.3.0.9** | All 856 models, textures, track pieces and effects are `.nif` files. The format is well documented by the community (NifSkope, nif.xml from niftools). Blocks seen include NiTriStrips, NiSourceTexture, NiPixelData + NiPalette (paletted PS2 textures), and NiTransformController. |
-| Game data | `DATA/PS2.ZIP`, an ordinary uncompressed zip (63 MB, 1,326 files) | Readable with any zip library. |
-| Gameplay tuning | **Plain XML** | One `vehicle_settings_<car>.xml` per car (25 cars), plus AI settings for each class, cameras, roadbuilder and championship unlocks. Physics, boost and health values can be read directly from these files. |
-| Engine data | `.xds` (starts with `XDS!`, contains the string `MabStream`) | A binary serialization format specific to this game. Used for registries, track definitions and physics props. **Needs reverse engineering.** |
-| Tracks | 6 tracks (Thunderhead, Occasus, Fuji, Aurora, Grand Prix, Skorost). Each has forward and reverse layouts in short, medium and long variants. | `.trk` files are NIF containers with custom blocks (`SRTrackPieceSaveData`, `SRTrackGeometry`). Each track also ships its collision (`*_colr.nif`) and physics props. |
-| Scripts | Lua 5.0, with **source code included** (`common.lua` next to `common.luc`) | |
-| Audio | FMOD Ex (`.fsb` sound banks, `.fev` event file) | Existing community tools decode these (e.g. vgmstream). |
-| Video | Bink 1 (`.bik`), in 4:3 and 16:9 versions | FFmpeg can decode Bink. |
-| Replays | `.rpl` attract-mode replays for 5 tracks | Could be useful as reference recordings when testing physics. |
-| Executable | MIPS ELF, **stripped (no symbols)**, C++ | The string "Failed to create Gamebryo D3D renderer" suggests the PC/Xbox and console versions share a codebase. |
+| Content         | Format                                                                                                                                       | Notes                                                                                                                                                                                                                                                                                |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Engine          | **Gamebryo**, NIF version **20.3.0.9**                                                                                                       | All 856 models, textures, track pieces and effects are `.nif` files. The format is well documented by the community (NifSkope, nif.xml from niftools). Blocks seen include NiTriStrips, NiSourceTexture, NiPixelData + NiPalette (paletted PS2 textures), and NiTransformController. |
+| Game data       | `DATA/PS2.ZIP`, an ordinary uncompressed zip (63 MB, 1,326 files)                                                                            | Readable with any zip library.                                                                                                                                                                                                                                                       |
+| Gameplay tuning | **Plain XML**                                                                                                                                | One `vehicle_settings_<car>.xml` per car (25 cars), plus AI settings for each class, cameras, roadbuilder and championship unlocks. Physics, boost and health values can be read directly from these files.                                                                          |
+| Engine data     | `.xds` (starts with `XDS!`, contains the string `MabStream`)                                                                                 | A binary serialization format specific to this game. Used for registries, track definitions and physics props. **Needs reverse engineering.**                                                                                                                                        |
+| Tracks          | 6 tracks (Thunderhead, Occasus, Fuji, Aurora, Grand Prix, Skorost). Each has forward and reverse layouts in short, medium and long variants. | `.trk` files are NIF containers with custom blocks (`SRTrackPieceSaveData`, `SRTrackGeometry`). Each track also ships its collision (`*_colr.nif`) and physics props.                                                                                                                |
+| Scripts         | Lua 5.0, with **source code included** (`common.lua` next to `common.luc`)                                                                   |                                                                                                                                                                                                                                                                                      |
+| Audio           | FMOD Ex (`.fsb` sound banks, `.fev` event file)                                                                                              | Existing community tools decode these (e.g. vgmstream).                                                                                                                                                                                                                              |
+| Video           | Bink 1 (`.bik`), in 4:3 and 16:9 versions                                                                                                    | FFmpeg can decode Bink.                                                                                                                                                                                                                                                              |
+| Replays         | `.rpl` attract-mode replays for 5 tracks                                                                                                     | Could be useful as reference recordings when testing physics.                                                                                                                                                                                                                        |
+| Executable      | MIPS ELF, **stripped (no symbols)**, C++                                                                                                     | The string "Failed to create Gamebryo D3D renderer" suggests the PC/Xbox and console versions share a codebase.                                                                                                                                                                      |
 
 **Takeaway:** most of the game is data-driven and stored in known or easy formats. The hard parts are the custom XDS/TRK blocks and the **driving and combat logic that lives in the stripped executable**.
 
@@ -31,23 +31,23 @@ This section comes from inspecting the PS2 disc (`SLUS_218.12`, v1.02, NTSC-U). 
 
 There are three ways to get this game running in a browser:
 
-| Approach | What it means | Verdict |
-|---|---|---|
-| **A. Emulate in the browser** | Run a PS2 or Wii emulator compiled to WebAssembly | ❌ Too slow for a 3D racer. It also rules out better graphics and multiplayer. |
-| **B. Decompile or statically recompile, then port** | Rebuild the original C++ code from MIPS or PowerPC machine code, as the SM64 and Zelda decompilations did, then compile it to WASM | ❌ for now. The executable is 5.3 MB of stripped C++ with no symbols. Matching decompilations of games like this take a community several years. PS2 static recompilers exist but are still experimental. |
-| **C. Reimplement the engine, reuse the original data** ✅ | Write a new web engine that loads the original NIF models, XML tuning and audio. Recreate the gameplay from the data plus targeted reverse engineering. Same model as OpenMW, OpenLara and OpenRCT2-style projects. | ✅ **Recommended.** The browser, multiplayer and better graphics are all natural in this approach, and the data formats are friendly. |
+| Approach                                                  | What it means                                                                                                                                                                                                       | Verdict                                                                                                                                                                                                   |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. Emulate in the browser**                             | Run a PS2 or Wii emulator compiled to WebAssembly                                                                                                                                                                   | ❌ Too slow for a 3D racer. It also rules out better graphics and multiplayer.                                                                                                                            |
+| **B. Decompile or statically recompile, then port**       | Rebuild the original C++ code from MIPS or PowerPC machine code, as the SM64 and Zelda decompilations did, then compile it to WASM                                                                                  | ❌ for now. The executable is 5.3 MB of stripped C++ with no symbols. Matching decompilations of games like this take a community several years. PS2 static recompilers exist but are still experimental. |
+| **C. Reimplement the engine, reuse the original data** ✅ | Write a new web engine that loads the original NIF models, XML tuning and audio. Recreate the gameplay from the data plus targeted reverse engineering. Same model as OpenMW, OpenLara and OpenRCT2-style projects. | ✅ **Recommended.** The browser, multiplayer and better graphics are all natural in this approach, and the data formats are friendly.                                                                     |
 
 Feasibility of each goal under approach C:
 
-| Goal | Feasibility | Why |
-|---|---|---|
-| Extract and view every car and track in a browser | **High** | Gamebryo NIF is documented, and the containers are a standard ISO and zip. |
-| Drive a car around a track | **High** | Track and collision meshes, plus tuning values in XML. |
-| Handling that **feels like the original** | **Medium** | The XML gives us the parameters but not the formulas. The physics code has to be studied in Ghidra and compared against the emulator. |
-| Full game: car-fu combat, AI, championship, menus, HUD | **Medium–Low** (long-term) | Large amount of work, but mostly ordinary game programming. The AI parameters, unlock tables and UI images come from the data. |
-| Online multiplayer | **Medium** | All new code, since the original has local split-screen only. Racing tolerates latency well. Collisions in car combat are the hard part. |
-| Better graphics | **High** | We own the renderer: native resolution, 60+ fps, anti-aliasing, modern lighting and post-processing. Original texture resolution is the ceiling unless players load texture packs locally. |
-| Prompts that match the controller | **High** | The browser Gamepad API identifies the controller (Xbox, PlayStation, Switch, keyboard). Glyphs come from a CC0 icon pack such as Kenney Input Prompts, not from the game discs. |
+| Goal                                                   | Feasibility                | Why                                                                                                                                                                                        |
+| ------------------------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Extract and view every car and track in a browser      | **High**                   | Gamebryo NIF is documented, and the containers are a standard ISO and zip.                                                                                                                 |
+| Drive a car around a track                             | **High**                   | Track and collision meshes, plus tuning values in XML.                                                                                                                                     |
+| Handling that **feels like the original**              | **Medium**                 | The XML gives us the parameters but not the formulas. The physics code has to be studied in Ghidra and compared against the emulator.                                                      |
+| Full game: car-fu combat, AI, championship, menus, HUD | **Medium–Low** (long-term) | Large amount of work, but mostly ordinary game programming. The AI parameters, unlock tables and UI images come from the data.                                                             |
+| Online multiplayer                                     | **Medium**                 | All new code, since the original has local split-screen only. Racing tolerates latency well. Collisions in car combat are the hard part.                                                   |
+| Better graphics                                        | **High**                   | We own the renderer: native resolution, 60+ fps, anti-aliasing, modern lighting and post-processing. Original texture resolution is the ceiling unless players load texture packs locally. |
+| Prompts that match the controller                      | **High**                   | The browser Gamepad API identifies the controller (Xbox, PlayStation, Switch, keyboard). Glyphs come from a CC0 icon pack such as Kenney Input Prompts, not from the game discs.           |
 
 ### PS2 or Wii?
 
@@ -155,6 +155,7 @@ dumps/          # gitignored disc images
 Each phase ends with a demo you can check.
 
 ### Phase 0 — Groundwork & recon
+
 - [x] Add a `.gitignore` covering `dumps/*` (except `warning.md`), `extracted/`, disc images and raw asset formats.
 - [x] Install Dolphin (Flatpak) for `dolphin-tool`. The other tools in §6 aren't needed until Phase 1–2.
 - [x] Extract both discs to `extracted/ps2-raw` and `extracted/wii-raw`.
@@ -163,16 +164,21 @@ Each phase ends with a demo you can check.
 - **Demo:** a written comparison of PS2 and Wii assets, with numbers.
 
 ### Phase 1 — Asset pipeline & viewer
-- [ ] `formats`: ISO9660 reader and zip reader, streaming so a 3 GB file never has to fit in memory.
-- [ ] `formats`: NIF 20.3.0.9 parser covering geometry, materials, textures, node hierarchy and animation controllers, generated from niftools' `nif.xml` where possible.
-- [ ] Texture decoding: PS2 paletted (NiPixelData + NiPalette, including PS2 alpha conventions). Later GX formats for Wii.
-- [ ] NIF → glTF export, so models can be checked in Blender.
+
+- [x] Set up the TypeScript workspace: pnpm, Vitest, Prettier, `tsx`. Every source file carries an SPDX header (GPL-3.0-or-later).
+- [x] `formats`: ISO9660 reader and zip reader, streaming over a `ByteSource`, so a 3 GB file never has to fit in memory.
+- [x] `formats`: NIF 20.3.0.9 parser for the scene graph, geometry, properties, textures and extra data. Block sizes are validated, and all PS2 files parse.
+- [x] Texture decoding: PS2 paletted (swizzle, CSM1, alpha) and RGB(A). All 1,202 PS2 textures decode. See [formats/nif.md](formats/nif.md).
+- [x] NIF → glTF export, validated with Khronos' `gltf-validator`.
+- [x] Extractor CLI: `pnpm extract` turns `dumps/*.iso` into `extracted/assets/` plus `manifest.json`. It takes about 1 s.
+- [ ] **Decode `NiPS2GeometryStreamer`.** Track and prop geometry and all PS2 UVs are stored there; until then, tracks export empty and cars export untextured.
+- [ ] Decode `.trk` (`SRTrackPieceSaveData`, `SRTrackGeometrySaveExtraData`) as far as rendering needs.
 - [ ] XDS: reverse-engineer the header and record layout, and document it in `docs/formats/xds.md`.
-- [ ] Extractor CLI: `dumps/` → `extracted/`, plus a manifest listing every asset.
-- [ ] `apps/viewer`: browse and orbit any car, track or effect from `extracted/`.
-- **Demo:** the Mach 5 and the Thunderhead track rendered in a browser, served from `extracted/`.
+- [ ] `apps/viewer`: browse and orbit any car, track or effect from `extracted/assets/`.
+- **Demo:** the Mach 6 and the Thunderhead track rendered in a browser, served from `extracted/assets/`.
 
 ### Phase 2 — Drivable prototype
+
 - [ ] Load the track visuals and collision mesh (`*_colr.nif`, physics XDS).
 - [ ] Build the car physics in Rapier, seeded from `vehicle_settings_*.xml`.
 - [ ] Add a chase camera driven by `cameras.xml`.
@@ -181,6 +187,7 @@ Each phase ends with a demo you can check.
 - **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller.
 
 ### Phase 3 — The game
+
 - [ ] Race flow: grid start, laps and checkpoints from the `.trk` data, finish, results.
 - [ ] Boost bar, health bar, and the car-fu moves (spins, side attacks, torpedo) per the settings XML.
 - [ ] AI opponents driven by `ai_settings_*.xml`.
@@ -190,6 +197,7 @@ Each phase ends with a demo you can check.
 - **Demo:** a full single-player race weekend against AI.
 
 ### Phase 4 — Multiplayer
+
 - [ ] Lobby and room server, with invite codes. The same invite or password also gates asset downloads.
 - [ ] Netcode: start with a server-authoritative design plus client prediction and interpolation. Evaluate rollback for car-on-car combat.
 - [ ] Sync and anti-cheat basics: server-side validation of lap and checkpoint progress.
@@ -197,33 +205,35 @@ Each phase ends with a demo you can check.
 - **Demo:** 2–6 players racing online from different browsers.
 
 ### Phase 5 — Visual upgrade
+
 - [ ] Render at native resolution, uncapped frame rate, with MSAA/TAA and anisotropic filtering.
 - [ ] Modern lighting: real-time shadows, bloom, motion blur, and the original's colour grading (`grading.nif`, `post_settings.xml`).
 - [ ] Optional local texture-pack loading (packs the player made themselves; never distributed by us).
 - [ ] Graphics settings menu with presets for low-end and high-end machines.
 
 ### Phase 6 — Polish & release
+
 - [ ] Operator setup: one command to extract, then start the server (e.g. `pnpm extract && pnpm serve`). Document hosting on a home PC or small VPS.
 - [ ] Friend's first visit: enter the invite, assets download with a progress bar, and the browser caches them so later visits load instantly.
 - [ ] Performance budget testing (desktop and laptop GPUs; mobile is a stretch goal).
 - [ ] Use Wii assets as the source, if Phase 0 shows they're better.
-- [ ] *Only if going public:* in-browser extraction (`LocalAssetSource`), so each player supplies their own disc.
+- [ ] _Only if going public:_ in-browser extraction (`LocalAssetSource`), so each player supplies their own disc.
 
 ---
 
 ## 6. What we need (tools)
 
-| Tool | Purpose |
-|---|---|
-| **Dolphin** (includes `dolphin-tool`) | Convert or extract the `.rvz`, play the Wii version for reference, debugger, texture dumping |
-| **PCSX2** (with debugger) | Play the PS2 version for reference, breakpoints and memory inspection while reverse engineering |
-| **Ghidra** + the [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) extension (PS2) and a Gekko/Broadway extension (Wii) | Reverse engineering the physics, combat and XDS loader code |
-| **NifSkope** + niftools `nif.xml` | Inspecting NIF files, reference for the parser |
-| **ImHex** | Hex editor with a pattern language. Good for working out XDS and TRK layouts |
-| **Blender** | Checking exported glTF files |
-| **vgmstream** / **FFmpeg** | Checking FSB audio and Bink video decoding |
-| Node.js (installed), pnpm | Build tooling |
-| A few controllers (Xbox, DualShock/DualSense, Switch Pro) | Testing glyph detection |
+| Tool                                                                                                                                                              | Purpose                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| **Dolphin** (includes `dolphin-tool`)                                                                                                                             | Convert or extract the `.rvz`, play the Wii version for reference, debugger, texture dumping    |
+| **PCSX2** (with debugger)                                                                                                                                         | Play the PS2 version for reference, breakpoints and memory inspection while reverse engineering |
+| **Ghidra** + the [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) extension (PS2) and a Gekko/Broadway extension (Wii) | Reverse engineering the physics, combat and XDS loader code                                     |
+| **NifSkope** + niftools `nif.xml`                                                                                                                                 | Inspecting NIF files, reference for the parser                                                  |
+| **ImHex**                                                                                                                                                         | Hex editor with a pattern language. Good for working out XDS and TRK layouts                    |
+| **Blender**                                                                                                                                                       | Checking exported glTF files                                                                    |
+| **vgmstream** / **FFmpeg**                                                                                                                                        | Checking FSB audio and Bink video decoding                                                      |
+| Node.js (installed), pnpm                                                                                                                                         | Build tooling                                                                                   |
+| A few controllers (Xbox, DualShock/DualSense, Switch Pro)                                                                                                         | Testing glyph detection                                                                         |
 
 ---
 
@@ -237,10 +247,10 @@ Each phase ends with a demo you can check.
 
 ## 8. Risks
 
-| Risk | Mitigation |
-|---|---|
-| Handling never feels right | Make reverse engineering the physics an early Phase 2 task. Build tooling that records the emulator's state each frame, to compare against. |
-| XDS/TRK formats are hard to crack | Many have XML counterparts or neighbours on the disc (e.g. `track_registry.xds` beside `track-list.xml`). Use those as references, along with the loader code in Ghidra. |
-| Combat netcode feels poor online | Prototype netcode early with simple shapes, before the game is complete. |
-| Takedown request | No game data in the repo, no keys, original branding. Assets are served only to invited players, never on a public URL. Switch to in-browser extraction before any public release. |
-| Scope creep | Each phase ends with a demo; don't start Phase N+1 until Phase N's demo works. |
+| Risk                              | Mitigation                                                                                                                                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Handling never feels right        | Make reverse engineering the physics an early Phase 2 task. Build tooling that records the emulator's state each frame, to compare against.                                        |
+| XDS/TRK formats are hard to crack | Many have XML counterparts or neighbours on the disc (e.g. `track_registry.xds` beside `track-list.xml`). Use those as references, along with the loader code in Ghidra.           |
+| Combat netcode feels poor online  | Prototype netcode early with simple shapes, before the game is complete.                                                                                                           |
+| Takedown request                  | No game data in the repo, no keys, original branding. Assets are served only to invited players, never on a public URL. Switch to in-browser extraction before any public release. |
+| Scope creep                       | Each phase ends with a demo; don't start Phase N+1 until Phase N's demo works.                                                                                                     |

@@ -4,11 +4,36 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-A browser-based engine for *Speed Racer: The Videogame* (2008, PS2/Wii). It is **not an emulator**: it's a new TypeScript engine (renderer, physics, input, game rules, multiplayer) that loads the original game's data, which is extracted from the server operator's own disc. Roadmap, architecture and rationale are in [docs/PLAN.md](docs/PLAN.md).
+A browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii). It is **not an emulator**: it's a new TypeScript engine (renderer, physics, input, game rules, multiplayer) that loads the original game's data, which is extracted from the server operator's own disc. Roadmap, architecture and rationale are in [docs/PLAN.md](docs/PLAN.md).
 
 **Distribution model (user's decision, for private use with friends):** the server runs the extractor on `dumps/` → `extracted/` and serves those assets to authenticated (invited) players. Friends never upload anything. Keep asset serving behind auth. The client loads assets only through an `AssetSource` abstraction, and `formats`/`extractor` stay browser-compatible, so the project can move to in-browser extraction if it ever goes public. Don't re-argue this model unless public release comes up.
 
-**Status:** the folder structure and docs exist, but there is no code yet. The build tooling (pnpm workspaces, Vite, TypeScript) isn't set up, so there are no build, lint or test commands. Update this file when they're added.
+**Status:** Phase 1 (asset pipeline) is in progress. `packages/formats` and `packages/extractor` exist; the other packages and apps are still README placeholders.
+
+## Commands
+
+pnpm workspace, Node ≥ 22, TypeScript run directly via `tsx`/Vitest (packages export `src/index.ts`, so there is no build step).
+
+```sh
+pnpm install
+pnpm test                      # all tests (Vitest)
+pnpm vitest run packages/formats/test/nif.test.ts   # one test file
+pnpm vitest run -t "CSM1"      # tests whose name matches
+pnpm typecheck                 # tsc --noEmit over all packages
+pnpm format                    # Prettier (format:check in CI)
+pnpm extract                   # dumps/*.iso -> extracted/assets (+ manifest.json)
+pnpm cli ls <disc.iso|x.zip>   # list a disc image or zip
+pnpm cli nif2glb <in.nif> <out.glb>
+```
+
+Tests that need real game data (in `extracted/ps2-raw/`) skip themselves when it is absent, so the suite also passes in CI without any game files. Exported glTF is checked with Khronos' `gltf-validator` in tests.
+
+Every source file starts with:
+
+```ts
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Project Speed-R contributors
+```
 
 ## Layout
 
@@ -25,12 +50,17 @@ A browser-based engine for *Speed Racer: The Videogame* (2008, PS2/Wii). It is *
 
 ## PS2 disc facts (verified)
 
-- Game data is in `DATA/PS2.ZIP` (uncompressed zip). Inside it, `ps2_ps2/` has these subfolders: `game/`, `tracks/t01`–`t06`, `ui/`, `scripts/`, `resourcesets/`, `replays/`.
+- Game data is in `DATA/PS2.ZIP` (deflate zip). Inside it, `ps2_ps2/` has these subfolders: `game/`, `tracks/t01`–`t06`, `ui/`, `scripts/`, `resourcesets/`, `replays/`.
 - Models, textures and track pieces are Gamebryo NIF **20.3.0.9**. `.trk` files are NIF containers with custom `SR*` blocks.
 - Tuning values (vehicle, AI, cameras) are plain XML. `.xds` is a custom binary format (`XDS!` magic, `MabStream`) that hasn't been decoded yet.
 - Lua 5.0 scripts ship with their source code. Audio is FMOD Ex (`.fsb`/`.fev`), video is Bink 1.
 - The executable is stripped MIPS C++ (no symbols). Use Ghidra with ghidra-emotionengine-reloaded.
-- NIF header quirk: version, endianness byte, user version and block count are always little-endian. Every field after them follows the file's endianness.
+- NIF details are in [docs/formats/nif.md](docs/formats/nif.md). In short:
+  - The header's first fields are always little-endian.
+  - PS2 `TexDesc` has extra `PS2 L`/`PS2 K` fields.
+  - Texture format bit `0x10000` means GS-swizzled pixels, a CSM1 palette and 0x80-based alpha.
+  - PS2 track and prop geometry, and all UVs, are in `NiPS2GeometryStreamer`, which isn't decoded yet.
+- NIF parsers must consume each block exactly (block sizes are in the header). A size mismatch means a wrong field layout; fix it, don't loosen the check.
 
 ## Asset sources (decided)
 
