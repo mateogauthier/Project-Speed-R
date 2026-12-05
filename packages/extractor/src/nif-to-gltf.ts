@@ -19,8 +19,8 @@ export interface NifToGltfResult {
 
 type Block = nif.NifFile["blocks"][number];
 
-/** Gamebryo is Z-up; glTF is Y-up. Rotating −90° about X maps one to the other. */
-const Z_UP_TO_Y_UP = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+// The game's assets were exported from Maya and are already Y-up and right-handed, like glTF,
+// so no axis conversion is needed (verified from model extents: cars are long along Z).
 
 /** Converts a parsed NIF scene graph into a binary glTF file. */
 export async function nifToGltf(
@@ -35,6 +35,14 @@ export async function nifToGltf(
   let triangles = 0;
 
   const block = (ref: nif.Ref): Block | undefined => (ref >= 0 ? file.blocks[ref] : undefined);
+
+  // PS2 files keep their real vertex data in NiPS2GeometryStreamer, keyed by data block.
+  const streamerEntries = new Map<nif.Ref, nif.Ps2GeometryEntry>();
+  for (const b of file.blocks) {
+    if (b.type === "NiPS2GeometryStreamer" && !nif.isUnknown(b)) {
+      for (const e of (b as nif.NiPS2GeometryStreamer).entries) streamerEntries.set(e.data, e);
+    }
+  }
 
   async function texture(sourceRef: nif.Ref, flags: number): Promise<number | null> {
     const cacheKey = sourceRef * 0x10000 + (flags >>> 12);
@@ -128,33 +136,45 @@ export async function nifToGltf(
     geom: nif.NiGeometry,
     props: Map<string, Block>,
   ): Promise<number | undefined> {
-    const data = block(geom.data);
+    const mesh = meshData(geom.data);
+    if (!mesh || mesh.indices.length === 0) return undefined;
+    triangles += mesh.indices.length / 3;
+
+    const attributes: Record<string, number> = {
+      POSITION: gltf.addFloatAccessor(mesh.positions, 3, true),
+    };
+    if (mesh.normals) attributes.NORMAL = gltf.addFloatAccessor(normalized(mesh.normals), 3);
+    const vertexColor = props.get("NiVertexColorProperty") as nif.NiFlagsProperty | undefined;
+    const ignoreColors = vertexColor !== undefined && ((vertexColor.flags >>> 4) & 3) === 0;
+    if (mesh.colors && !ignoreColors) attributes.COLOR_0 = gltf.addFloatAccessor(mesh.colors, 4);
+    if (mesh.uv) attributes.TEXCOORD_0 = gltf.addFloatAccessor(mesh.uv, 2);
+
+    const primitive: GltfPrimitive = {
+      attributes,
+      indices: gltf.addIndexAccessor(mesh.indices, mesh.positions.length / 3 - 1),
+      material: await material(props, mesh.normals !== null, mesh.uv !== null),
+    };
+    gltf.meshes.push({ ...(geom.name ? { name: geom.name } : {}), primitives: [primitive] });
+    return gltf.meshes.length - 1;
+  }
+
+  /** Vertex data for a geometry data block: the PS2 streamer entry if any, else generic data. */
+  function meshData(ref: nif.Ref): MeshData | undefined {
+    const entry = streamerEntries.get(ref);
+    if (entry) return weldPs2Entry(entry);
+    const data = block(ref);
     if (!data || nif.isUnknown(data)) return undefined;
     if (data.type !== "NiTriStripsData" && data.type !== "NiTriShapeData") return undefined;
     const d = data as nif.NiTriStripsData | nif.NiTriShapeData;
     if (!d.vertices || d.numVertices === 0) return undefined;
-
-    const indices =
-      d.type === "NiTriStripsData" ? stripsToTriangles(d.strips) : Uint32Array.from(d.triangles);
-    if (indices.length === 0) return undefined;
-    triangles += indices.length / 3;
-
-    const attributes: Record<string, number> = {
-      POSITION: gltf.addFloatAccessor(d.vertices, 3, true),
+    return {
+      positions: d.vertices,
+      normals: d.normals,
+      colors: d.colors,
+      uv: d.uvSets[0] ?? null,
+      indices:
+        d.type === "NiTriStripsData" ? stripsToTriangles(d.strips) : Uint32Array.from(d.triangles),
     };
-    if (d.normals) attributes.NORMAL = gltf.addFloatAccessor(normalized(d.normals), 3);
-    const vertexColor = props.get("NiVertexColorProperty") as nif.NiFlagsProperty | undefined;
-    const ignoreColors = vertexColor !== undefined && ((vertexColor.flags >>> 4) & 3) === 0;
-    if (d.colors && !ignoreColors) attributes.COLOR_0 = gltf.addFloatAccessor(d.colors, 4);
-    if (d.uvSets[0]) attributes.TEXCOORD_0 = gltf.addFloatAccessor(d.uvSets[0], 2);
-
-    const primitive: GltfPrimitive = {
-      attributes,
-      indices: gltf.addIndexAccessor(indices, d.numVertices - 1),
-      material: await material(props, d.normals !== null, d.uvSets.length > 0),
-    };
-    gltf.meshes.push({ ...(geom.name ? { name: geom.name } : {}), primitives: [primitive] });
-    return gltf.meshes.length - 1;
   }
 
   async function visit(ref: nif.Ref, inherited: Map<string, Block>): Promise<number | undefined> {
@@ -223,10 +243,8 @@ export async function nifToGltf(
     const index = await visit(root, new Map());
     if (index !== undefined) roots.push(index);
   }
-  const top = gltf.addNode({ name: "Z-up to Y-up", rotation: Z_UP_TO_Y_UP, children: roots });
-
   return {
-    glb: gltf.toGlb([top]),
+    glb: gltf.toGlb(roots),
     stats: {
       nodes: gltf.nodes.length,
       meshes: gltf.meshes.length,
@@ -234,6 +252,58 @@ export async function nifToGltf(
       textures: gltf.textures.length,
     },
     warnings,
+  };
+}
+
+interface MeshData {
+  positions: Float32Array;
+  normals: Float32Array | null;
+  colors: Float32Array | null;
+  uv: Float32Array | null;
+  indices: Uint32Array;
+}
+
+/**
+ * Converts a PS2 streamer entry (vertices repeated in strip order) into an indexed mesh by
+ * merging vertices whose attributes are identical.
+ */
+export function weldPs2Entry(entry: nif.Ps2GeometryEntry): MeshData {
+  const n = entry.vertexCount;
+  const uv = entry.uvSets[0] ?? null;
+  const remap = new Uint32Array(n);
+  const seen = new Map<string, number>();
+  const keep: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const parts: number[] = [
+      entry.positions[i * 3]!,
+      entry.positions[i * 3 + 1]!,
+      entry.positions[i * 3 + 2]!,
+    ];
+    if (entry.normals)
+      parts.push(entry.normals[i * 3]!, entry.normals[i * 3 + 1]!, entry.normals[i * 3 + 2]!);
+    if (entry.colors) for (let k = 0; k < 4; k++) parts.push(entry.colors[i * 4 + k]!);
+    if (uv) parts.push(uv[i * 2]!, uv[i * 2 + 1]!);
+    const key = parts.join(",");
+    let index = seen.get(key);
+    if (index === undefined) {
+      index = keep.length;
+      seen.set(key, index);
+      keep.push(i);
+    }
+    remap[i] = index;
+  }
+  const pick = (src: Float32Array | null, size: number): Float32Array | null => {
+    if (!src) return null;
+    const out = new Float32Array(keep.length * size);
+    keep.forEach((from, to) => out.set(src.subarray(from * size, from * size + size), to * size));
+    return out;
+  };
+  return {
+    positions: pick(entry.positions, 3)!,
+    normals: pick(entry.normals, 3),
+    colors: pick(entry.colors, 4),
+    uv: pick(uv, 2),
+    indices: entry.triangles.map((i) => remap[i]!),
   };
 }
 
