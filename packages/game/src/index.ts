@@ -7,3 +7,4 @@ export * from "./physics-world.ts";
 export * from "./vehicle.ts";
 export * from "./simulation.ts";
 export * from "./autopilot.ts";
+export * from "./catalogue.ts";

@@ -12,6 +12,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import {
   ACTIONS,
+  applyBlendModes,
   ChaseCamera,
   defaultBindings,
   familyName,
@@ -35,6 +36,7 @@ import {
 import {
   autopilotSteer,
   createTrackWorld,
+  findCarModel,
   loadRapier,
   physicsFromJson,
   Simulation,
@@ -83,6 +85,7 @@ async function loadModel(path: string): Promise<THREE.Group> {
   const data = await assets.read(path);
   const gltf = await new Promise<GLTF>((ok, fail) => loader.parse(data, "", ok, fail));
   gltf.scene.name = path;
+  applyBlendModes(gltf.scene);
   return gltf.scene;
 }
 
@@ -119,11 +122,7 @@ async function loadCatalogue(): Promise<void> {
     vehicles: { id: string; carName: string; vehicleModel: string }[];
   }>("game/vehicles.json");
   cars = registry.vehicles.flatMap((v) => {
-    // vehicle_<name> → game/models/vNN_<name>/vNNgsrp.glb (the player model).
-    const name = v.vehicleModel.replace(/^vehicle_/, "");
-    const model = manifest.entries.find((e) =>
-      new RegExp(`^game/models/v\\d+_${name}/v\\d+gsrp\\.glb$`).test(e.path),
-    )?.path;
+    const model = findCarModel(paths, v.vehicleModel);
     const settings = `game/vehicle_settings_${v.id}.xml`;
     if (!model || !paths.has(settings)) return [];
     return [{ id: v.id, name: v.carName, model, settings }];

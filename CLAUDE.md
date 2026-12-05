@@ -67,7 +67,9 @@ Every source file starts with:
 - NIF details are in [docs/formats/nif.md](docs/formats/nif.md). In short:
   - The header's first fields are always little-endian.
   - PS2 `TexDesc` has extra `PS2 L`/`PS2 K` fields.
-  - Texture format bit `0x10000` means GS-swizzled pixels, a CSM1 palette and 0x80-based alpha.
+  - Texture format bit `0x10000` means GS-swizzled pixels and a CSM1 palette. **All** PS2 textures, flagged or not, use 0x80-based alpha (`alphaRange: "ps2"`).
+  - `NiAlphaProperty` destination factor ONE means additive blending (glows, screens). It's exported as material `extras.blend = "additive"` and applied by `applyBlendModes` (engine).
+  - Car colours are baked into each car's textures (no runtime tint). Player models are `game/models/vNN_<name>/vNNg<code>p.nif`; use `findCarModel`.
   - PS2 vertex data (positions, UVs, normals, colours) lives in `NiPS2GeometryStreamer`, decoded in `ps2-geometry.ts`.
   - Assets are Y-up (exported from Maya), so no axis conversion is needed for glTF.
   - Material colour follows the NiVertexColorProperty modes. Most scenery is pre-lit (emissive-only, vertex colours × texture), so material diffuse is ignored there. Colours are written to glTF as linear.

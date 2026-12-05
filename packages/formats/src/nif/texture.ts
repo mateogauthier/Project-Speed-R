@@ -13,14 +13,21 @@ export const PixelFormat = {
 } as const;
 
 /**
- * Bit set in `pixelFormat` on PS2-native textures. Their palettes use the PS2 alpha range
- * (0x80 = opaque) and, for 256 colours, the GS "CSM1" entry ordering.
+ * Bit set in `pixelFormat` on PS2-native textures: GS-swizzled pixels and, for 256 colours, the
+ * GS "CSM1" palette ordering. (The PS2 alpha range applies to every PS2 texture, flagged or not;
+ * see `DecodeOptions.alphaRange`.)
  */
 export const PS2_NATIVE_FLAG = 0x10000;
 
 export interface DecodeOptions {
   /** Mip level to decode (0 = full size). */
   level?: number;
+  /**
+   * How alpha is stored: `"ps2"` (0..0x80 = transparent..opaque) or `"full"` (0..255). All
+   * textures in PS2 files use the PS2 range, including those without `PS2_NATIVE_FLAG`, so pass
+   * `"ps2"` for them. Defaults to `"ps2"` for flagged textures and `"full"` otherwise.
+   */
+  alphaRange?: "ps2" | "full";
 }
 
 /** Decodes one mip level of an NiPixelData block to RGBA. */
@@ -37,12 +44,13 @@ export function decodePixelData(
   const src = pixels.pixels.subarray(mip.offset);
   const base = pixels.pixelFormat & 0xffff;
   const ps2 = (pixels.pixelFormat & PS2_NATIVE_FLAG) !== 0;
+  const ps2Alphas = (options.alphaRange ?? (ps2 ? "ps2" : "full")) === "ps2";
 
   switch (base) {
     case PixelFormat.PAL:
     case PixelFormat.PALA: {
       if (!palette) throw new Error("paletted texture without a palette");
-      const colors = paletteToRgba(palette, ps2, base === PixelFormat.PALA);
+      const colors = paletteToRgba(palette, ps2, base === PixelFormat.PALA, ps2Alphas);
       const bits = pixels.bitsPerPixel;
       let indices: Uint8Array; // one index per byte
       if (bits === 8) indices = ps2 ? unswizzle8(src, width, height) : src;
@@ -65,7 +73,7 @@ export function decodePixelData(
       break;
     case PixelFormat.RGBA:
       out.set(src.subarray(0, width * height * 4));
-      if (ps2) for (let i = 3; i < out.length; i += 4) out[i] = ps2Alpha(out[i]!);
+      if (ps2Alphas) for (let i = 3; i < out.length; i += 4) out[i] = ps2Alpha(out[i]!);
       break;
     default:
       throw new Error(`unsupported pixel format ${pixels.pixelFormat.toString(16)}`);
@@ -73,8 +81,16 @@ export function decodePixelData(
   return { width, height, data: out };
 }
 
-/** Expands a palette to RGBA entries, undoing PS2-specific ordering and alpha range. */
-export function paletteToRgba(palette: NiPalette, ps2: boolean, useAlpha: boolean): Uint8Array {
+/**
+ * Expands a palette to RGBA entries, undoing the CSM1 ordering (`ps2`) and the PS2 alpha range
+ * (`ps2Alphas`, which defaults to `ps2`).
+ */
+export function paletteToRgba(
+  palette: NiPalette,
+  ps2: boolean,
+  useAlpha: boolean,
+  ps2Alphas = ps2,
+): Uint8Array {
   const count = palette.entries.length / 4;
   const out = new Uint8Array(count * 4);
   for (let i = 0; i < count; i++) {
@@ -84,7 +100,7 @@ export function paletteToRgba(palette: NiPalette, ps2: boolean, useAlpha: boolea
     out[i * 4 + 1] = palette.entries[s + 1]!;
     out[i * 4 + 2] = palette.entries[s + 2]!;
     const a = palette.entries[s + 3]!;
-    out[i * 4 + 3] = !useAlpha ? 255 : ps2 ? ps2Alpha(a) : a;
+    out[i * 4 + 3] = !useAlpha ? 255 : ps2Alphas ? ps2Alpha(a) : a;
   }
   return out;
 }

@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { HttpAssetSource, type AssetSource } from "@speed-r/engine";
+import { applyBlendModes, HttpAssetSource, type AssetSource } from "@speed-r/engine";
 import type { AssetManifestEntry } from "@speed-r/formats";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
@@ -67,6 +67,7 @@ async function loadModel(path: string): Promise<THREE.Object3D> {
   const data = await assets.read(path);
   const gltf = await new Promise<GLTF>((ok, fail) => loader.parse(data, "", ok, fail));
   gltf.scene.name = path;
+  applyBlendModes(gltf.scene);
   return gltf.scene;
 }
 

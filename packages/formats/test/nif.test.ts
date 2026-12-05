@@ -83,6 +83,18 @@ describe("nif textures", () => {
     expect(rgba[3]).toBe(255);
   });
 
+  it("rescales PS2 alpha on palettes without the PS2-native flag when asked", () => {
+    const entries = Uint8Array.from([10, 20, 30, 0x80, 1, 2, 3, 0x40, 4, 5, 6, 0]);
+    const rgba = nif.paletteToRgba(
+      { type: "NiPalette", hasAlpha: true, entries },
+      false,
+      true,
+      true,
+    );
+    expect([rgba[3], rgba[7], rgba[11]]).toEqual([255, 128, 0]);
+    expect([...rgba.subarray(0, 3)]).toEqual([10, 20, 30]); // no CSM1 reordering, colours kept
+  });
+
   it("leaves generic palettes untouched", () => {
     const entries = Uint8Array.from({ length: 16 * 4 }, (_, i) => i);
     expect(nif.paletteToRgba({ type: "NiPalette", hasAlpha: true, entries }, false, true)).toEqual(
@@ -114,17 +126,28 @@ describe.skipIf(!hasPs2Data)("nif (PS2 game data)", () => {
 
   it("decodes every PS2 texture", () => {
     let textures = 0;
+    let maxUnflaggedAlpha = 0;
     for (const path of nifFiles(PS2_DATA)) {
       const file = nif.parseNif(readFileSync(path), { platform: "ps2" });
       for (const block of file.blocks) {
         if (block.type !== "NiPixelData" || nif.isUnknown(block)) continue;
         const pixels = block as nif.NiPixelData;
         const palette = file.blocks[pixels.palette] as nif.NiPalette | undefined;
-        const image = nif.decodePixelData(pixels, palette);
+        const image = nif.decodePixelData(pixels, palette, { alphaRange: "ps2" });
         expect(image.data.length).toBe(image.width * image.height * 4);
         textures++;
+        // Textures without the PS2-native flag still store alpha as 0..0x80.
+        if ((pixels.pixelFormat & nif.PS2_NATIVE_FLAG) === 0) {
+          const raw =
+            (pixels.pixelFormat & 0xffff) === nif.PixelFormat.RGBA
+              ? pixels.pixels
+              : palette?.entries;
+          for (let i = 3; raw && i < raw.length; i += 4)
+            maxUnflaggedAlpha = Math.max(maxUnflaggedAlpha, raw[i]!);
+        }
       }
     }
     expect(textures).toBe(1202);
+    expect(maxUnflaggedAlpha).toBe(0x80);
   });
 });
