@@ -6,4 +6,6 @@ export * from "./iso9660.ts";
 export * from "./zip.ts";
 export * from "./png.ts";
 export * from "./manifest.ts";
+export * from "./xds.ts";
+export * from "./xds-registries.ts";
 export * as nif from "./nif/index.ts";
