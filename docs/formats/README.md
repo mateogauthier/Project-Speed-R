@@ -10,5 +10,6 @@ One document per format, covering what we know about it, how we found out, and w
 | TRK (`SRTrackPieceSaveData`)          | [trk.md](trk.md)                   | Segment records decoded; road textures bound                        |
 | Track layouts (`tNN.xds`)             | [track-layout.md](track-layout.md) | Decoded (PS2): splines, joins, layouts, scenery                     |
 | Environment physics (`physics/*.xds`) | [physics.md](physics.md)           | Decoded (PS2): all shape types incl. heightfields                   |
+| Settings XML (`game/*.xml`)           | [settings-xml.md](settings-xml.md) | Vehicle settings and cameras parsed; formulas unknown               |
 | FSB / FEV (FMOD Ex)                   | `fsb.md`                           | Documented upstream (vgmstream)                                     |
 | Bink (`.bik`)                         | —                                  | Decodable with FFmpeg                                               |

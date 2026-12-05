@@ -1,5 +1,8 @@
 # @speed-r/game
 
-Speed Racer–specific gameplay: race flow, laps and checkpoints, boost and health, car-fu combat, AI opponents, HUD, menus, championship and unlocks.
+Speed Racer–specific gameplay. Tuning values come from the player's own extracted data (`vehicle_settings_*.xml`, `ai_settings_*.xml`, …), never from this repository.
 
-Tuning values come from the player's own extracted data (`vehicle_settings_*.xml`, `ai_settings_*.xml`, …), never from this repository.
+- **Now (Phase 2 prototype):** `TrackGuide` (a layout's driving line), `createTrackWorld` (Rapier world with the road and environment colliders), `Vehicle` (handling, see [docs/vehicle-physics.md](../../docs/vehicle-physics.md)), `Simulation` (fixed 60 Hz steps) and `autopilotSteer` (a simple line follower for demos and tests).
+- **Planned:** race flow, laps and checkpoints, boost and health, car-fu combat, AI opponents, HUD, menus, championship and unlocks.
+
+Runs in Node and the browser, so the simulation can also run on the multiplayer server.
