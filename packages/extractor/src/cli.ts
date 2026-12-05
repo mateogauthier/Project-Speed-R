@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Project Speed-R contributors
+
+import { readdir, readFile, mkdir, writeFile, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { nif, openIso9660, openZip } from "@speed-r/formats";
+import { fileSource } from "./node-source.ts";
+import { nifToGltf } from "./nif-to-gltf.ts";
+import { extractPs2 } from "./ps2.ts";
+
+const REPO_ROOT = resolve(import.meta.dirname, "../../..");
+const USAGE = `Project Speed-R extractor
+
+Usage:
+  extract [--iso <path>] [--out <dir>] [--only <substring>]
+      Extract the PS2 disc to the asset folder (default: dumps/*.iso -> extracted/assets).
+  ls <disc.iso | archive.zip>
+      List the files in a disc image or zip archive.
+  nif2glb <model.nif> <out.glb>
+      Convert a single NIF model to glTF.
+`;
+
+async function main(argv: string[]): Promise<void> {
+  const [command, ...rest] = argv;
+  switch (command) {
+    case "extract":
+      return extract(rest);
+    case "ls":
+      return list(rest);
+    case "nif2glb":
+      return nif2glb(rest);
+    default:
+      process.stdout.write(USAGE);
+      if (command && command !== "help" && command !== "--help") process.exitCode = 1;
+  }
+}
+
+async function extract(args: string[]): Promise<void> {
+  const { values } = parseArgs({
+    args,
+    options: { iso: { type: "string" }, out: { type: "string" }, only: { type: "string" } },
+  });
+  const isoPath = values.iso ?? (await findPs2Iso());
+  const outDir = resolve(values.out ?? join(REPO_ROOT, "extracted/assets"));
+  const only = values.only?.toLowerCase();
+
+  console.log(`source: ${isoPath}\noutput: ${outDir}`);
+  if (!only) await rm(outDir, { recursive: true, force: true });
+  const iso = await fileSource(isoPath);
+  const started = performance.now();
+  try {
+    const manifest = await extractPs2(iso, {
+      async write(path, data) {
+        const target = join(outDir, path);
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, data);
+      },
+      ...(only ? { filter: (p: string) => p.toLowerCase().includes(only) } : {}),
+      onProgress(done, total) {
+        if (done % 50 === 0 || done === total) process.stdout.write(`\r${done}/${total} files`);
+      },
+    });
+    await writeFile(join(outDir, "manifest.json"), JSON.stringify(manifest, null, 2));
+    const models = manifest.entries.filter((e) => e.kind === "model");
+    const withWarnings = manifest.entries.filter((e) => e.warnings?.length);
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    console.log(`\n${manifest.entries.length} files (${models.length} models) in ${seconds}s`);
+    if (withWarnings.length)
+      console.log(`${withWarnings.length} files with warnings (see manifest.json)`);
+  } finally {
+    await iso.close();
+  }
+}
+
+async function findPs2Iso(): Promise<string> {
+  const dumps = join(REPO_ROOT, "dumps");
+  const isos = (await readdir(dumps).catch(() => [])).filter((f) =>
+    f.toLowerCase().endsWith(".iso"),
+  );
+  if (isos.length !== 1) {
+    throw new Error(
+      `expected exactly one .iso in ${dumps} (found ${isos.length}); pass --iso <path>`,
+    );
+  }
+  return join(dumps, isos[0]!);
+}
+
+async function list(args: string[]): Promise<void> {
+  const path = args[0];
+  if (!path) throw new Error("usage: ls <disc.iso | archive.zip>");
+  const source = await fileSource(path);
+  try {
+    if (path.toLowerCase().endsWith(".zip")) {
+      for (const e of (await openZip(source)).entries)
+        console.log(`${String(e.size).padStart(10)}  ${e.path}`);
+    } else {
+      const iso = await openIso9660(source);
+      console.log(`volume: ${iso.volumeId}`);
+      for (const e of iso.entries)
+        console.log(`${e.isDirectory ? "       dir" : String(e.size).padStart(10)}  ${e.path}`);
+    }
+  } finally {
+    await source.close();
+  }
+}
+
+async function nif2glb(args: string[]): Promise<void> {
+  const [input, output] = args;
+  if (!input || !output) throw new Error("usage: nif2glb <model.nif> <out.glb>");
+  const parsed = nif.parseNif(await readFile(input));
+  const result = await nifToGltf(parsed);
+  await writeFile(output, result.glb);
+  console.log(JSON.stringify(result.stats));
+  for (const w of result.warnings) console.warn(`warning: ${w}`);
+}
+
+main(process.argv.slice(2)).catch((err: unknown) => {
+  console.error(`error: ${(err as Error).message}`);
+  process.exitCode = 1;
+});
