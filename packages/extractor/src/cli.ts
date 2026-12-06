@@ -11,7 +11,7 @@ import { KNOWN_DISCS, knownPs2DiscBySize } from "./discs.ts";
 import { fileSource } from "./node-source.ts";
 import { nifToGltf } from "./nif-to-gltf.ts";
 import { extractPs2 } from "./ps2.ts";
-import { WII_ZIP_PREFIX, wiiTextureLayer } from "./wii-textures.ts";
+import { WII_ZIP_PREFIX, wiiUpgradeLayer } from "./wii-upgrade.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const USAGE = `Project Speed-R extractor
@@ -81,7 +81,7 @@ async function extract(args: string[]): Promise<void> {
     if (!zip.entries.some((e) => e.path.toLowerCase().startsWith(WII_ZIP_PREFIX))) {
       throw new Error(`${wiiPath} is not the Wii data archive (no ${WII_ZIP_PREFIX} folder)`);
     }
-    wii = wiiTextureLayer(zip);
+    wii = wiiUpgradeLayer(zip);
   }
   const started = performance.now();
   try {
@@ -105,6 +105,11 @@ async function extract(args: string[]): Promise<void> {
     if (withWarnings.length)
       console.log(`${withWarnings.length} files with warnings (see manifest.json)`);
     if (wii) {
+      const m = wii.modelOutcomes;
+      console.log(
+        `wii: ${m.upgraded} car models upgraded; kept PS2: ${m.missing} without a Wii version, ` +
+          `${m.undecodable} with undecoded geometry`,
+      );
       const o = wii.outcomes;
       console.log(
         `wii: ${o.upgraded} textures upgraded; kept PS2: ${o.missing} without a Wii version, ` +
