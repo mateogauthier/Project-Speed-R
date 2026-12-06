@@ -12,6 +12,7 @@ import {
   gridSlot,
   Race,
   loadRapier,
+  measureRoadEdges,
   Simulation,
   STEP,
   TrackGuide,
@@ -115,6 +116,35 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
   });
 });
 
+describe.skipIf(!hasData || !existsSync(ROAD))("road edges from the baked road meshes", () => {
+  it("finds the edges of the road along most of every layout", async () => {
+    const rapier = await loadRapier();
+    for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
+      for (const variant of ["short", "medium", "long"]) {
+        const road = resolve(ROOT, `extracted/assets/tracks/${track}/geo/fwd_${variant}.glb`);
+        const world = createTrackWorld(rapier, [glbTriangles(readFileSync(road))]);
+        world.step();
+        const guide = TrackGuide.fromLayout(layout(track), variant);
+        const edges = measureRoadEdges(rapier, world, guide);
+        const widths = guide.samples
+          .map((_, i) => {
+            const l = edges.left[i];
+            const r = edges.right[i];
+            return l && r ? l.point.distanceTo(r.point) : NaN;
+          })
+          .filter(Number.isFinite)
+          .sort((a, b) => a - b);
+        const label = `${track} ${variant}`;
+        // Tubes, corkscrews and jumps have no edges; everything else should.
+        expect(widths.length / guide.samples.length, label).toBeGreaterThan(0.75);
+        // The standard road is 22.6 m wide (the start grid spans it exactly).
+        expect(widths[widths.length >> 1], label).toBeCloseTo(22.6, 0);
+        world.free();
+      }
+    }
+  }, 120_000);
+});
+
 describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
   it("races two cars from the grid to the finish on every layout", async () => {
     const rapier = await loadRapier();
@@ -130,11 +160,14 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
         const road = resolve(ROOT, `extracted/assets/tracks/${track}/geo/fwd_${variant}.glb`);
         const world = createTrackWorld(rapier, [glbTriangles(readFileSync(road))], environment);
         const guide = TrackGuide.fromLayout(layout(track), variant);
+        world.step(); // builds the query structures for measuring the edges
+        const edges = measureRoadEdges(rapier, world, guide);
         const cars = [0, 1].map((slot) => {
           const { index, lateral } = gridSlot(guide, slot);
           return new Vehicle(rapier, world, tuning, guide, {
             startIndex: index,
             startLateral: lateral,
+            edges,
           });
         });
         const sim = new Simulation(world, cars);
@@ -150,8 +183,9 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
         }
         const label = `${track} ${variant}`;
         expect(race.phase, label).toBe("finished");
-        // The simple line follower leaves the road now and then; each time it's put back.
-        for (const car of cars) expect(car.state.respawns, label).toBeLessThan(15);
+        // The simple line follower still loses the road now and then (mostly short jump
+        // landings, where the road edges don't apply); each time it's put back.
+        for (const car of cars) expect(car.state.respawns, label).toBeLessThan(12);
         world.free();
       }
     }
