@@ -19,7 +19,8 @@
     "web": "pnpm --filter @speed-r/web dev",
     "tool:nif": "tsx tools/nif-inspect.ts",
     "tool:xds": "tsx tools/xds-inspect.ts",
-    "guard": "tsx tools/re-guard.ts"
+    "guard": "tsx tools/re-guard.ts",
+    "re": "tsx tools/re/loop.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

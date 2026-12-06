@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
+
+/*
+ * Reads the Ghidra export (tools/ghidra/export.sh) and answers the loop's questions: which
+ * functions are library code, which are a subsystem's entry points, and which functions to
+ * study for it, leaves first.
+ */
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Subsystem } from "./subsystems.ts";
+
+export interface ExportedFunction {
+  addr: string;
+  name: string;
+  size: number;
+  thunk: boolean;
+  callers: string[];
+  callees: string[];
+  strings: string[];
+  decomp: string | null;
+  lines: number;
+}
+
+export interface ExportedString {
+  addr: string;
+  value: string;
+  fns: string[];
+}
+
+export interface ExportIndex {
+  dir: string;
+  functions: Map<string, ExportedFunction>;
+  strings: ExportedString[];
+}
+
+function readJsonl<T>(path: string): T[] {
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as T);
+}
+
+export function loadExport(dir: string): ExportIndex {
+  if (!existsSync(join(dir, "functions.jsonl"))) {
+    throw new Error(`no export in ${dir}; run tools/ghidra/export.sh export first`);
+  }
+  const functions = new Map<string, ExportedFunction>();
+  for (const f of readJsonl<ExportedFunction>(join(dir, "functions.jsonl")))
+    functions.set(f.addr, f);
+  return { dir, functions, strings: readJsonl<ExportedString>(join(dir, "strings.jsonl")) };
+}
+
+export function decompiled(index: ExportIndex, f: ExportedFunction): string | null {
+  return f.decomp ? readFileSync(join(index.dir, f.decomp), "utf8") : null;
+}
+
+/**
+ * Library code the game links in (ODE, Lua, FMOD, libpng, Gamebryo, the C/C++ runtime), judged by
+ * the strings a function uses. Game code that merely mentions a library class keeps its SR/Mab
+ * strings, so a function using any SR or Mab name is never library.
+ */
+const LIBRARY_STRING =
+  /ODE INTERNAL|ODE Message|collision_\w+\.cpp|\bd(World|Body|Geom|Joint|Space)\w*|\blua[L_]?\w*|LUA_|\bFMOD\b|fmod|libpng|\bpng_\w+|IHDR|Gamebryo|\bNi[A-Z]\w+|\bmalloc\b|\bstrtod\b|__cxa|std::/;
+const GAME_STRING = /\b(SR|Mab)[A-Z]\w+/;
+
+export function isLibrary(f: ExportedFunction): boolean {
+  if (f.strings.some((s) => GAME_STRING.test(s))) return false;
+  return f.strings.some((s) => LIBRARY_STRING.test(s));
+}
+
+/** Element names of a flat settings XML. */
+export function settingKeys(xml: string): string[] {
+  return [...new Set([...xml.matchAll(/<([a-z][a-z0-9_]*)>/g)].map((m) => m[1]!))];
+}
+
+export interface EntryPoints {
+  /** Strings that matched, with the functions that use them. */
+  matches: { value: string; fns: string[] }[];
+  functions: string[];
+}
+
+export function entryPoints(
+  index: ExportIndex,
+  subsystem: Subsystem,
+  dataRoot: string,
+): EntryPoints {
+  const keys = new Set<string>();
+  for (const file of subsystem.settingsFiles) {
+    const path = join(dataRoot, file);
+    if (!existsSync(path)) throw new Error(`settings file not found: ${path}`);
+    for (const k of settingKeys(readFileSync(path, "utf8"))) keys.add(k);
+  }
+  for (const k of subsystem.ignoreKeys ?? []) keys.delete(k);
+  const classes = new Set(subsystem.classes);
+  const wanted = (v: string) =>
+    keys.has(v) ||
+    classes.has(v) ||
+    (subsystem.classPatterns ?? []).some((p) => p.test(v)) ||
+    [...classes].some((c) => v.startsWith(`${c}::`));
+
+  const matches = index.strings
+    .filter((s) => s.fns.length > 0 && wanted(s.value))
+    .map((s) => ({ value: s.value, fns: s.fns }));
+  const direct = [...new Set(matches.flatMap((m) => m.fns))].filter((a) => {
+    const f = index.functions.get(a);
+    return f && !isLibrary(f);
+  });
+  const functions = [...new Set([...direct, ...virtualNeighbours(index, direct)])];
+  return { matches, functions: functions.sort() };
+}
+
+/** Entry functions closer than this belong to the same compilation unit. */
+const SAME_UNIT_GAP = 0x4000;
+/** How far past the last entry function a unit may still extend. */
+const UNIT_TAIL = 0x800;
+
+/**
+ * Virtual methods are never called directly, so no string or call leads to them. The compiler
+ * keeps a class's methods together, so the functions without callers inside the address span of a
+ * group of entry functions are taken as that class's virtual methods. A heuristic, until vtables
+ * are read.
+ */
+export function virtualNeighbours(index: ExportIndex, entries: string[]): string[] {
+  const addrs = entries.map((a) => parseInt(a, 16)).sort((a, b) => a - b);
+  const spans: [number, number][] = [];
+  for (const a of addrs) {
+    const last = spans.at(-1);
+    if (last && a - last[1] <= SAME_UNIT_GAP) last[1] = a;
+    else spans.push([a, a]);
+  }
+  const out: string[] = [];
+  for (const f of index.functions.values()) {
+    const a = parseInt(f.addr, 16);
+    const inSpan = spans.some(([lo, hi]) => lo !== hi && a >= lo && a <= hi + UNIT_TAIL);
+    if (inSpan && f.callers.length === 0 && !f.thunk && f.decomp && !isLibrary(f)) out.push(f.addr);
+  }
+  return out;
+}
+
+/** Functions called from so many places that they are generic helpers, studied once on their own. */
+export const HELPER_CALLERS = 40;
+
+/**
+ * The functions to study for a set of entry points: the entries plus their callees down to
+ * `depth` levels, skipping library code, thunks and generic helpers. Returned leaves first, so
+ * each function is studied after the functions it calls.
+ */
+export function studyOrder(index: ExportIndex, entries: string[], depth: number): string[] {
+  const order: string[] = [];
+  const seen = new Set<string>();
+  const visit = (addr: string, level: number) => {
+    if (seen.has(addr)) return;
+    seen.add(addr);
+    const f = index.functions.get(addr);
+    if (!f || f.thunk || !f.decomp || isLibrary(f)) return;
+    if (level > 0 && f.callers.length >= HELPER_CALLERS) return;
+    if (level < depth) for (const c of f.callees) visit(c, level + 1);
+    order.push(addr);
+  };
+  for (const e of entries) visit(e, 0);
+  return order;
+}

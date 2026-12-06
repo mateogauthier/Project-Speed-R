@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
+
+/*
+ * The gameplay subsystems to rebuild, in the order of docs/executable/README.md. Each one is
+ * found in the executable through the strings its code uses: class names (from the docs) and the
+ * keys of its settings XML. The keys are read at run time from the operator's extracted data, so
+ * no game file is copied here.
+ */
+
+export interface Subsystem {
+  id: string;
+  title: string;
+  /** Exact class-name strings. */
+  classes: string[];
+  /** Class-name patterns, for families such as SRGameMode…. */
+  classPatterns?: RegExp[];
+  /** Settings files (relative to the PS2 data root) whose element names are setting keys. */
+  settingsFiles: string[];
+  /** Setting keys shared with other subsystems and too generic to be an entry point. */
+  ignoreKeys?: string[];
+  /** The docs page the subsystem ends in. */
+  page: string;
+}
+
+export const SUBSYSTEMS: Subsystem[] = [
+  {
+    id: "camera",
+    title: "Camera",
+    classes: [
+      "SRVehicleCameraUpdater",
+      "SRVehicleCameraUpdaterConfig",
+      "SRInGameCameraUpdater",
+      "SRFreeFlyCameraUpdater",
+      "MabCameraUpdater",
+    ],
+    settingsFiles: ["game/cameras.xml"],
+    ignoreKeys: ["name", "mode", "object_id"],
+    page: "docs/executable/camera.md",
+  },
+  {
+    id: "handling",
+    title: "Vehicle handling",
+    classes: [],
+    classPatterns: [/^SRVehicle(?!Camera|LapCounter|RaceStats)\w*$/],
+    settingsFiles: ["game/vehicle_settings_mach_6.xml", "game/world_settings.xml"],
+    ignoreKeys: ["name"],
+    page: "docs/executable/vehicle-handling.md",
+  },
+  {
+    id: "race",
+    title: "Race rules",
+    classes: [
+      "SRVehicleLapCounter",
+      "SRCircuitTracker",
+      "SRTrackCircuit",
+      "SRVehicleRaceStatsPool",
+      "SRFastestTime",
+    ],
+    classPatterns: [/^SRGameMode\w*$/],
+    settingsFiles: [],
+    page: "docs/executable/race-rules.md",
+  },
+  {
+    id: "ai",
+    title: "AI drivers",
+    classes: [
+      "SRIDriver",
+      "SRAIDriver",
+      "SRFollowSplineBehaviour",
+      "SRAvoidanceBehaviour",
+      "SRAllianceBehaviour",
+      "SRAllianceState",
+      "SRDriveForwardsBehaviour",
+      "SRIBehaviourModule",
+      "SRIArbitrationModule",
+      "SRWeightedAverageArbitrator",
+    ],
+    settingsFiles: ["game/ai_settings_class1_class1.xml"],
+    ignoreKeys: ["name"],
+    page: "docs/executable/ai.md",
+  },
+];
+
+export function findSubsystem(id: string): Subsystem {
+  const s = SUBSYSTEMS.find((x) => x.id === id);
+  if (!s)
+    throw new Error(`unknown subsystem "${id}" (known: ${SUBSYSTEMS.map((x) => x.id).join(", ")})`);
+  return s;
+}
