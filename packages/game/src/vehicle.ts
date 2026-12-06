@@ -12,7 +12,7 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import type { Vec3 } from "@speed-r/formats";
-import { GROUP_CAR, groups, type Rapier } from "./physics-world.ts";
+import { GROUP_CAR, GROUP_ROAD, groups, type Rapier } from "./physics-world.ts";
 import type { GuideQuery, TrackGuide } from "./track-guide.ts";
 import type { VehicleTuning } from "./tuning.ts";
 
@@ -36,6 +36,8 @@ export interface VehicleOptions {
   rideHeight?: number;
   /** Guide sample to start at. Defaults to 0, the start of the layout's first piece. */
   startIndex?: number;
+  /** Sideways offset (m, + is right) from the driving line at the start, e.g. a grid slot. */
+  startLateral?: number;
 }
 
 /** Wheel mount points (x, z) in the car frame; the car faces −Z. */
@@ -67,6 +69,17 @@ const AIR_ALIGN_DAMPING = 3;
 /** Air guidance spring (1/s²) and damping (1/s) towards the driving line, before softening. */
 const AIR_GUIDE_PULL = 2;
 const AIR_GUIDE_DAMPING = 2;
+/**
+ * Seconds a car may stand on terrain or props, or lie still on its side or roof, without a wheel
+ * on the road before it's put back on the track (it may still be within `reset_distance` of the
+ * driving line, so it would otherwise be stranded).
+ */
+const OFF_ROAD_RESET_SECONDS = 2;
+/** Below this speed (m/s), a car with no wheel on the road counts as stranded even if no wheel
+ * touches anything (lying on its roof). Cars in the air over a jump are much faster. */
+const STRANDED_SPEED = 3;
+/** How many guide samples ahead to look for road when putting a lost car back. */
+const ROAD_SEARCH_SAMPLES = 400;
 
 const v3 = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
@@ -87,6 +100,8 @@ export interface VehicleState {
   lap: number;
   /** How many times the car has been put back on the track. */
   respawns: number;
+  /** Seconds the car has been grounded with no wheel on the road. */
+  offRoad: number;
 }
 
 export class Vehicle {
@@ -144,14 +159,19 @@ export class Vehicle {
       guide: guide.nearest([0, 0, 0], 0),
       lap: 0,
       respawns: 0,
+      offRoad: 0,
     };
-    this.respawn(options.startIndex ?? 0);
+    this.respawn(options.startIndex ?? 0, options.startLateral ?? 0);
     // A car placed just behind the start of the guide is on lap 0 once it crosses it.
     if (this.state.guide.distance > guide.length / 2) this.state.lap = -1;
   }
 
-  /** Places the car on the driving line at guide sample `index`, at rest, facing forward. */
-  respawn(index = this.guideIndex): void {
+  /**
+   * Places the car at guide sample `index`, `lateral` metres to the right of the driving line, at
+   * rest and facing forward. By default: the nearest point of the driving line with road under
+   * it, at or after the car's position (so a car lost over a jump is put down after the gap).
+   */
+  respawn(index = this.roadAhead(this.guideIndex), lateral = 0): void {
     const s = this.guide.samples[index % this.guide.samples.length]!;
     const up = new THREE.Vector3(...s.up);
     const forward = new THREE.Vector3(...s.forward);
@@ -159,12 +179,16 @@ export class Vehicle {
     const back = forward.clone().negate();
     const m = new THREE.Matrix4().makeBasis(right, up, back);
     tmpQ.setFromRotationMatrix(m);
-    const p = up.multiplyScalar(1.5).add(new THREE.Vector3(...s.position));
+    const p = up
+      .multiplyScalar(1.5)
+      .add(new THREE.Vector3(...s.position))
+      .addScaledVector(right, lateral);
     this.body.setTranslation(p, true);
     this.body.setRotation(tmpQ, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.guideIndex = index;
+    this.state.offRoad = 0;
     this.readState();
     // No interpolation across a teleport.
     this.previousPosition.copy(this.state.position);
@@ -199,6 +223,7 @@ export class Vehicle {
     const down = up.clone().negate();
     const normal = new THREE.Vector3();
     let contacts = 0;
+    let roadContacts = 0;
     const zeta = Math.min(1.5, Math.max(0.3, 2 * t.suspensionDamping));
     const damping = zeta * Math.sqrt(t.suspensionStiffness);
     for (const [sx, sz] of WHEELS) {
@@ -223,6 +248,7 @@ export class Vehicle {
       const compression = this.restLength - (hit.timeOfImpact - t.wheelRadius);
       if (compression <= 0) continue;
       contacts++;
+      if ((hit.collider.collisionGroups() >>> 16) & GROUP_ROAD) roadContacts++;
       normal.add(vec(hit.normal));
       const r = mount.clone().sub(pos);
       const pointVel = new THREE.Vector3().crossVectors(ang, r).add(vel);
@@ -317,6 +343,9 @@ export class Vehicle {
 
     this.guideIndex = guide.index;
     this.state.wheelsOnGround = contacts;
+    if (roadContacts > 0) this.state.offRoad = 0;
+    else if (grounded || vel.length() < STRANDED_SPEED) this.state.offRoad += dt;
+    else this.state.offRoad = 0;
     if (grounded) this.state.groundNormal.copy(normal);
     this.state.boost = boost;
   }
@@ -332,11 +361,40 @@ export class Vehicle {
       this.state.lap--;
     if (
       this.state.guide.offset > this.tuning.resetDistance ||
+      this.state.offRoad > OFF_ROAD_RESET_SECONDS ||
       !this.state.position.toArray().every(Number.isFinite)
     ) {
-      this.respawn(this.guideIndex);
+      this.respawn();
       this.state.respawns++;
     }
+  }
+
+  /** First guide sample from `index` onwards with road surface under it (or `index` if none). */
+  private roadAhead(index: number): number {
+    const { samples } = this.guide;
+    for (let k = 0; k < Math.min(samples.length, ROAD_SEARCH_SAMPLES); k++) {
+      const i = (index + k) % samples.length;
+      const s = samples[i]!;
+      const ray = new this.rapier.Ray(
+        {
+          x: s.position[0] + s.up[0] * 3,
+          y: s.position[1] + s.up[1] * 3,
+          z: s.position[2] + s.up[2] * 3,
+        },
+        { x: -s.up[0], y: -s.up[1], z: -s.up[2] },
+      );
+      const hit = this.world.castRay(
+        ray,
+        8,
+        true,
+        undefined,
+        groups(0xffff, GROUP_ROAD),
+        undefined,
+        this.body,
+      );
+      if (hit) return i;
+    }
+    return index;
   }
 
   private readState(): void {
