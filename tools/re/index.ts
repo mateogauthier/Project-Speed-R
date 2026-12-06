@@ -9,7 +9,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Subsystem } from "./subsystems.ts";
+import { GENERIC_KEYS, type Subsystem } from "./subsystems.ts";
 
 export interface ExportedFunction {
   addr: string;
@@ -92,7 +92,7 @@ export function entryPoints(
     if (!existsSync(path)) throw new Error(`settings file not found: ${path}`);
     for (const k of settingKeys(readFileSync(path, "utf8"))) keys.add(k);
   }
-  for (const k of subsystem.ignoreKeys ?? []) keys.delete(k);
+  for (const k of [...GENERIC_KEYS, ...(subsystem.ignoreKeys ?? [])]) keys.delete(k);
   const classes = new Set(subsystem.classes);
   const wanted = (v: string) =>
     keys.has(v) ||

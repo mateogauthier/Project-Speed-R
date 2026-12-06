@@ -23,6 +23,12 @@ export interface Subsystem {
   page: string;
 }
 
+/**
+ * Keys every settings file shares. They're read by the framework's serialisation code, so as
+ * entry points they pull in framework functions instead of the subsystem's.
+ */
+export const GENERIC_KEYS = ["name", "object_id", "env_interfaces", "settings"];
+
 export const SUBSYSTEMS: Subsystem[] = [
   {
     id: "camera",
@@ -35,8 +41,7 @@ export const SUBSYSTEMS: Subsystem[] = [
       "MabCameraUpdater",
     ],
     settingsFiles: ["game/cameras.xml"],
-    // env_interfaces is a generic serialisation key; it pulls in framework code, not camera code.
-    ignoreKeys: ["name", "mode", "object_id", "env_interfaces"],
+    ignoreKeys: ["mode"],
     page: "docs/executable/camera.md",
   },
   {
@@ -45,7 +50,6 @@ export const SUBSYSTEMS: Subsystem[] = [
     classes: [],
     classPatterns: [/^SRVehicle(?!Camera|LapCounter|RaceStats)\w*$/],
     settingsFiles: ["game/vehicle_settings_mach_6.xml", "game/world_settings.xml"],
-    ignoreKeys: ["name"],
     page: "docs/executable/vehicle-handling.md",
   },
   {
@@ -78,7 +82,6 @@ export const SUBSYSTEMS: Subsystem[] = [
       "SRWeightedAverageArbitrator",
     ],
     settingsFiles: ["game/ai_settings_class1_class1.xml"],
-    ignoreKeys: ["name"],
     page: "docs/executable/ai.md",
   },
 ];
