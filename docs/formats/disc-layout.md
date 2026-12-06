@@ -89,7 +89,7 @@ Each car has two models, with suffixes `a` and `p` (exact meaning not yet known)
 | Racer X     | 1,996 / 3,222 | 4,138 / 3,365 |
 | Snake Oiler | 2,416 / 3,537 | 4,793 / 3,687 |
 
-The Wii `a` models have about twice the vertices of the PS2's. The `p` models are about 10% denser. Wii counts may undercount, since some geometry may live only in `SRWiiDisplayList`.
+The Wii `a` models have about twice the vertices of the PS2's. The `p` models are about 10% denser. Wii counts may undercount, since some geometry may live only in `SRWiiDisplayList` (on the `p` models that's only the hidden wreck debris).
 
 ### Tracks — the big structural difference
 
@@ -126,7 +126,7 @@ Both platforms use 640×480 at 29.97 fps with the same frame counts. The Wii enc
 | Track road geometry         | **PS2**                                           | Baked meshes. Wii would need the road builder reimplemented. Only the PS2 has Skorost. |
 | Track textures              | **Wii**                                           | Higher resolution, standard DDS/TGA files. Names match the PS2's.                      |
 | Track props / skybox models | **Wii** (if `SRWiiDisplayList` decodes), else PS2 | Up to 1024² textures                                                                   |
-| Car models                  | **Wii** (`a` models), PS2 as fallback             | About 2× the geometry                                                                  |
+| Car models                  | **Wii** (`p` models done), PS2 as fallback        | Denser meshes, 512² textures, gloss/glow maps                                          |
 | UI images                   | **Wii**                                           | Plain TGA files, larger                                                                |
 | Tuning XML, Lua, replays    | **PS2**                                           | Newer build (5 months later), includes Lua source                                      |
 | Audio / video               | either; **Wii video** has a higher bitrate        |                                                                                        |
@@ -135,7 +135,7 @@ Both platforms use 640×480 at 29.97 fps with the same frame counts. The Wii enc
 
 ## Open items
 
-- Decode `SRWiiDisplayList` (GX display list format: vertex attributes, indices). The textures are done: see [wii-textures.md](wii-textures.md).
+- Decode `SRWiiDisplayList` (GX display list format: vertex attributes, indices). The textures and the player car models are done: see [wii-textures.md](wii-textures.md).
 - Confirm what `a` and `p` mean on car models (possibly LOD levels, or player vs AI).
 - Check whether Wii tuning XML differs meaningfully from the PS2's (handling changes between builds).
 - Parse the NIF footer (root block list).

@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Project Speed-R contributors
 
 /*
- * The Wii upgrade layer for textures: replaces a PS2 texture with the Wii version of the same
- * asset when the Wii one is larger and has the same layout. See docs/formats/wii-textures.md.
+ * The Wii upgrade layer: replaces PS2 car models with their Wii versions (which bring their own
+ * UVs and textures), and other PS2 textures with the Wii version of the same texture when the Wii
+ * one is larger and has the same layout. See docs/formats/wii-textures.md.
  *
  * The input is the Wii game's data archive (`files/wii_wiics.zip`), which the server operator
  * extracts from their own disc with Dolphin; the Wii disc itself is encrypted, and this project
@@ -25,19 +26,36 @@ export const LAYOUT_MATCH_THRESHOLD = 0.9;
 /** Maximum mean alpha difference (0..255) when the PS2 texture uses transparency. */
 export const ALPHA_MATCH_THRESHOLD = 24;
 
+/**
+ * PS2 models the layer may replace whole: the player car models (`vNNg<code>p.nif`). Other models
+ * keep their PS2 geometry; Wii scenery is built differently (and partly in undecoded
+ * `SRWiiDisplayList` blocks).
+ */
+export const WII_MODEL_PATTERN = /^game\/models\/v\d+_[a-z0-9]+\/v\d+g[a-z0-9]+p\.nif$/i;
+
+/** Why a model kept its PS2 version (or `"upgraded"`). */
+export type WiiModelOutcome = "upgraded" | "missing" | "undecodable";
+
 /** Why a PS2 texture kept its PS2 version (or `"upgraded"`). */
 export type WiiTextureOutcome =
   "upgraded" | "missing" | "not-larger" | "aspect" | "layout" | "alpha" | "error";
 
-export interface WiiTextureLayer {
+export interface WiiUpgradeLayer {
   /**
    * The Wii replacement for a texture of a PS2 file: embedded in the Wii NIF at the same path, or
    * a loose Wii image file next to it. `nifPath` is relative to the game root (`tracks/t01/x.nif`),
    * `textureName` is the NiSourceTexture file name.
    */
   replace(nifPath: string, textureName: string, ps2: RgbaImage): Promise<RgbaImage | undefined>;
-  /** Count of outcomes so far, for the extraction report. */
+  /**
+   * The Wii version of a model, parsed, when it may replace the PS2 one: the path matches
+   * {@link WII_MODEL_PATTERN}, the Wii archive has it, and every visible mesh decodes.
+   */
+  model(nifPath: string): Promise<nif.NifFile | undefined>;
+  /** Count of texture outcomes so far, for the extraction report. */
   readonly outcomes: Readonly<Record<WiiTextureOutcome, number>>;
+  /** Count of model outcomes so far (only for paths matching {@link WII_MODEL_PATTERN}). */
+  readonly modelOutcomes: Readonly<Record<WiiModelOutcome, number>>;
 }
 
 const LOOSE_EXTENSIONS = ["dds", "tga", "bmp"];
@@ -49,8 +67,8 @@ const baseName = (name: string) =>
     .toLowerCase();
 const dirName = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
 
-/** Opens the Wii texture layer over the Wii data archive. */
-export function wiiTextureLayer(zip: ZipArchive): WiiTextureLayer {
+/** Opens the Wii upgrade layer over the Wii data archive. */
+export function wiiUpgradeLayer(zip: ZipArchive): WiiUpgradeLayer {
   const outcomes: Record<WiiTextureOutcome, number> = {
     upgraded: 0,
     missing: 0,
@@ -59,6 +77,11 @@ export function wiiTextureLayer(zip: ZipArchive): WiiTextureLayer {
     layout: 0,
     alpha: 0,
     error: 0,
+  };
+  const modelOutcomes: Record<WiiModelOutcome, number> = {
+    upgraded: 0,
+    missing: 0,
+    undecodable: 0,
   };
   // Textures embedded in each Wii NIF, by lower-case base name; parsed on first use.
   const nifTextures = new Map<string, Promise<Map<string, RgbaImage>>>();
@@ -110,6 +133,30 @@ export function wiiTextureLayer(zip: ZipArchive): WiiTextureLayer {
 
   return {
     outcomes,
+    modelOutcomes,
+    async model(nifPath) {
+      if (!WII_MODEL_PATTERN.test(nifPath)) return undefined;
+      // The same path, or else the folder's only player model: the Wii build names Iodyne's
+      // models v22gio* inside v21_iodyne (they're the Iodyne: root V21_II, V21 textures).
+      const folder = (WII_ZIP_PREFIX + dirName(nifPath)).toLowerCase();
+      const siblings = zip.entries.filter((e) => {
+        const p = e.path.toLowerCase();
+        return dirName(p) === folder && WII_MODEL_PATTERN.test(p.slice(WII_ZIP_PREFIX.length));
+      });
+      const entry =
+        zip.find(WII_ZIP_PREFIX + nifPath) ?? (siblings.length === 1 ? siblings[0] : undefined);
+      if (!entry) {
+        modelOutcomes.missing++;
+        return undefined;
+      }
+      const file = nif.parseNif(await zip.read(entry));
+      if (!visibleGeometryDecodes(file)) {
+        modelOutcomes.undecodable++;
+        return undefined;
+      }
+      modelOutcomes.upgraded++;
+      return file;
+    },
     async replace(nifPath, textureName, ps2) {
       let wii: RgbaImage | undefined;
       try {
@@ -129,6 +176,27 @@ export function wiiTextureLayer(zip: ZipArchive): WiiTextureLayer {
       return opaqueLike(ps2) ? withOpaqueAlpha(wii) : wii;
     },
   };
+}
+
+/**
+ * True when every mesh that isn't hidden has decodable geometry data. Hidden subtrees (wreck
+ * debris on the Wii cars, whose geometry is in `SRWiiDisplayList`) aren't exported anyway.
+ */
+export function visibleGeometryDecodes(file: nif.NifFile): boolean {
+  let ok = true;
+  const visit = (ref: nif.Ref) => {
+    const b = file.blocks[ref];
+    if (!b || nif.isUnknown(b) || !("flags" in b) || (b.flags as number) & nif.AV_FLAG_HIDDEN) {
+      return;
+    }
+    if (b.type === "NiTriStrips" || b.type === "NiTriShape") {
+      const data = file.blocks[(b as nif.NiGeometry).data];
+      if (!data || nif.isUnknown(data)) ok = false;
+    }
+    for (const c of (b as Partial<nif.NiNode>).children ?? []) visit(c);
+  };
+  file.roots.forEach(visit);
+  return ok;
 }
 
 /**

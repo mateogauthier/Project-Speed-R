@@ -40,6 +40,8 @@ export interface GltfMaterial {
     metallicFactor: number;
     roughnessFactor: number;
   };
+  emissiveTexture?: { index: number; texCoord?: number };
+  emissiveFactor?: number[];
   alphaMode?: "OPAQUE" | "MASK" | "BLEND";
   alphaCutoff?: number;
   doubleSided?: boolean;

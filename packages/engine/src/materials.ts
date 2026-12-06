@@ -14,6 +14,8 @@ interface EnvMapExtras {
   index: number;
   mapping: "sphere";
   blend: "additive";
+  /** Gloss map scaling the reflection per texel, read with UV set 0 (Wii materials). */
+  mask?: { index: number };
 }
 
 /**
@@ -24,7 +26,7 @@ interface EnvMapExtras {
  * - `layer: "decal"`: a decal pass drawn over the same vertices as the base pass; it gets a depth
  *   offset so it never loses the depth test to the surface it sits on.
  * - `envMap`: a sphere-mapped environment texture added on top of the lit colour (car paint and
- *   windscreens).
+ *   windscreens), optionally scaled by a gloss map (`envMap.mask`).
  *
  * Call once per loaded glTF.
  */
@@ -36,15 +38,19 @@ export async function applyMaterialExtras(gltf: LoadedGltf): Promise<void> {
     for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material])
       materials.add(m);
   });
-  const textures = new Map<number, Promise<THREE.Texture>>();
-  const texture = (index: number) => {
-    let t = textures.get(index);
+  const textures = new Map<string, Promise<THREE.Texture>>();
+  /** A texture by glTF index: colour data is sRGB, masks are raw values. */
+  const texture = (index: number, colorSpace: THREE.ColorSpace) => {
+    const key = `${index}:${colorSpace}`;
+    let t = textures.get(key);
     if (!t) {
       t = gltf.parser.getDependency("texture", index).then((tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        return tex;
+        // getDependency caches per index, so clone before changing the colour space.
+        const out = tex.colorSpace === colorSpace ? tex : tex.clone();
+        out.colorSpace = colorSpace;
+        return out;
       });
-      textures.set(index, t);
+      textures.set(key, t);
     }
     return t;
   };
@@ -63,7 +69,11 @@ export async function applyMaterialExtras(gltf: LoadedGltf): Promise<void> {
         material.polygonOffsetUnits = -1;
       }
       const env = extras.envMap as EnvMapExtras | undefined;
-      if (env?.mapping === "sphere") addSphereMap(material, await texture(env.index));
+      if (env?.mapping === "sphere") {
+        const map = await texture(env.index, THREE.SRGBColorSpace);
+        const mask = env.mask ? await texture(env.mask.index, THREE.NoColorSpace) : undefined;
+        addSphereMap(material, map, mask);
+      }
       material.needsUpdate = true;
     }),
   );
@@ -76,26 +86,34 @@ const SPHERE_MAP_INTENSITY = 1;
  * Adds a sphere-mapped reflection (classic fixed-function `GL_SPHERE_MAP` coordinates) to the
  * material's final colour. three.js dropped sphere mapping, so it is patched into the shader.
  */
-function addSphereMap(material: THREE.Material, map: THREE.Texture): void {
+function addSphereMap(material: THREE.Material, map: THREE.Texture, mask?: THREE.Texture): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.sphereMap = { value: map };
+    shader.uniforms.sphereMask = { value: mask ?? null };
     shader.uniforms.sphereMapIntensity = { value: SPHERE_MAP_INTENSITY };
+    const define = mask ? "#define SPHERE_MASK\n" : "";
     shader.vertexShader = shader.vertexShader
       .replace(
         "void main() {",
-        "varying vec3 vSphereNormal;\nvarying vec3 vSphereView;\nvoid main() {",
+        define +
+          "varying vec3 vSphereNormal;\nvarying vec3 vSphereView;\nvarying vec2 vSphereMaskUv;\n" +
+          "void main() {",
       )
       .replace(
         "#include <project_vertex>",
         "#include <project_vertex>\n" +
           "vSphereNormal = normalize(normalMatrix * normal);\n" +
-          "vSphereView = mvPosition.xyz;",
+          "vSphereView = mvPosition.xyz;\n" +
+          "vSphereMaskUv = uv;", // three.js always declares the uv (set 0) attribute
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "void main() {",
-        "uniform sampler2D sphereMap;\nuniform float sphereMapIntensity;\n" +
-          "varying vec3 vSphereNormal;\nvarying vec3 vSphereView;\nvoid main() {",
+        define +
+          "uniform sampler2D sphereMap;\nuniform sampler2D sphereMask;\n" +
+          "uniform float sphereMapIntensity;\n" +
+          "varying vec3 vSphereNormal;\nvarying vec3 vSphereView;\nvarying vec2 vSphereMaskUv;\n" +
+          "void main() {",
       )
       .replace(
         "#include <opaque_fragment>",
@@ -105,10 +123,14 @@ function addSphereMap(material: THREE.Material, map: THREE.Texture): void {
           float m = 2.0 * sqrt(r.x * r.x + r.y * r.y + (r.z + 1.0) * (r.z + 1.0));
           // glTF textures aren't flipped, so t = 0 (the bottom in GL terms) is the last row.
           vec2 uv = vec2(r.x / m + 0.5, 0.5 - r.y / m);
-          outgoingLight += texture2D(sphereMap, uv).rgb * sphereMapIntensity;
+          vec3 reflection = texture2D(sphereMap, uv).rgb * sphereMapIntensity;
+          #ifdef SPHERE_MASK
+            reflection *= texture2D(sphereMask, vSphereMaskUv).rgb;
+          #endif
+          outgoingLight += reflection;
         }
         #include <opaque_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => "sphere-map";
+  material.customProgramCacheKey = () => (mask ? "sphere-map-masked" : "sphere-map");
 }

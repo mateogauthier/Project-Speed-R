@@ -16,7 +16,7 @@ import {
   type ByteSource,
 } from "@speed-r/formats";
 import { nifToGltf, type NifToGltfOptions, type TextureOverride } from "./nif-to-gltf.ts";
-import type { WiiTextureLayer } from "./wii-textures.ts";
+import { WII_ZIP_PREFIX, type WiiUpgradeLayer } from "./wii-upgrade.ts";
 import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
 import { physicsDebugGlb } from "./physics-debug.ts";
 import {
@@ -37,7 +37,7 @@ export interface ExtractPs2Options {
   filter?: (zipPath: string) => boolean;
   onProgress?: (done: number, total: number, path: string) => void;
   /** Wii upgrade layer: replaces PS2 textures with matching Wii ones (optional). */
-  wii?: WiiTextureLayer;
+  wii?: WiiUpgradeLayer;
 }
 
 const DATA_ZIP = "DATA/PS2.ZIP";
@@ -124,8 +124,10 @@ export async function extractPs2(
     const ext = relative.slice(relative.lastIndexOf(".") + 1).toLowerCase();
 
     if (ext === "nif") {
-      const parsed = nif.parseNif(data, { platform: "ps2" });
-      const wii = wiiOverride(relative);
+      // Wii upgrade: a whole Wii car model, or else matching Wii textures on the PS2 model.
+      const wiiModel = await options.wii?.model(relative);
+      const parsed = wiiModel ?? nif.parseNif(data, { platform: "ps2" });
+      const wii = wiiModel ? { upgraded: () => 0 } : wiiOverride(relative);
       const convertOptions: NifToGltfOptions = wii.override
         ? { textureOverride: wii.override }
         : {};
@@ -153,7 +155,8 @@ export async function extractPs2(
       await options.write(path, result.glb);
       const item: AssetManifestEntry = {
         path,
-        source: entry.path,
+        source: wiiModel ? WII_ZIP_PREFIX + relative : entry.path,
+        ...(wiiModel ? { sourcePlatform: "wii" as const } : {}),
         kind: "model",
         bytes: result.glb.byteLength,
         stats: {
@@ -193,7 +196,11 @@ export async function extractPs2(
     }
   }
   options.onProgress?.(entries.length, entries.length, "");
-  if (options.wii) manifest.upgrades = { wii: { textures: { ...options.wii.outcomes } } };
+  if (options.wii) {
+    manifest.upgrades = {
+      wii: { models: { ...options.wii.modelOutcomes }, textures: { ...options.wii.outcomes } },
+    };
+  }
   return manifest;
 }
 

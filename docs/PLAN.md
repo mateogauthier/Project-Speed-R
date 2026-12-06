@@ -225,7 +225,8 @@ Each phase ends with a demo you can check.
 - [ ] Friend's first visit: enter the invite, assets download with a progress bar, and the browser caches them so later visits load instantly.
 - [ ] Performance budget testing (desktop and laptop GPUs; mobile is a stretch goal).
 - [x] Wii texture upgrade layer: matching, larger Wii textures replace PS2 ones when their layout matches (car bodies and wheels, track scenery). See [formats/wii-textures.md](formats/wii-textures.md).
-- [ ] Wii car models (`SRWiiDisplayList`), with their own UVs and textures.
+- [x] Wii car models: the player models come from the Wii when present (23 of 25 cars), with their own UVs, textures, gloss and glow maps. See [formats/wii-textures.md](formats/wii-textures.md#car-models).
+- [ ] `SRWiiDisplayList` geometry (car debris, `a` models, track props).
 - [ ] _Only if going public:_ in-browser extraction (`LocalAssetSource`), so each player supplies their own disc.
 
 ---

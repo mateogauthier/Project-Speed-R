@@ -103,5 +103,5 @@ entry × entryCount:
 ## Wii differences
 
 - **Textures** (`NiPersistentSrcTextureRendererData`): decoded. The layout has three extra fields after the pixel count, and the pixels use the GX tiled formats. Many other textures are loose `.dds`/`.tga`/`.bmp` files. See [wii-textures.md](wii-textures.md).
-- `NiTriStripsData` doesn't match the generic layout (3,742 blocks fail validation). Not handled yet.
-- Geometry is in the custom `SRWiiDisplayList` block (GX display lists). Not handled yet.
+- `NiTriStripsData` uses the generic layout (big-endian). Meshes whose geometry is in `SRWiiDisplayList` leave a stub with no vertices and no strips, which also omits the trailing "has points" flag.
+- `SRWiiDisplayList` (GX display lists) holds the rest of the geometry: car wreck debris, parts of the `a` car models, much of the track scenery. Not decoded yet. The player car models don't need it; see [wii-textures.md](wii-textures.md#car-models).

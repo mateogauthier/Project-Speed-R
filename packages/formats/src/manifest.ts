@@ -8,8 +8,11 @@ export interface AssetManifest {
   source: { platform: "ps2"; serial: string };
   /** Optional upgrade layers applied on top of the PS2 data. */
   upgrades?: {
-    /** Wii textures: how many PS2 textures were replaced, and why the others weren't. */
-    wii?: { textures: Record<string, number> };
+    /**
+     * Wii layer: how many PS2 car models and textures were replaced by Wii ones, and why the
+     * others weren't.
+     */
+    wii?: { models: Record<string, number>; textures: Record<string, number> };
   };
   entries: AssetManifestEntry[];
 }
@@ -19,6 +22,8 @@ export interface AssetManifestEntry {
   path: string;
   /** Path inside the source data archive. */
   source: string;
+  /** Set when the file comes from the Wii data archive instead of the PS2's. */
+  sourcePlatform?: "wii";
   kind: "model" | "data" | "script" | "other";
   bytes: number;
   stats?: {

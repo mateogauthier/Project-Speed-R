@@ -1,6 +1,6 @@
-# Wii textures and the texture upgrade layer
+# Wii textures, car models and the upgrade layer
 
-The Wii version's textures are often larger than the PS2's (car bodies 512² instead of 128²). The extractor can swap them in over the PS2 data: the **Wii upgrade layer**. This page covers how Wii textures are stored, how they're matched to PS2 textures, and when a match is rejected.
+The Wii version's textures are often larger than the PS2's (car bodies 512² instead of 128²), and its player car models are slightly denser with richer materials. The extractor can swap them in over the PS2 data: the **Wii upgrade layer** ([`wii-upgrade.ts`](../../packages/extractor/src/wii-upgrade.ts)). This page covers how Wii textures are stored, how whole car models are swapped, how single textures are matched to PS2 textures, and when a match is rejected.
 
 ## Input
 
@@ -20,7 +20,7 @@ All 718 blocks in the Wii NIFs parse with the same layout as `NiPixelData` plus 
 
 The CMPR layout is confirmed by the mip offsets: a 256² texture's levels sit at 0, 32768, 40960, … and the 4², 2² and 1² levels take 32 bytes each (one padded tile). Alpha is the full 0–255 range. Decoders: [`gx-texture.ts`](../../packages/formats/src/nif/gx-texture.ts), used by `decodePixelData`.
 
-Wii car materials also have gloss and glow slots that the PS2 lacks; those aren't used yet.
+Wii car materials also have gloss and glow slots that the PS2 lacks; see [Car models](#car-models).
 
 ## Loose files
 
@@ -30,7 +30,18 @@ Wii car materials also have gloss and glow slots that the PS2 lacks; those aren'
 - **DDS:** standard little-endian DXT1 (not GX-tiled), or uncompressed 24/32-bit with channel masks.
 - **BMP:** 8-bit paletted, uncompressed.
 
-## Matching
+## Car models
+
+The player car models (`game/models/vNN_<name>/vNNg<code>p.nif`, the ones `findCarModel` picks) are swapped whole: the Wii NIF is exported instead of the PS2 one, with its own geometry, UVs and textures, so redrawn Wii atlases are used as they were meant to be. The manifest entry then has `sourcePlatform: "wii"` and its `source` points into `wii_wiics.zip`.
+
+- **Geometry:** every visible mesh is a plain big-endian `NiTriStripsData`, which the generic NIF parser already handles. `SRWiiDisplayList` only holds the hidden wreck debris (`GEO_DEBRIS`) and parts of the `a` models, so it isn't needed here. A model is used only if every non-hidden mesh decodes (`visibleGeometryDecodes`).
+- **Debris stubs:** the `NiTriStripsData` blocks paired with display lists keep a centre, radius and triangle count, but no vertices and no strips, and omit the trailing "has points" flag. The parser accepts that case.
+- **Materials:** a 512² base texture, two decal layers (UV set 1 for the side roundels, UV set 2 for the nose roundel), a **gloss** map on UV set 0 and, on windscreens and tail lights, a **glow** map. The sphere-mapped `NiTextureEffect` is listed on the whole `GEO` node rather than on single parts. The exporter writes the glow map as glTF `emissiveTexture` (factor 1) and the gloss map as `extras.envMap.mask`, which `applyMaterialExtras` uses to limit the reflection to the paint.
+- **Names:** the Iodyne's Wii files are named `v22gio*.nif` but sit in `v21_iodyne` (and use V21 textures). When the exact path is missing, the single player model in the same folder is used.
+
+With both discs, 23 of the 25 player models are Wii models. Sweet Tooth (v24) and Chim Chim (v25) have no Wii model and keep the PS2 one, along with its texture upgrades. `manifest.json` counts the outcomes under `upgrades.wii.models`.
+
+## Texture matching
 
 Texture names are **not** unique across files: a car's `a` and `p` models each embed their own `VnnTbs1`, and on the Wii the two are different atlases. So a PS2 texture is matched by file first:
 
@@ -50,10 +61,10 @@ Over the whole disc, same-layout pairs score 0.9–1.0 and redrawn ones score ne
 
 ## Results
 
-With both discs, 153 of the textures used by the exported models are upgraded: about 70 on 20 of the 24 player car models (mostly bodies and wheels; a few cars' Wii bodies were redrawn and keep the PS2 version) and about 80 in the track scenery. The others keep their PS2 version: no Wii counterpart (Skorost has none at all), not larger, or a different layout. `manifest.json` records the totals under `upgrades.wii` and the count per model in `stats.wiiTextures`.
+With both discs, the 23 Wii car models come in whole, and 99 textures on the remaining PS2 models (the `a` car models, Sweet Tooth, Chim Chim and the track scenery) are upgraded. The others keep their PS2 version: no Wii counterpart (Skorost has none at all), not larger, or a different layout. `manifest.json` records the totals under `upgrades.wii.textures` and the count per model in `stats.wiiTextures`.
 
 ## Open items
 
-- Wii car models (`SRWiiDisplayList`) would bring their own UVs, so the redrawn car textures could be used with them.
-- Format 17 (bump maps) and the Wii-only gloss/glow material slots.
+- `SRWiiDisplayList` (debris and `a` model parts), and Wii models for the `a` cars and the track props.
+- Format 17 (bump maps).
 - Track textures with no counterpart in the same Wii NIF may exist elsewhere on the Wii disc under the same name; a wider search would need the same layout gate.
