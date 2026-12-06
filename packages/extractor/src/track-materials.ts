@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Project Speed-R contributors
 
 import { encodePng, nif } from "@speed-r/formats";
-import { alphaRange, type MaterialOverride } from "./nif-to-gltf.ts";
+import { alphaRange, type MaterialOverride, type TextureOverride } from "./nif-to-gltf.ts";
 
 /**
  * Road textures of one track, by role. The names are the resource names used in the track's
@@ -34,12 +34,17 @@ export function parseTextureResources(xml: string): Map<string, string> {
 }
 
 /** Decodes the (first) embedded texture of a texture-container NIF to PNG. */
-export async function nifTextureToPng(file: nif.NifFile): Promise<Uint8Array | undefined> {
-  const pixels = file.blocks.find((b) => b.type === "NiPixelData" && !nif.isUnknown(b)) as
-    nif.NiPixelData | undefined;
-  if (!pixels) return undefined;
+export async function nifTextureToPng(
+  file: nif.NifFile,
+  textureOverride?: TextureOverride,
+): Promise<Uint8Array | undefined> {
+  const source = file.blocks.find((b) => b.type === "NiSourceTexture" && !nif.isUnknown(b)) as
+    nif.NiSourceTexture | undefined;
+  const pixels = (source && file.blocks[source.pixelData]) as nif.NiPixelData | undefined;
+  if (!source || !pixels || nif.isUnknown(pixels)) return undefined;
   const palette = file.blocks[pixels.palette] as nif.NiPalette | undefined;
-  return encodePng(nif.decodePixelData(pixels, palette, { alphaRange: alphaRange(file) }));
+  const decoded = nif.decodePixelData(pixels, palette, { alphaRange: alphaRange(file) });
+  return encodePng((await textureOverride?.(source, decoded)) ?? decoded);
 }
 
 export interface TrackMaterialResult {

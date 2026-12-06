@@ -11,13 +11,16 @@ import { KNOWN_DISCS, knownPs2DiscBySize } from "./discs.ts";
 import { fileSource } from "./node-source.ts";
 import { nifToGltf } from "./nif-to-gltf.ts";
 import { extractPs2 } from "./ps2.ts";
+import { WII_ZIP_PREFIX, wiiTextureLayer } from "./wii-textures.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const USAGE = `Project Speed-R extractor
 
 Usage:
-  extract [--iso <path>] [--out <dir>] [--only <substring>]
+  extract [--iso <path>] [--wii <wii_wiics.zip> | --no-wii] [--out <dir>] [--only <substring>]
       Extract the PS2 disc to the asset folder (default: dumps/*.iso -> extracted/assets).
+      With the Wii data archive (extracted from the Wii disc with Dolphin; found automatically
+      at extracted/wii-raw/DATA/files/wii_wiics.zip), matching Wii textures replace PS2 ones.
   verify [--iso <path>]
       Hash the PS2 disc image and compare it with the known good dump (takes ~10 s).
   ls <disc.iso | archive.zip>
@@ -46,13 +49,22 @@ async function main(argv: string[]): Promise<void> {
 async function extract(args: string[]): Promise<void> {
   const { values } = parseArgs({
     args,
-    options: { iso: { type: "string" }, out: { type: "string" }, only: { type: "string" } },
+    options: {
+      iso: { type: "string" },
+      wii: { type: "string" },
+      "no-wii": { type: "boolean" },
+      out: { type: "string" },
+      only: { type: "string" },
+    },
   });
   const isoPath = values.iso ?? (await findPs2Iso());
+  const wiiPath = values["no-wii"] ? undefined : (values.wii ?? (await findWiiZip()));
   const outDir = resolve(values.out ?? join(REPO_ROOT, "extracted/assets"));
   const only = values.only?.toLowerCase();
 
-  console.log(`source: ${isoPath}\noutput: ${outDir}`);
+  console.log(
+    `source: ${isoPath}\nwii:    ${wiiPath ?? "none (PS2 textures only)"}\noutput: ${outDir}`,
+  );
   const { size } = await stat(isoPath);
   if (!knownPs2DiscBySize(size)) {
     console.warn(
@@ -62,6 +74,15 @@ async function extract(args: string[]): Promise<void> {
   }
   if (!only) await rm(outDir, { recursive: true, force: true });
   const iso = await fileSource(isoPath);
+  const wiiSource = wiiPath ? await fileSource(wiiPath) : undefined;
+  let wii;
+  if (wiiSource) {
+    const zip = await openZip(wiiSource);
+    if (!zip.entries.some((e) => e.path.toLowerCase().startsWith(WII_ZIP_PREFIX))) {
+      throw new Error(`${wiiPath} is not the Wii data archive (no ${WII_ZIP_PREFIX} folder)`);
+    }
+    wii = wiiTextureLayer(zip);
+  }
   const started = performance.now();
   try {
     const manifest = await extractPs2(iso, {
@@ -71,6 +92,7 @@ async function extract(args: string[]): Promise<void> {
         await writeFile(target, data);
       },
       ...(only ? { filter: (p: string) => p.toLowerCase().includes(only) } : {}),
+      ...(wii ? { wii } : {}),
       onProgress(done, total) {
         if (done % 50 === 0 || done === total) process.stdout.write(`\r${done}/${total} files`);
       },
@@ -82,8 +104,16 @@ async function extract(args: string[]): Promise<void> {
     console.log(`\n${manifest.entries.length} files (${models.length} models) in ${seconds}s`);
     if (withWarnings.length)
       console.log(`${withWarnings.length} files with warnings (see manifest.json)`);
+    if (wii) {
+      const o = wii.outcomes;
+      console.log(
+        `wii: ${o.upgraded} textures upgraded; kept PS2: ${o.missing} without a Wii version, ` +
+          `${o["not-larger"]} not larger, ${o.aspect + o.layout + o.alpha} with a different layout`,
+      );
+    }
   } finally {
     await iso.close();
+    await wiiSource?.close();
   }
 }
 
@@ -126,6 +156,12 @@ async function findPs2Iso(): Promise<string> {
     );
   }
   return join(dumps, isos[0]!);
+}
+
+/** The Wii data archive where `dolphin-tool extract` leaves it (see docs/formats/disc-layout.md). */
+async function findWiiZip(): Promise<string | undefined> {
+  const path = join(REPO_ROOT, "extracted/wii-raw/DATA/files/wii_wiics.zip");
+  return (await stat(path).catch(() => undefined)) ? path : undefined;
 }
 
 async function list(args: string[]): Promise<void> {
