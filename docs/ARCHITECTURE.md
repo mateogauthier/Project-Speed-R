@@ -1,6 +1,6 @@
 # Architecture (current code)
 
-How the code that exists today fits together. The _target_ architecture (game client, physics, multiplayer server) is in [PLAN.md §4](PLAN.md#4-architecture-target).
+How the code that exists today fits together. The _target_ architecture (game client, physics, multiplayer server) is in [PLAN.md §4](PLAN.md#4-architecture-target). The gameplay code in `packages/game` and the camera in `packages/engine` are placeholders, to be replaced with behaviour read from the original executable ([executable/](executable/README.md)).
 
 ## Data flow
 
@@ -71,5 +71,6 @@ Each package exports its TypeScript source directly (`"exports": "./src/index.ts
 | Handling                                | `packages/game/src/vehicle.ts` (keys read in `tuning.ts`); see [vehicle-physics.md](gameplay/vehicle-physics.md)                                       |
 | Road edges and grinding                 | `packages/game/src/road-edges.ts` (edges measured on the road mesh), `edge-grind.ts`; see [vehicle-physics.md](gameplay/vehicle-physics.md#road-edges) |
 | Race flow (grid, laps, timing, finish)  | `packages/game/src/race.ts`; HUD and results in `apps/web/src/main.ts`; see [race-flow.md](gameplay/race-flow.md)                                      |
+| Rebuild a subsystem from the executable | Write its page in [executable/](executable/README.md), then replace the matching code above, keeping or adapting its tests                             |
 | Controls, prompts                       | `packages/engine/src/input.ts`, `glyphs.ts`                                                                                                            |
 | Game client (menus, HUD, loading)       | `apps/web/src/main.ts`                                                                                                                                 |

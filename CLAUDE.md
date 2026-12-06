@@ -4,11 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-A browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii). It is **not an emulator**: it's a new TypeScript engine (renderer, physics, input, game rules, multiplayer) that loads the original game's data, which is extracted from the server operator's own disc. Roadmap, architecture and rationale are in [docs/PLAN.md](docs/PLAN.md).
+A browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii). It is **not an emulator**: it's a new TypeScript engine (renderer, physics, input, game rules, multiplayer) that loads the original game's data, which is extracted from the server operator's own disc. Roadmap and rationale are in [docs/PLAN.md](docs/PLAN.md), decisions in [docs/decisions.md](docs/decisions.md), and a docs index in [docs/README.md](docs/README.md). Licence: MIT.
 
 **Distribution model (user's decision, for private use with friends):** the server runs the extractor on `dumps/` → `extracted/` and serves those assets to authenticated (invited) players. Friends never upload anything. Keep asset serving behind auth. The client loads assets only through an `AssetSource` abstraction, and `formats`/`extractor` stay browser-compatible, so the project can move to in-browser extraction if it ever goes public. Don't re-argue this model unless public release comes up.
 
-**Status:** Phase 1 (asset pipeline) is mostly done; Phase 2 has a drivable prototype, and Phase 3 has started with race flow. `packages/formats`, `packages/extractor`, `packages/engine` (assets, input, prompts, chase camera), `packages/game` (driving line, Rapier world, handling, road-edge grinding, race flow) and `apps/viewer` / `apps/web` exist; `packages/server` is still a README placeholder.
+**Status:** Phase 1 (asset pipeline) is mostly done, and Phase 2 has a prototype that races any car on any track. `packages/formats`, `packages/extractor`, `packages/engine` (assets, input, prompts, chase camera), `packages/game` (driving line, Rapier world, handling, road-edge grinding, race flow) and `apps/viewer` / `apps/web` exist; `packages/server` is still a README placeholder.
+
+**Current focus (decided 2026-12-06): Phase 2.5, rebuilding the gameplay from the original executable** with Ghidra (camera first as the pilot, then handling, grinding, race rules, AI). The prototype's handling, camera and grinding are guesses from setting names and don't feel like the original; treat that code as placeholder to replace, not to tune. Rules, known facts, tooling and order of work are in [docs/executable/README.md](docs/executable/README.md). Open question: ODE or Rapier for the cars ([docs/decisions.md](docs/decisions.md#open)).
 
 ## Commands
 
@@ -49,7 +51,13 @@ Every source file starts with:
 `packages/` holds the libraries: `formats` → `extractor` → `engine` → `game`, plus `server`. `apps/` holds `web` (the game) and `viewer` (the asset browser). Each folder's README states its purpose.
 
 - `packages/formats` must stay free of DOM and Node APIs, so the parsers can run in Node (server-side extraction, now) and in the browser (if the project goes public).
-- Reverse-engineering findings go in `docs/formats/<format>.md`, indexed in [docs/formats/README.md](docs/formats/README.md).
+- Data-format findings go in `docs/formats/<format>.md`, indexed in [docs/formats/README.md](docs/formats/README.md). Findings from the executable go in `docs/executable/<subsystem>.md`. How the prototype's gameplay currently works is in `docs/gameplay/`.
+
+## Reverse engineering rules (critical)
+
+- **Never commit, stage or paste decompiler output, disassembly listings or Ghidra projects.** They're the original's copyrighted code. Keep them in `re-workspace/` (gitignored) or the scratchpad.
+- Commit only descriptions in our own words (prose, formulas, tables, pseudocode with our own structure), citing function addresses, constants and setting names, and then our own implementation written from them.
+- Confirm behaviour in PCSX2 where possible before building on it, and record what's confirmed and what's only read in each page.
 
 ## Game data rules (critical)
 
@@ -63,7 +71,7 @@ Every source file starts with:
 - Models, textures and track pieces are Gamebryo NIF **20.3.0.9**. `.trk` files are NIF containers with custom `SR*` blocks.
 - Tuning values (vehicle, AI, cameras) are plain XML. `.xds` is the game's binary data format ("MabStream"): raw C++ structs plus string/array tails, with struct sizes _inferred_ by `parseXds`. See [docs/formats/xds.md](docs/formats/xds.md). The extractor writes `<file>.xds.json` (generic view with guessed fields) and typed `game/tracks.json` / `game/vehicles.json`. Add new typed decoders in `xds-registries.ts`.
 - Lua 5.0 scripts ship with their source code. Audio is FMOD Ex (`.fsb`/`.fev`), video is Bink 1.
-- The executable is stripped MIPS C++ (no symbols). Use Ghidra with ghidra-emotionengine-reloaded.
+- The executable (`SLUS_218.12`) is stripped, statically linked MIPS C++ (no symbols). Use Ghidra with ghidra-emotionengine-reloaded. About 185 `SR*`/`Mab*` class names and every settings key survive as strings, and they're the way in. ODE, Lua 5.0, FMOD, Gamebryo and libpng are linked in; identify and skip them. See [docs/executable/README.md](docs/executable/README.md).
 - NIF details are in [docs/formats/nif.md](docs/formats/nif.md). In short:
   - The header's first fields are always little-endian.
   - PS2 `TexDesc` has extra `PS2 L`/`PS2 K` fields.

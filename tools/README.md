@@ -15,5 +15,8 @@ print to the terminal or write to a folder you choose. **Never commit their outp
 | `tools/screenshot.sh <out.png> '<hash>'` | Screenshot the running viewer (`pnpm viewer`) with headless Chromium.                                                |
 
 For one-off investigations, a short script importing `packages/formats/src/index.ts` and run with
-`pnpm tsx` works well; `ImHex` and the Ghidra setup in [docs/PLAN.md](../docs/PLAN.md#6-what-we-need-tools)
-cover what these tools don't.
+`pnpm tsx` works well. `ImHex` covers what these tools don't.
+
+Scripts for Ghidra (headless analysis, exporting functions by string or class) belong here too; see
+[docs/executable/](../docs/executable/README.md#tooling-to-set-up). They must write their output to
+`re-workspace/` (gitignored), never into tracked folders.

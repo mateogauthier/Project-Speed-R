@@ -2,7 +2,7 @@
 
 An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii), with online multiplayer, modern graphics, and button prompts that match your controller.
 
-> **Status: pre-alpha.** A drivable prototype runs in the browser (any car, any track, approximate handling); there are no races yet. See the [roadmap](docs/PLAN.md).
+> **Status: pre-alpha.** The asset pipeline extracts every car and track. A prototype in the browser races any car on any track (grid, laps, results), but its handling, camera and grinding are approximations. **Current focus:** rebuilding the gameplay from the original's own logic, read from the executable with Ghidra. See the [roadmap](docs/PLAN.md) and the [decisions](docs/decisions.md).
 
 ## No game files included
 
@@ -17,27 +17,32 @@ This is not an emulator. Project Speed-R is a new engine, written in TypeScript,
 - **From your disc:** car and track models, textures, music, sound, video, menus, and the car and AI tuning values.
 - **From this project:** the renderer, physics, input, game rules, AI behaviour and multiplayer networking.
 
-The approach is the same as projects like OpenMW: the original content, running on a new engine.
+The approach is the same as projects like OpenMW: the original content, running on a new engine. The gameplay logic is studied in the original executable and described in [docs/executable/](docs/executable/README.md), then written anew in TypeScript. No decompiled code is ever committed.
 
 ## Repository layout
 
 ```
 packages/
-  formats/     parsers for the game's file formats (ISO, zip, NIF, XDS, TRK, FSB)
-  extractor/   disc image → normalized assets (runs on the server)
-  engine/      asset loading (AssetSource), input and button prompts, chase camera
-  game/        driving line, physics world, handling; later racing, boost, car-fu, AI
-  server/      serves the app + extracted assets to invited players; multiplayer
+  formats/       parsers for the game's file formats (ISO, zip, NIF, XDS, TRK, settings XML)
+  extractor/     disc image → normalized assets (runs on the server)
+  engine/        asset loading (AssetSource), input and button prompts, camera, materials
+  game/          driving line, physics world, handling, road edges, race flow
+  server/        planned: serves the app and assets to invited players; multiplayer
 apps/
-  web/         the game (drivable prototype for now)
-  viewer/      dev tool for browsing extracted models
-tools/         inspection scripts for reverse-engineering
+  web/           the game (prototype)
+  viewer/        dev tool for browsing extracted models
+tools/           inspection scripts for format and executable work
 docs/
-  PLAN.md      feasibility, architecture and roadmap
+  README.md      index of the documentation
+  PLAN.md        goals, feasibility and roadmap
+  decisions.md   the decision log
   ARCHITECTURE.md  how the current code fits together
-  formats/     reverse-engineering notes for each file format
-dumps/         your disc images (gitignored)
-extracted/     local extraction output (gitignored)
+  formats/       the game's file formats, one page each
+  executable/    the original's gameplay logic, one page per subsystem
+  gameplay/      how the prototype's gameplay works today
+dumps/           your disc images (gitignored)
+extracted/       local extraction output (gitignored)
+re-workspace/    local Ghidra projects and decompiler output (gitignored, never committed)
 ```
 
 ## For developers
@@ -53,7 +58,8 @@ More reading:
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): rules, setup, checks and the reverse-engineering workflow.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the current code fits together.
-- [docs/PLAN.md](docs/PLAN.md): the roadmap.
+- [docs/PLAN.md](docs/PLAN.md): the roadmap, and [docs/decisions.md](docs/decisions.md): why things are the way they are.
+- [docs/executable/](docs/executable/README.md): reverse engineering the gameplay (rules, tooling, order of work).
 - [docs/formats/](docs/formats/): the reverse-engineered file formats.
 - [tools/](tools/README.md): inspection tools for format work.
 
