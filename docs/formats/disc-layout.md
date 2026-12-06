@@ -135,7 +135,7 @@ Both platforms use 640×480 at 29.97 fps with the same frame counts. The Wii enc
 
 ## Open items
 
-- Decode `SRWiiDisplayList` (GX display list format: vertex attributes, indices).
+- Decode `SRWiiDisplayList` (GX display list format: vertex attributes, indices). The textures are done: see [wii-textures.md](wii-textures.md).
 - Confirm what `a` and `p` mean on car models (possibly LOD levels, or player vs AI).
 - Check whether Wii tuning XML differs meaningfully from the PS2's (handling changes between builds).
 - Parse the NIF footer (root block list).

@@ -224,7 +224,8 @@ Each phase ends with a demo you can check.
 - [ ] Operator setup: one command to extract, then start the server (e.g. `pnpm extract && pnpm serve`). Document hosting on a home PC or small VPS.
 - [ ] Friend's first visit: enter the invite, assets download with a progress bar, and the browser caches them so later visits load instantly.
 - [ ] Performance budget testing (desktop and laptop GPUs; mobile is a stretch goal).
-- [ ] Use Wii assets as the source, if Phase 0 shows they're better.
+- [x] Wii texture upgrade layer: matching, larger Wii textures replace PS2 ones when their layout matches (car bodies and wheels, track scenery). See [formats/wii-textures.md](formats/wii-textures.md).
+- [ ] Wii car models (`SRWiiDisplayList`), with their own UVs and textures.
 - [ ] _Only if going public:_ in-browser extraction (`LocalAssetSource`), so each player supplies their own disc.
 
 ---
