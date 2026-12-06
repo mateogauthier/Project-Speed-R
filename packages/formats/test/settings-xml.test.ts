@@ -45,7 +45,7 @@ describe("parseVehicleCameras", () => {
           <eye_offset>0,2,5</eye_offset><foc_offset>0,1.5,0</foc_offset>
           <lagr_mul>3,2,3</lagr_mul><fov_deg>70</fov_deg><fov_boost_modifier>5</fov_boost_modifier>
           <near_clip>0.2</near_clip><far_clip>9000</far_clip><selectable>0</selectable>
-          <mode>1</mode><fov_slope>0.5</fov_slope><name>Test</name>
+          <mode>1</mode><fov_slope>0.5</fov_slope><time_scale>1</time_scale><name>Test</name>
         </camera_config></SRVehicleCameraUpdaterConfig>
       </camera_configs></SRVehicleCameraUpdater>`);
     expect(cam).toEqual({
@@ -55,12 +55,25 @@ describe("parseVehicleCameras", () => {
       lag: [3, 2, 3],
       fovDegrees: 70,
       fovBoost: 5,
+      fovSlope: 0.5,
+      fovOffset: -10,
+      fovBase: 0.5,
+      fovExp: 200,
+      cameraSize: 2,
       near: 0.2,
       far: 9000,
       selectable: false,
       mode: 1,
-      extra: { fov_slope: 0.5 },
+      extra: { time_scale: 1 },
     });
+  });
+
+  it("uses the original's defaults for missing keys", () => {
+    const [cam] = parseVehicleCameras(
+      `<r><camera_configs><c><camera_config><name>Bare</name></camera_config></c></camera_configs></r>`,
+    );
+    expect(cam).toMatchObject({ fovDegrees: 90, far: 5000, fovExp: 200, cameraSize: 2 });
+    expect(cam!.selectable).toBe(false);
   });
 });
 

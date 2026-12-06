@@ -104,23 +104,37 @@ function toValue(text: string): number | string {
   return text !== "" && Number.isFinite(n) ? n : text;
 }
 
-/** One entry of `cameras.xml` (`SRVehicleCameraUpdaterConfig`). */
+/**
+ * One entry of `cameras.xml` (`SRVehicleCameraUpdaterConfig`). How the game uses each key is in
+ * docs/executable/camera.md; the defaults for missing keys are the original's where known.
+ */
 export interface VehicleCameraConfig {
   name: string;
-  /** Camera position relative to the car, in the car's local frame (car faces −Z). */
+  /** Ideal camera position relative to the car, in the car's local frame (car faces −Z). */
   eyeOffset: Vec3;
-  /** Look-at point relative to the car. */
+  /** Look-at offset in the view frame: x sideways, y up, z along the view direction. */
   focusOffset: Vec3;
-  /** Per-axis follow rates (`lagr_mul`); larger is stiffer. */
+  /** Follow rates per second (`lagr_mul`): x direction, y up vector, z distance. */
   lag: Vec3;
+  /** Vertical field of view, degrees. */
   fovDegrees: number;
-  /** Extra field of view while boosting (degrees, presumably). */
+  /** Degrees added per unit of boost. */
   fovBoost: number;
+  /** Degrees of widening per unit of speed (`fov_slope`). */
+  fovSlope: number;
+  /** Added to the speed widening before it's clamped at 0 (`fov_offset`). */
+  fovOffset: number;
+  /** Base of the field-of-view blend, `fov_base ^ (dt · fov_exp)`. */
+  fovBase: number;
+  fovExp: number;
+  /** Minimum height of the eye above the ground plane (`camera_size`). */
+  cameraSize: number;
   near: number;
   far: number;
   selectable: boolean;
+  /** 1 makes the camera rigid (no lag). */
   mode: number;
-  /** Remaining numeric fields whose meaning isn't established (`fov_slope`, `fov_exp`, …). */
+  /** Remaining numeric fields whose meaning isn't established (`time_scale`, …). */
   extra: Record<string, number>;
 }
 
@@ -149,6 +163,11 @@ export function parseVehicleCameras(source: string): VehicleCameraConfig[] {
       "lagr_mul",
       "fov_deg",
       "fov_boost_modifier",
+      "fov_slope",
+      "fov_offset",
+      "fov_base",
+      "fov_exp",
+      "camera_size",
       "near_clip",
       "far_clip",
       "selectable",
@@ -165,11 +184,18 @@ export function parseVehicleCameras(source: string): VehicleCameraConfig[] {
         eyeOffset: vec("eye_offset"),
         focusOffset: vec("foc_offset"),
         lag: vec("lagr_mul"),
-        fovDegrees: num("fov_deg", 60),
-        fovBoost: num("fov_boost_modifier"),
+        // Defaults from the original's config constructor (0x004c1bc0); near_clip and fov_slope
+        // default to globals not resolved yet, so those two are ours.
+        fovDegrees: num("fov_deg", 90),
+        fovBoost: num("fov_boost_modifier", 5),
+        fovSlope: num("fov_slope", 0),
+        fovOffset: num("fov_offset", -10),
+        fovBase: num("fov_base", 0.5),
+        fovExp: num("fov_exp", 200),
+        cameraSize: num("camera_size", 2),
         near: num("near_clip", 0.1),
-        far: num("far_clip", 10000),
-        selectable: num("selectable", 1) !== 0,
+        far: num("far_clip", 5000),
+        selectable: num("selectable", 0) !== 0,
         mode: num("mode"),
         extra,
       },

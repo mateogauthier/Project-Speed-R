@@ -185,8 +185,8 @@ Each phase ends with a demo you can check.
 
 Rebuild the gameplay from the original's logic, read with Ghidra and checked in PCSX2 (decided 2026-12-06, see [decisions.md](decisions.md)). Each step ends with a page in [executable/](executable/README.md), our implementation replacing the prototype's approximation, and tests. Decompiled code never enters the repository.
 
-- [ ] Tooling: Ghidra with the Emotion Engine extension, a headless analysis kept in `re-workspace/`, an export script in `tools/`, and the linked libraries (ODE, Lua, FMOD, libpng, Gamebryo) identified and labelled.
-- [ ] Camera (pilot): `SRVehicleCameraUpdater` and its config against `cameras.xml`. Replaces `ChaseCamera`'s model.
+- [ ] Tooling: Ghidra with the Emotion Engine extension, a headless analysis kept in `re-workspace/`, an export script in `tools/`, and the linked libraries (ODE, Lua, FMOD, libpng, Gamebryo) identified and labelled. Done except the labelling: Ghidra 12.2 + extension, `tools/ghidra/export.sh`, the `pnpm re` loop and `pnpm guard` (2026-12-06). Library code is only skipped by a string heuristic (`tools/re/index.ts`), not labelled.
+- [ ] Camera (pilot): `SRVehicleCameraUpdater` and its config against `cameras.xml`. Replaces `ChaseCamera`'s model. Follow, focus offset, ground clearance and field of view done from [executable/camera.md](executable/camera.md); still to do: the live ideal pose (unread helpers), look back, shake, events, and confirming in PCSX2.
 - [ ] Vehicle handling: the code behind the `vehicle_settings` keys (suspension, gravity, drive, steering, sliding and drifting, air control, track alignment), and how it uses ODE. Then decide ODE or Rapier (see [decisions.md](decisions.md#ode-or-rapier-for-the-car-physics)).
 - [ ] Road edges and grinding: the `grind_*` and `edge_impact_*` logic, and how the game defines the edge.
 - [ ] Race rules: laps, checkpoints, grid, countdown, respawns.
@@ -233,17 +233,17 @@ Rebuild the gameplay from the original's logic, read with Ghidra and checked in 
 
 ## 6. What we need (tools)
 
-| Tool                                                                                                                                                              | Purpose                                                                                               |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Dolphin** (includes `dolphin-tool`)                                                                                                                             | Convert or extract the `.rvz`, play the Wii version for reference, debugger, texture dumping          |
-| **PCSX2** (with debugger)                                                                                                                                         | Play the PS2 version for reference, breakpoints and memory inspection while reverse engineering       |
-| **Ghidra** + the [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) extension (PS2) and a Gekko/Broadway extension (Wii) | Reverse engineering the gameplay code; setup in [executable/](executable/README.md#tooling-to-set-up) |
-| **NifSkope** + niftools `nif.xml`                                                                                                                                 | Inspecting NIF files, reference for the parser                                                        |
-| **ImHex**                                                                                                                                                         | Hex editor with a pattern language. Good for working out XDS and TRK layouts                          |
-| **Blender**                                                                                                                                                       | Checking exported glTF files                                                                          |
-| **vgmstream** / **FFmpeg**                                                                                                                                        | Checking FSB audio and Bink video decoding                                                            |
-| Node.js (installed), pnpm                                                                                                                                         | Build tooling                                                                                         |
-| A few controllers (Xbox, DualShock/DualSense, Switch Pro)                                                                                                         | Testing glyph detection                                                                               |
+| Tool                                                                                                                                                              | Purpose                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| **Dolphin** (includes `dolphin-tool`)                                                                                                                             | Convert or extract the `.rvz`, play the Wii version for reference, debugger, texture dumping    |
+| **PCSX2** (with debugger)                                                                                                                                         | Play the PS2 version for reference, breakpoints and memory inspection while reverse engineering |
+| **Ghidra** + the [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) extension (PS2) and a Gekko/Broadway extension (Wii) | Reverse engineering the gameplay code; setup in [executable/](executable/README.md#tooling)     |
+| **NifSkope** + niftools `nif.xml`                                                                                                                                 | Inspecting NIF files, reference for the parser                                                  |
+| **ImHex**                                                                                                                                                         | Hex editor with a pattern language. Good for working out XDS and TRK layouts                    |
+| **Blender**                                                                                                                                                       | Checking exported glTF files                                                                    |
+| **vgmstream** / **FFmpeg**                                                                                                                                        | Checking FSB audio and Bink video decoding                                                      |
+| Node.js (installed), pnpm                                                                                                                                         | Build tooling                                                                                   |
+| A few controllers (Xbox, DualShock/DualSense, Switch Pro)                                                                                                         | Testing glyph detection                                                                         |
 
 ---
 

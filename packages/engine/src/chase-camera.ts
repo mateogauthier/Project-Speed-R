@@ -4,79 +4,188 @@
 import * as THREE from "three";
 import type { VehicleCameraConfig } from "@speed-r/formats";
 
+/*
+ * The original game's chase camera, implemented from docs/executable/camera.md (read from
+ * SLUS_218.12). Step numbers in the comments refer to that page.
+ */
+
 export interface ChaseTarget {
   position: THREE.Vector3;
   quaternion: THREE.Quaternion;
-  /** 0..1, how much boost is active (widens the field of view). */
+  /** 0..1, how much boost is active (`B` in the field-of-view formula). */
   boost: number;
+  /** World velocity; its length widens the field of view. */
+  velocity?: THREE.Vector3;
+  /** Plane the eye is kept `camera_size` above (a point on it and its unit normal). */
+  ground?: { point: THREE.Vector3; normal: THREE.Vector3 };
 }
 
-const tmp = new THREE.Vector3();
-const local = new THREE.Vector3();
-const inverse = new THREE.Quaternion();
+// Constants read from the executable.
+/** Rate of the vector smoother, per second (0x005eca10). */
+export const SMOOTHER_RATE = 20;
+/** Upper limit of the field of view, degrees (0x004c48a0). */
+export const MAX_FOV_DEGREES = 120;
+/** Largest push the ground clearance applies in one frame (0x004c2740). */
+export const MAX_CLEARANCE_PUSH = 10;
+
+// Choices of ours (see "Our implementation" on the page).
+/** Frame step the field-of-view blend is evaluated at; the original's frame rate is unconfirmed. */
+export const FOV_REFERENCE_STEP = 1 / 60;
+/** Below this length a vector counts as zero (the original uses about 3e-38). */
+const TINY = 1e-12;
+
+const tmpA = new THREE.Vector3();
+const tmpB = new THREE.Vector3();
+const prevOffset = new THREE.Vector3();
+const idealOffset = new THREE.Vector3();
+const forward = new THREE.Vector3();
+const side = new THREE.Vector3();
+const viewUp = new THREE.Vector3();
+const idealEye = new THREE.Vector3();
+const carUp = new THREE.Vector3();
+
+/** Normalises in place, or zeroes a vector too short to have a direction. */
+function normalizeOrZero(v: THREE.Vector3): THREE.Vector3 {
+  const len = v.length();
+  return len > TINY ? v.divideScalar(len) : v.set(0, 0, 0);
+}
+
+/** `min(baseFov + boostMod·boost + max(0, speed·slope + offset), 120)`. */
+export function targetFov(config: VehicleCameraConfig, speed: number, boost: number): number {
+  const widen = Math.max(0, speed * config.fovSlope + config.fovOffset);
+  return Math.min(config.fovDegrees + config.fovBoost * boost + widen, MAX_FOV_DEGREES);
+}
 
 /**
- * Follow camera driven by a `cameras.xml` entry. The eye and focus offsets are in the car's
- * frame (the car faces −Z). The eye lags behind its target separately along each local axis at
- * the config's `lag` rates, and the camera's up vector follows the car's, so loops and banked
- * turns stay readable.
- *
- * Only the offsets, lag rates and base/boost field of view are used. The meaning of the other
- * fields (`fov_slope`, `fov_exp`, …) isn't established yet.
+ * Fraction of the remaining field-of-view change covered in `dt`. The original applies
+ * `min(fov_base ^ (step · fov_exp), 1)` once per frame; here that per-frame blend is taken at
+ * FOV_REFERENCE_STEP and compounded over `dt`, so the response doesn't depend on the frame rate.
  */
+export function fovBlend(config: VehicleCameraConfig, dt: number): number {
+  const perStep = Math.min(Math.pow(config.fovBase, FOV_REFERENCE_STEP * config.fovExp), 1);
+  return 1 - Math.pow(1 - perStep, dt / FOV_REFERENCE_STEP);
+}
+
 export class ChaseCamera {
-  config: VehicleCameraConfig;
-  private readonly eye = new THREE.Vector3();
-  private readonly up = new THREE.Vector3(0, 1, 0);
-  private boost = 0;
-  private initialized = false;
+  private current: VehicleCameraConfig;
+  /** Committed look-at pose (the rendered camera's eye, focus and up). */
+  readonly eye = new THREE.Vector3();
+  readonly focus = new THREE.Vector3();
+  readonly up = new THREE.Vector3(0, 1, 0);
+  /** Smoothed target up (the vector smoother). */
+  private readonly smoothedUp = new THREE.Vector3();
+  /** Current field of view, degrees. */
+  fov: number;
+  private cut = true;
 
   constructor(
     readonly camera: THREE.PerspectiveCamera,
     config: VehicleCameraConfig,
   ) {
-    this.config = config;
+    this.current = config;
+    this.fov = config.fovDegrees;
   }
 
-  /** Jumps straight to the target position on the next update (after a respawn, say). */
+  get config(): VehicleCameraConfig {
+    return this.current;
+  }
+
+  /** Switches config without a cut: the camera glides to the new placement (changing camera). */
+  set config(config: VehicleCameraConfig) {
+    this.current = config;
+  }
+
+  /** Switches config with a cut: the next update places the camera directly (look back, respawn). */
+  setConfig(config: VehicleCameraConfig, cut: boolean): void {
+    this.current = config;
+    if (cut) this.snap();
+  }
+
+  /** Places the camera directly on the next update (after a respawn, say). */
   snap(): void {
-    this.initialized = false;
+    this.cut = true;
   }
 
   update(dt: number, target: ChaseTarget): void {
-    const { config } = this;
-    const desired = tmp
+    const config = this.current;
+    const cut = this.cut;
+    this.cut = false;
+
+    // Vector smoother: the target up follows the road normal (or the car's up) at 20 per second.
+    carUp.set(0, 1, 0).applyQuaternion(target.quaternion);
+    const source = target.ground?.normal ?? carUp;
+    if (cut || this.smoothedUp.lengthSq() === 0) this.smoothedUp.copy(source);
+    else this.smoothedUp.lerp(source, THREE.MathUtils.clamp(dt * SMOOTHER_RATE, 0, 1));
+    const targetUp = this.smoothedUp;
+
+    // Step 4, live ideal pose (assumed): the car's pose applied to eye_offset.
+    idealEye
       .set(...config.eyeOffset)
       .applyQuaternion(target.quaternion)
       .add(target.position);
-    if (!this.initialized) {
-      this.eye.copy(desired);
-      this.up.set(0, 1, 0).applyQuaternion(target.quaternion);
-      this.initialized = true;
-    } else {
-      // Lag per local axis: express the error in the car frame and close each component at its rate.
-      inverse.copy(target.quaternion).invert();
-      local.copy(desired).sub(this.eye).applyQuaternion(inverse);
-      const k = (rate: number) => 1 - Math.exp(-Math.max(rate, 0.01) * dt);
-      local.set(local.x * k(config.lag[0]), local.y * k(config.lag[1]), local.z * k(config.lag[2]));
-      this.eye.add(local.applyQuaternion(target.quaternion));
-      const carUp = tmp.set(0, 1, 0).applyQuaternion(target.quaternion);
-      this.up.lerp(carUp, k(4)).normalize();
+    const carFocus = target.position;
+    if (cut) {
+      this.eye.copy(idealEye);
+      this.focus.copy(carFocus);
+      this.up.copy(targetUp);
+      this.fov = config.fovDegrees;
     }
-    this.boost += (target.boost - this.boost) * (1 - Math.exp(-3 * dt));
+
+    // Step 5: focus offset in the view frame.
+    normalizeOrZero(forward.copy(carFocus).sub(idealEye));
+    if (forward.lengthSq() === 0) forward.set(0, 0, 1);
+    normalizeOrZero(side.crossVectors(this.up, forward));
+    normalizeOrZero(viewUp.crossVectors(forward, side));
+    const [fx, fy, fz] = config.focusOffset;
+    const focus = tmpA
+      .copy(carFocus)
+      .addScaledVector(side, fx)
+      .addScaledVector(viewUp, fy)
+      .addScaledVector(forward, fz);
+
+    // Step 8: direction, up and distance lag at their own rates; mode 1 (or a cut) is rigid.
+    const rigid = cut || config.mode === 1;
+    const rate = (r: number) => (rigid ? 1 : Math.min(r * dt, 1));
+    const [lx, ly, lz] = config.lag.map(rate) as [number, number, number];
+    prevOffset.copy(this.eye).sub(this.focus);
+    idealOffset.copy(idealEye).sub(focus);
+    const prevLength = prevOffset.length();
+    const distance = prevLength + lz * (idealOffset.length() - prevLength);
+    normalizeOrZero(prevOffset);
+    normalizeOrZero(idealOffset);
+    const direction = normalizeOrZero(prevOffset.lerp(idealOffset, lx));
+    const eye = tmpB.copy(focus).addScaledVector(direction, distance);
+
+    // Step 9: keep the eye camera_size above the ground plane, pushing at most 10 per frame.
+    if (target.ground) {
+      const { point, normal } = target.ground;
+      const height = normal.dot(eye) - normal.dot(point) - config.cameraSize;
+      const s = THREE.MathUtils.clamp(height, -MAX_CLEARANCE_PUSH, 0);
+      eye.addScaledVector(normal, -s);
+    }
+
+    // Step 10: commit (non-finite vectors become zero, as in the original).
+    const finite = (v: THREE.Vector3) =>
+      Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z) ? v : v.set(0, 0, 0);
+    this.eye.copy(finite(eye));
+    this.focus.copy(finite(focus));
+    normalizeOrZero(this.up.lerp(targetUp, ly));
+    if (this.up.lengthSq() === 0) this.up.set(0, 1, 0);
+
+    // Field of view: widens with speed and boost, blended towards its target.
+    if (!cut) {
+      const speed = target.velocity?.length() ?? 0;
+      const goal = targetFov(config, speed, target.boost);
+      this.fov += fovBlend(config, dt) * (goal - this.fov);
+    }
 
     const cam = this.camera;
     cam.position.copy(this.eye);
     cam.up.copy(this.up);
-    cam.lookAt(
-      tmp
-        .set(...config.focusOffset)
-        .applyQuaternion(target.quaternion)
-        .add(target.position),
-    );
-    const fov = config.fovDegrees + config.fovBoost * this.boost;
-    if (cam.fov !== fov || cam.near !== config.near || cam.far !== config.far) {
-      cam.fov = fov;
+    cam.lookAt(this.focus);
+    // three.js takes the vertical field of view, as the original does (step 7).
+    if (cam.fov !== this.fov || cam.near !== config.near || cam.far !== config.far) {
+      cam.fov = this.fov;
       cam.near = config.near;
       cam.far = config.far;
       cam.updateProjectionMatrix();

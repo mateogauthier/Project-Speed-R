@@ -120,7 +120,8 @@ export class Vehicle {
   private readonly restLength: number;
   private readonly rayLength: number;
   private readonly bumpStop: number;
-  private readonly rideHeight: number;
+  /** Height of the car's origin above the road when the suspension is at rest. */
+  readonly rideHeight: number;
   private readonly edges?: RoadEdges;
   private edgeContact = false;
   private guideIndex = 0;

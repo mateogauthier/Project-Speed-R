@@ -313,13 +313,26 @@ function stop(): void {
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 
 /** The car's pose as drawn: interpolated between physics steps (see `interpolatedPose`). */
-const view = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), boost: 0 };
+const view = {
+  position: new THREE.Vector3(),
+  quaternion: new THREE.Quaternion(),
+  boost: 0,
+  velocity: new THREE.Vector3(),
+  /** The camera's ground plane: under the car (ride height) along the road normal. */
+  ground: { point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0) },
+};
 
 /** Places the car model at the pose `alpha` of the way through the current physics step. */
 function syncCar(alpha = 1): void {
   if (!session) return;
   session.vehicle.interpolatedPose(alpha, view);
-  view.boost = session.vehicle.state.boost;
+  const { state } = session.vehicle;
+  view.boost = state.boost;
+  view.velocity.copy(state.velocity);
+  view.ground.point
+    .copy(state.position)
+    .addScaledVector(state.groundNormal, -session.vehicle.rideHeight);
+  view.ground.normal.copy(state.groundNormal);
   session.carModel.position.copy(view.position);
   session.carModel.quaternion.copy(view.quaternion);
 }
