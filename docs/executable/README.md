@@ -2,13 +2,13 @@
 
 The project's gameplay will be rebuilt from the original game's own logic, read from the PS2 executable with Ghidra. That covers driving, grinding, the camera, race rules, AI and car-fu. This folder holds what we learn: one page per subsystem, describing the behaviour in our own words. The TypeScript in `packages/game` and `packages/engine` is then written from those pages. See [../decisions.md](../decisions.md) (2026-12-06) for why.
 
-**Status:** not started. Nothing has been decompiled yet. This page records what we know so far, the rules, the tooling and the order of work.
+**Status:** tooling in place (2026-12-06): headless analysis, a full export and a local-model loop that annotates functions and drafts pages (see [Tooling](#tooling)). The camera is the pilot. No subsystem page is finished yet. This page records what we know so far, the rules, the tooling and the order of work.
 
 ## Rules
 
 Decompiled and disassembled code is the original's copyrighted code, just as the game data is.
 
-- **Never commit decompiler output, disassembly listings, or Ghidra projects and exports.** Keep them in `re-workspace/` at the repository root (gitignored) or outside the repository. CI rejects Ghidra project files.
+- **Never commit decompiler output, disassembly listings, or Ghidra projects and exports.** Keep them in `re-workspace/` at the repository root (gitignored) or outside the repository. `pnpm guard` (CI, and the pre-commit hook in `.githooks/`) rejects Ghidra files and text that carries the decompiler's placeholder names, pointer casts or disassembly.
 - **Commit descriptions, not code.** A subsystem page states what the code does, as prose, formulas, tables and pseudocode in our own words and structure. It names each function by its address (for example `FUN_0012ab40`) and records the constants and settings it uses. Then we write our own implementation from the page.
 - Short facts are fine: addresses, struct offsets and sizes, constant values, and string names such as setting keys and class names.
 - The game-data rules still apply ([../../CONTRIBUTING.md](../../CONTRIBUTING.md)).
@@ -38,17 +38,29 @@ Class names by area, the likely starting points:
 
 No vehicle class name stands out, so the vehicle code is best found through the `vehicle_settings` keys.
 
-## Tooling (to set up)
+## Tooling
 
-| Tool                                                                                        | Use                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Ghidra](https://ghidra-sre.org/) (needs a JDK; 21+ works)                                  | Disassembly and decompilation. Run the analysis headless once and keep the project in `re-workspace/`.                                                         |
-| [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) | Emotion Engine support: the R5900 instructions, including the VU0 macro instructions used for vector maths. Use the release built for your Ghidra version.     |
-| ODE source (versions from 2006–2008, 0.8 / 0.9)                                             | Identify the linked ODE functions (by strings, then by structure) so they can be labelled and skipped, and read how ODE itself behaves.                        |
-| [PCSX2](https://pcsx2.net/) with its debugger                                               | Check the behaviour at runtime: breakpoints, memory reads, and recordings of the car's state each frame to compare with our engine.                            |
-| A headless export script (to write, in `tools/`)                                            | Export the decompilation of one function, or of every function that references a string or class, into `re-workspace/`, so a session reads only what it needs. |
+| Tool                                                                                        | Use                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Ghidra](https://ghidra-sre.org/) 12.2 (needs JDK 25+)                                      | Disassembly and decompilation, headless. The project lives in `re-workspace/ghidra/`.                                                                    |
+| [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded) | Emotion Engine support (R5900, including the VU0 macro instructions). v2.1.39 has a build for 12.2; unzip it into Ghidra's user `Extensions` folder.     |
+| `tools/ghidra/export.sh`                                                                    | `import` analyses `SLUS_218.12` (about 1.5 min); `export` writes every function (callers, callees, strings, decompiled C) to `re-workspace/export/`.     |
+| `pnpm re` (`tools/re/`)                                                                     | The loop that has a local model study the export: `survey`, `annotate`, `page`, `status`. See below.                                                     |
+| ODE source (versions from 2006–2008, 0.8 / 0.9)                                             | Identify the linked ODE functions (by strings, then by structure) so they can be labelled and skipped, and read how ODE itself behaves.                  |
+| [PCSX2](https://pcsx2.net/) with its debugger                                               | Check the behaviour at runtime: breakpoints, memory reads, and recordings of the car's state each frame to compare with our engine. Needs your own BIOS. |
 
-The analysis itself runs locally and is cheap. Reading decompiled functions is what costs time and tokens, roughly 2–10 k tokens a function. Scripts that export only what's needed keep that down.
+Measured on the first run (2026-12-06): 14,508 functions, 14,389 decompiled without failures; the median function is 24 decompiled lines, 99 % are under 370.
+
+### The loop (`pnpm re`)
+
+A local model (any OpenAI-compatible endpoint; `RE_MODEL_URL`, `RE_MODEL`) does the bulk reading, text in and text out. It gets no tools: the loop reads and writes the files, all inside `re-workspace/loop/`.
+
+1. **`survey <subsystem>`** lists the entry points (functions using the subsystem's class names or settings keys, plus uncalled functions next to them, which are likely virtual methods) and the functions to study, leaves first. Library code and helpers called from many places are skipped. Subsystems are defined in `tools/re/subsystems.ts`.
+2. **`annotate <subsystem>`** sends one decompiled function per call and gets back a structured note in our own words (name, summary, fields, constants, settings, steps, confidence, open questions). Notes that carry decompiler names are sent back with the problems listed. Callers see their callees' notes, so later notes build on earlier ones.
+3. **`page <subsystem>`** drafts the subsystem page **from the notes only**, never from the code.
+4. A reviewer checks the draft against the export, fixes it and commits it; the implementation is then written from the page. Code drafted by the model is only run inside `tools/re/sandbox.ts` (bubblewrap: no network, read-only system, a throwaway copy of the repository).
+
+Every call is bounded (prompt budget, `max_tokens`, medium reasoning effort) and logged in `re-workspace/loop/calls.jsonl`. A `STOP` or `PAUSE` file in `re-workspace/loop/`, a GPU above 83 °C or a new NVIDIA Xid error stops or holds the loop. On a 27B model, a function takes about 10 s.
 
 ## Order of work
 

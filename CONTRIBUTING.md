@@ -24,6 +24,7 @@ You need Node.js 22+, pnpm, and your own copy of the game.
 
 ```sh
 pnpm install
+git config core.hooksPath .githooks   # once per clone: the pre-commit guard (pnpm guard --staged)
 # put your PS2 image in dumps/ (see dumps/warning.md for the expected file)
 pnpm cli verify        # checks the image against the known good dump (~10 s)
 pnpm extract           # dumps/*.iso -> extracted/assets (~20 s)
