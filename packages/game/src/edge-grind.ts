@@ -7,7 +7,7 @@
  * vehicle settings name the parts (`grind_*`, `edge_impact_*`: an edge-catch wall with strength
  * and damping, a critical angle, friction, a minimum speed, turning towards the edge); how they
  * combine is our reading of those names until the executable is reverse engineered. See
- * docs/vehicle-physics.md, "Road edges".
+ * docs/gameplay/vehicle-physics.md, "Road edges".
  */
 
 import type RAPIER from "@dimforge/rapier3d-compat";

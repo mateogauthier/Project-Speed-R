@@ -185,20 +185,20 @@ Each phase ends with a demo you can check.
 ### Phase 2 — Drivable prototype
 
 - [x] Load the track visuals and collision: the baked road mesh (`geo/*.nif`) plus the environment physics shapes. (The `*_colr.nif` files contain no geometry.)
-- [x] Build the car physics in Rapier, seeded from `vehicle_settings_*.xml`: ray-cast suspension, road-following gravity, speed-dependent steering, air guidance, respawn. It's our own approximation; see [vehicle-physics.md](vehicle-physics.md).
+- [x] Build the car physics in Rapier, seeded from `vehicle_settings_*.xml`: ray-cast suspension, road-following gravity, speed-dependent steering, air guidance, respawn. It's our own approximation; see [vehicle-physics.md](gameplay/vehicle-physics.md).
 - [x] Add a chase camera driven by `cameras.xml` (offsets, per-axis lag, boost FOV). See [formats/settings-xml.md](formats/settings-xml.md).
 - [x] Add an input layer: keyboard plus Gamepad API, controller detection (Xbox, PlayStation, Switch, generic), button prompts and rebinding saved in the browser. Prompts are text labels for now; CC0 icon glyphs can replace them.
 - [ ] Start reverse engineering handling: in Ghidra, find the code that reads the vehicle XML keys. The tag strings are good anchors. Compare behavior frame-by-frame against PCSX2 or Dolphin, and use the `.rpl` replays as reference.
 - [x] Car colours: they're in each car's own textures (no runtime tint; the Mach 6 is white). Fixed along the way: all 24 car models are selectable (the Mach 7 has no PS2 model), PS2 texture alpha is decoded in the PS2 range for every texture, and additive glows render as glows.
 - [x] Car decals and reflections: number roundels (decal slot, UV set 1) and the sphere-mapped environment map on the body and windscreen. See [formats/nif.md](formats/nif.md).
-- [x] Start line and grid positions: the line is at the start of each layout's first piece, where the painted grid ends. See [race-flow.md](race-flow.md).
-- [x] Road edges: cars are caught at the edge and grind along it (or hit it, if steep), from the `grind_*` settings; edges measured on the road mesh. See [vehicle-physics.md](vehicle-physics.md#road-edges).
+- [x] Start line and grid positions: the line is at the start of each layout's first piece, where the painted grid ends. See [race-flow.md](gameplay/race-flow.md).
+- [x] Road edges: cars are caught at the edge and grind along it (or hit it, if steep), from the `grind_*` settings; edges measured on the road mesh. See [vehicle-physics.md](gameplay/vehicle-physics.md#road-edges).
 - [ ] Remaining: sliding and drifting; test with physical controllers.
 - **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller. ✅ Playable with `pnpm web` (handling still approximate; controller prompts not yet tested on hardware).
 
 ### Phase 3 — The game
 
-- [x] Race flow: grid start, countdown, laps and timing, wrong-way warning, finish and results; cars stranded off the road are put back. Our own rules where the original's are unknown; see [race-flow.md](race-flow.md).
+- [x] Race flow: grid start, countdown, laps and timing, wrong-way warning, finish and results; cars stranded off the road are put back. Our own rules where the original's are unknown; see [race-flow.md](gameplay/race-flow.md).
 - [ ] Race rules from the executable (lap count, grid, checkpoints), reverse layouts and mirror mode.
 - [ ] Boost bar, health bar, and the car-fu moves (spins, side attacks, torpedo) per the settings XML.
 - [ ] AI opponents driven by `ai_settings_*.xml`.

@@ -58,18 +58,18 @@ Each package exports its TypeScript source directly (`"exports": "./src/index.ts
 
 ## Where to change things
 
-| Task                                    | Start in                                                                                                                                              |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New NIF block type                      | `packages/formats/src/nif/blocks.ts` (register in `BLOCK_PARSERS`), then `pnpm tool:nif survey`                                                       |
-| Better model output (materials, LOD, …) | `packages/extractor/src/nif-to-gltf.ts`                                                                                                               |
-| Track layout logic (paths, splines)     | `packages/formats/src/xds-track.ts`; outputs in `packages/extractor/src/track-layout.ts`                                                              |
-| Collision shapes                        | `packages/formats/src/xds-physics.ts`; overlays in `packages/extractor/src/physics-debug.ts`                                                          |
-| Name the fields of an XDS file          | `pnpm tool:xds tree <file>`, then a decoder in `packages/formats/src/xds-registries.ts`, wired into `XDS_DECODERS` in `packages/extractor/src/ps2.ts` |
-| New output written during extraction    | `packages/extractor/src/ps2.ts`                                                                                                                       |
-| Wii upgrades (car models, textures)     | `packages/extractor/src/wii-upgrade.ts`; decoders in `packages/formats/src/nif/gx-texture.ts` and `image-files.ts`                                    |
-| Viewer features                         | `apps/viewer/src/main.ts`                                                                                                                             |
-| Handling                                | `packages/game/src/vehicle.ts` (keys read in `tuning.ts`); see [vehicle-physics.md](vehicle-physics.md)                                               |
-| Road edges and grinding                 | `packages/game/src/road-edges.ts` (edges measured on the road mesh), `edge-grind.ts`; see [vehicle-physics.md](vehicle-physics.md#road-edges)         |
-| Race flow (grid, laps, timing, finish)  | `packages/game/src/race.ts`; HUD and results in `apps/web/src/main.ts`; see [race-flow.md](race-flow.md)                                              |
-| Controls, prompts                       | `packages/engine/src/input.ts`, `glyphs.ts`                                                                                                           |
-| Game client (menus, HUD, loading)       | `apps/web/src/main.ts`                                                                                                                                |
+| Task                                    | Start in                                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| New NIF block type                      | `packages/formats/src/nif/blocks.ts` (register in `BLOCK_PARSERS`), then `pnpm tool:nif survey`                                                        |
+| Better model output (materials, LOD, …) | `packages/extractor/src/nif-to-gltf.ts`                                                                                                                |
+| Track layout logic (paths, splines)     | `packages/formats/src/xds-track.ts`; outputs in `packages/extractor/src/track-layout.ts`                                                               |
+| Collision shapes                        | `packages/formats/src/xds-physics.ts`; overlays in `packages/extractor/src/physics-debug.ts`                                                           |
+| Name the fields of an XDS file          | `pnpm tool:xds tree <file>`, then a decoder in `packages/formats/src/xds-registries.ts`, wired into `XDS_DECODERS` in `packages/extractor/src/ps2.ts`  |
+| New output written during extraction    | `packages/extractor/src/ps2.ts`                                                                                                                        |
+| Wii upgrades (car models, textures)     | `packages/extractor/src/wii-upgrade.ts`; decoders in `packages/formats/src/nif/gx-texture.ts` and `image-files.ts`                                     |
+| Viewer features                         | `apps/viewer/src/main.ts`                                                                                                                              |
+| Handling                                | `packages/game/src/vehicle.ts` (keys read in `tuning.ts`); see [vehicle-physics.md](gameplay/vehicle-physics.md)                                       |
+| Road edges and grinding                 | `packages/game/src/road-edges.ts` (edges measured on the road mesh), `edge-grind.ts`; see [vehicle-physics.md](gameplay/vehicle-physics.md#road-edges) |
+| Race flow (grid, laps, timing, finish)  | `packages/game/src/race.ts`; HUD and results in `apps/web/src/main.ts`; see [race-flow.md](gameplay/race-flow.md)                                      |
+| Controls, prompts                       | `packages/engine/src/input.ts`, `glyphs.ts`                                                                                                            |
+| Game client (menus, HUD, loading)       | `apps/web/src/main.ts`                                                                                                                                 |

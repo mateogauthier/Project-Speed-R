@@ -1,14 +1,14 @@
 # Vehicle physics (prototype)
 
-How the drivable prototype moves a car, which values come from the game data, and which parts are our own approximation. The original handling code is in the game executable and hasn't been reverse engineered yet (Phase 2 in [PLAN.md](PLAN.md)). Until it is, this model aims to be playable and structurally similar, not faithful.
+How the drivable prototype moves a car, which values come from the game data, and which parts are our own approximation. The original handling code is in the game executable and hasn't been reverse engineered yet (Phase 2 in [PLAN.md](../PLAN.md)). Until it is, this model aims to be playable and structurally similar, not faithful.
 
-Code: [`packages/game/src/vehicle.ts`](../packages/game/src/vehicle.ts) (handling), [`edge-grind.ts`](../packages/game/src/edge-grind.ts) and [`road-edges.ts`](../packages/game/src/road-edges.ts) (road edges), [`tuning.ts`](../packages/game/src/tuning.ts) (which XML keys are read), [`track-guide.ts`](../packages/game/src/track-guide.ts) (driving line) and [`physics-world.ts`](../packages/game/src/physics-world.ts) (colliders). The physics engine is Rapier (`@dimforge/rapier3d-compat`, Apache-2.0).
+Code: [`packages/game/src/vehicle.ts`](../../packages/game/src/vehicle.ts) (handling), [`edge-grind.ts`](../../packages/game/src/edge-grind.ts) and [`road-edges.ts`](../../packages/game/src/road-edges.ts) (road edges), [`tuning.ts`](../../packages/game/src/tuning.ts) (which XML keys are read), [`track-guide.ts`](../../packages/game/src/track-guide.ts) (driving line) and [`physics-world.ts`](../../packages/game/src/physics-world.ts) (colliders). The physics engine is Rapier (`@dimforge/rapier3d-compat`, Apache-2.0).
 
 ## World
 
 - **No global gravity.** Each car applies its own, so it can follow banking, loops and corkscrews.
 - **Road:** the baked road mesh (`tracks/tNN/geo/fwd_<layout>.glb`) as one static trimesh, with Rapier's internal-edge fix. Without the fix, a car scraping the road snags on triangle seams between segments.
-- **Environment:** every shape from `physics/*.physics.json` (boxes, capsules, spheres, convex hulls, and heightfields built as trimeshes). See [formats/physics.md](formats/physics.md).
+- **Environment:** every shape from `physics/*.physics.json` (boxes, capsules, spheres, convex hulls, and heightfields built as trimeshes). See [formats/physics.md](../formats/physics.md).
 - Fixed 60 Hz steps (`Simulation`), up to 5 per frame. The car is drawn between its last two physics poses (`Vehicle.interpolatedPose`, with the step fraction `Simulation.advance` returns), so it moves smoothly at any display rate.
 
 ## Car
@@ -30,7 +30,7 @@ Constants that aren't from the game (acceleration time, brake rate, grip, base y
 
 ## Driving line
 
-`TrackGuide` samples the layout's spline path (see [formats/track-layout.md](formats/track-layout.md)) into a closed polyline with forward and up vectors and lap distances. It provides spawn points, gravity when airborne, respawns, lap counting and the autopilot. Per-frame queries search a window around the previous result, so they stay cheap and don't jump to a crossing piece of track.
+`TrackGuide` samples the layout's spline path (see [formats/track-layout.md](../formats/track-layout.md)) into a closed polyline with forward and up vectors and lap distances. It provides spawn points, gravity when airborne, respawns, lap counting and the autopilot. Per-frame queries search a window around the previous result, so they stay cheap and don't jump to a crossing piece of track.
 
 The spline's up vector **doesn't include the road's banking**: on Thunderhead the road surface tilts up to about 0.5 rad further than the spline's up (presumably the profile keys add roll). So grounded cars use the ray normals, never the guide's up.
 
