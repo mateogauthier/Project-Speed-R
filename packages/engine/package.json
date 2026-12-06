@@ -2,7 +2,7 @@
   "name": "@speed-r/engine",
   "version": "0.0.0",
   "private": true,
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

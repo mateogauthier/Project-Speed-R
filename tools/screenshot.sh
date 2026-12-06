@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Project Speed-R contributors
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Project Speed-R contributors
 #
 # Screenshot the asset viewer (or, with PORT=5174, the game) with headless Chromium (software
 # WebGL), for checking rendering changes without a display. The app must be running

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 
 /*
  * Decoders for the loose image files on the Wii disc: TGA (paletted or true colour, uncompressed),

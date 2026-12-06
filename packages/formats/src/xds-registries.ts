@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 
 /*
  * Typed views of XDS files whose layout has been worked out. Field names reflect what the data

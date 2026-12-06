@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 
 /*
  * Race flow: the start grid, the countdown, lap counting and timing, standings and the finish.
@@ -7,7 +7,7 @@
  * From the data: the start/finish line is at distance 0 of the layout's driving line (the front
  * edge of the painted start grid is there on every layout), and the grid stretches 120–349 m
  * behind it. Everything else here (countdown length, slot spacing, wrong-way rule) is our own
- * choice until the original's rules are reverse engineered; see docs/race-flow.md.
+ * choice until the original's rules are reverse engineered; see docs/gameplay/race-flow.md.
  */
 
 import * as THREE from "three";

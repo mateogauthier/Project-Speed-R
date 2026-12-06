@@ -26,6 +26,16 @@ extracted/
 *.rpl
 *.luc
 
+# --- Reverse engineering: NEVER commit (decompiled code is copyrighted; see docs/executable) ---
+
+# Local workspace for Ghidra projects, exported decompilation and notes
+re-workspace/
+
+# Ghidra project files, wherever they end up
+*.gpr
+*.rep/
+*.gzf
+
 # --- Tooling ---
 node_modules/
 dist/

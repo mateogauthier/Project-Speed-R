@@ -1,12 +1,12 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 
 /*
  * Prototype handling model. The structure follows what the original's vehicle settings describe
  * (ray-cast wheels on springs, a "fake gravity" that holds the car onto the road along its up
  * vector, a weaker standard gravity in the air, speed-dependent steering), but the formulas are
  * our own approximation: the original's are in the game executable and still need reverse
- * engineering (docs/PLAN.md, Phase 2). See docs/vehicle-physics.md.
+ * engineering (docs/PLAN.md, Phase 2). See docs/gameplay/vehicle-physics.md.
  */
 
 import type RAPIER from "@dimforge/rapier3d-compat";

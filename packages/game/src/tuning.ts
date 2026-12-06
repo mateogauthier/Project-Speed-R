@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 
 import type { GameSettings } from "@speed-r/formats";
 
@@ -46,7 +46,7 @@ export interface VehicleTuning {
 
 /**
  * The `grind_*` and `edge_impact_*` vehicle settings. The names are the game's; how each value
- * is used is our reading of the name (docs/vehicle-physics.md, "Road edges").
+ * is used is our reading of the name (docs/gameplay/vehicle-physics.md, "Road edges").
  */
 export interface GrindTuning {
   /** Below this speed the car is held at the edge but doesn't grind (`grind_min_speed`). */

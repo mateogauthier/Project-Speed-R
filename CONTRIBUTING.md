@@ -9,13 +9,14 @@ reverse-engineering work is done. For _what_ we're building and why, read
 
 1. **Never commit game data.** That means no disc images, extracted or converted files (models, textures, audio, video), and no text, XML or Lua copied from the disc. Format docs describe structures in tables and prose; they don't paste data. [.gitignore](.gitignore) and CI block the common formats, but check `git status` before every commit.
 2. **No console keys, no copyrighted branding** in the repository or the project's own presentation.
-3. **License:** the project is GPL-3.0-or-later. Every source file starts with:
+3. **License:** the project is MIT-licensed. Every source file starts with:
    ```ts
-   // SPDX-License-Identifier: GPL-3.0-or-later
-   // Copyright (C) 2026 Project Speed-R contributors
+   // SPDX-License-Identifier: MIT
+   // Copyright (c) 2026 Project Speed-R contributors
    ```
-   Third-party code or assets must have a GPLv3-compatible licence and keep their notices.
-4. **Distribution model:** the project is for private use among friends. A server operator supplies their own disc and serves the extracted assets to invited players only (see [docs/PLAN.md §3](docs/PLAN.md#3-legal-and-distribution-model)).
+   Third-party code or assets must have an MIT-compatible permissive licence (MIT, BSD, Apache-2.0, ISC, zlib, CC0 and similar) and keep their notices. Don't add copyleft (GPL, LGPL) code to the repository.
+4. **Decompiled code stays out.** Decompiler output, disassembly and Ghidra projects belong in the gitignored `re-workspace/`, never in a commit. Commit a description of the behaviour in your own words ([docs/executable/](docs/executable/README.md#rules)), then an implementation written from it.
+5. **Distribution model:** the project is for private use among friends. A server operator supplies their own disc and serves the extracted assets to invited players only (see [docs/PLAN.md §3](docs/PLAN.md#3-legal-and-distribution-model)).
 
 ## Setup
 
@@ -55,6 +56,15 @@ What has worked so far:
 
 Useful external tools are listed in [docs/PLAN.md §6](docs/PLAN.md#6-what-we-need-tools): PCSX2, Dolphin, Ghidra, ImHex and NifSkope.
 
+### The executable
+
+Gameplay logic (handling, camera, grinding, race rules, AI) is read from the PS2 executable with Ghidra. The rules, tooling, what's known and the order of work are in [docs/executable/](docs/executable/README.md). In short:
+
+1. **Find the way in through strings.** Every settings key and about 185 class names are strings in the executable, so they lead to the code that uses them. Label library code (ODE, Lua, FMOD, Gamebryo, libpng) and skip it.
+2. **Describe, don't copy.** Write the subsystem page in prose, formulas and tables, citing function addresses. Keep the decompiler output in `re-workspace/`.
+3. **Check it in the emulator.** Confirm values and behaviour in PCSX2 before relying on them, and compare our engine with the original frame by frame where possible.
+4. **Replace, with tests.** Implement from the page, replacing the prototype's approximation, and keep or adapt its tests.
+
 ## Code conventions
 
 - TypeScript, strict mode, formatted by Prettier (100 columns).
@@ -65,6 +75,6 @@ Useful external tools are listed in [docs/PLAN.md §6](docs/PLAN.md#6-what-we-ne
 ## Commits and pull requests
 
 - One logical change per commit. The subject is imperative, 72 characters or fewer ("Decode the XDS data format"); the body explains _why_.
-- Branch from `main` (`phase1/xds`, `docs/…`, `fix/…`), and open a PR with a summary, what's not included, and how it was tested.
+- Branch from `main` (`re/camera`, `handling/…`, `docs/…`, `fix/…`), and open a PR with a summary, what's not included, and how it was tested.
 - Before pushing, confirm the diff contains no game data:
-  `git diff --name-only main | grep -iE '\.(iso|rvz|nif|glb|xds|trk|fsb|bik|png|dds|tga)$'` should print nothing.
+  `git diff --name-only main | grep -iE '\.(iso|rvz|nif|glb|xds|trk|fsb|bik|png|dds|tga|gpr|gzf)$|re-workspace/'` should print nothing.
