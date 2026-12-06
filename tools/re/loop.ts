@@ -123,6 +123,9 @@ function settingFields(code: string, fields?: Map<number, string>): string[] {
     .map(([off, key]) => `+0x${off.toString(16)} = ${key}`);
 }
 
+/** A game or framework class name among a function's strings. */
+const GAME_CLASS = /^(SR|Mab)[A-Z]\w+/;
+
 /** Most sibling methods listed per table. */
 const MAX_SIBLINGS = 24;
 
@@ -163,6 +166,10 @@ async function annotateOne(
     callees: calleeNotes(index, addr),
     fields: settingFields(code, fields),
     vtables: tables ? vtableLines(addr, tables) : [],
+    linked:
+      settingFields(code, fields).length > 0 ||
+      (tables?.has(addr) ?? false) ||
+      f.strings.some((s) => GAME_CLASS.test(s)),
     code: truncateCode(code),
   });
   const stored: StoredNote = {

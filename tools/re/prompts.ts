@@ -65,6 +65,11 @@ export function annotatePrompt(args: {
   fields?: string[];
   /** Where the function sits in virtual-method tables, and the other methods there. */
   vtables?: string[];
+  /**
+   * False when nothing ties the function to the subsystem (no game class name, settings field or
+   * table): it was reached only as a callee, so it is likely a generic helper.
+   */
+  linked?: boolean;
   code: string;
 }): string {
   const callees = args.callees.length
@@ -76,7 +81,11 @@ export function annotatePrompt(args: {
   const vtables = args.vtables?.length
     ? `\nVirtual-method tables (facts from the executable's data; methods of one table belong to one class):\n${args.vtables.join("\n")}\n`
     : "";
-  return `Subsystem being studied: ${args.subsystem}
+  const reach =
+    args.linked === false
+      ? `\nNothing ties this function to the ${args.subsystem} subsystem: it uses no game class name, settings field or virtual-method table, and was reached only because studied code calls it. It is most likely a generic helper (events, containers, memory, maths, the framework). Name and describe it for what its code does; do not use the subsystem's name or invent ${args.subsystem} objects for it.\n`
+      : "";
+  return `Subsystem being studied: ${args.subsystem}${reach}
 Function: ${args.addr} (current label ${args.name})
 Strings it references: ${args.strings.length ? JSON.stringify(args.strings) : "none"}
 Called from: ${args.callers.slice(0, 20).join(", ") || "unknown"}${args.callers.length > 20 ? ` and ${args.callers.length - 20} more` : ""}
