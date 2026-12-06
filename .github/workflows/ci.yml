@@ -27,13 +27,5 @@ jobs:
       - run: pnpm test
       - run: pnpm --filter @speed-r/viewer build
       - run: pnpm --filter @speed-r/web build
-      - name: Ensure no game data is tracked
-        run: |
-          if git ls-files | grep -iE '\.(iso|rvz|wbfs|nif|kf|trk|xds|fsb|fev|bik|rpl|luc|glb)$'; then
-            echo "::error::Game data files are tracked in git"; exit 1
-          fi
-      - name: Ensure no reverse-engineering output is tracked
-        run: |
-          if git ls-files | grep -iE '(^|/)re-workspace/|\.(gpr|gzf)$|\.rep/'; then
-            echo "::error::Ghidra projects or decompiler output are tracked in git"; exit 1
-          fi
+      - name: Ensure no game data or decompiler output is tracked
+        run: pnpm guard
