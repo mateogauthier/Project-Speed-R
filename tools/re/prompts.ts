@@ -57,18 +57,23 @@ export function annotatePrompt(args: {
   strings: string[];
   callers: string[];
   callees: CalleeNote[];
+  /** Settings fields of the object the code touches, from the settings loader. */
+  fields?: string[];
   code: string;
 }): string {
   const callees = args.callees.length
     ? args.callees.map((c) => `- ${c.addr} ${c.name}: ${c.summary}`).join("\n")
     : "(none annotated yet)";
+  const fields = args.fields?.length
+    ? `\nFields of the object that hold settings (struct offset = setting key, read from the settings loader). These names are facts: use them to understand and name what the function does:\n${args.fields.map((f) => `- ${f}`).join("\n")}\n`
+    : "";
   return `Subsystem being studied: ${args.subsystem}
 Function: ${args.addr} (current label ${args.name})
 Strings it references: ${args.strings.length ? JSON.stringify(args.strings) : "none"}
 Called from: ${args.callers.slice(0, 20).join(", ") || "unknown"}${args.callers.length > 20 ? ` and ${args.callers.length - 20} more` : ""}
 What its callees do (from earlier notes):
 ${callees}
-
+${fields}
 Decompiled code (reference only, do not copy):
 <<<
 ${args.code}

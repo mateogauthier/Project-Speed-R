@@ -105,12 +105,24 @@ function truncateCode(code: string): string {
   return `${code.slice(0, keep)}\n/* … truncated: the function is longer than the prompt budget … */`;
 }
 
+/** The loaded settings fields a function's code touches, as "+0x728 = drift_to_slide_rate". */
+function settingFields(code: string, fields?: Map<number, string>): string[] {
+  if (!fields?.size) return [];
+  const used = new Set([...code.matchAll(/\+ (0x[0-9a-f]+|\d+)\)/g)].map((m) => Number(m[1])));
+  return [...fields]
+    .filter(([off]) => used.has(off))
+    .sort((a, b) => a[0] - b[0])
+    .map(([off, key]) => `+0x${off.toString(16)} = ${key}`);
+}
+
 async function annotateOne(
   index: ExportIndex,
   subsystem: Subsystem,
   addr: string,
+  fields?: Map<number, string>,
 ): Promise<StoredNote> {
   const f = index.functions.get(addr)!;
+  const code = decompiled(index, f) ?? "";
   const prompt = annotatePrompt({
     addr,
     name: f.name,
@@ -118,7 +130,8 @@ async function annotateOne(
     strings: f.strings,
     callers: f.callers,
     callees: calleeNotes(index, addr),
-    code: truncateCode(decompiled(index, f) ?? ""),
+    fields: settingFields(code, fields),
+    code: truncateCode(code),
   });
   const stored: StoredNote = {
     addr,
@@ -181,7 +194,17 @@ async function annotate(subsystemId: string, args: string[]): Promise<void> {
   const order = studyOrder(index, entries.functions, flag(args, "--depth", 2));
   const max = flag(args, "--max", Infinity);
   const redo = args.includes("--redo");
-  const todo = order.filter((a) => redo || readNote(a)?.status !== "ok");
+  // --redo-fields: annotate again the functions that use settings fields (notes made before the
+  // field names were given to the model).
+  const redoFields = args.includes("--redo-fields");
+  const usesFields = (a: string) => {
+    const f = index.functions.get(a);
+    const code = f ? decompiled(index, f) : null;
+    return !!code && settingFields(code, entries.fields).length > 0;
+  };
+  const todo = order.filter(
+    (a) => redo || readNote(a)?.status !== "ok" || (redoFields && usesFields(a)),
+  );
   log(
     `annotate ${subsystem.id}: ${order.length} functions in scope, ${todo.length} to do, max ${max}`,
   );
@@ -192,7 +215,7 @@ async function annotate(subsystemId: string, args: string[]): Promise<void> {
       if (done >= max) break;
       await checkpoint(LOOP_DIR, startedAt, log);
       const t0 = Date.now();
-      const r = await annotateOne(index, subsystem, addr);
+      const r = await annotateOne(index, subsystem, addr, entries.fields);
       done++;
       log(
         `${addr} ${r.status}${r.note ? ` "${r.note.name}" (${r.note.confidence})` : `: ${r.problems?.join("; ")}`} ` +
