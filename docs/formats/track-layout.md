@@ -96,6 +96,6 @@ Each `geo/<dir>_<length>.nif` contains the **whole track network**, not just one
 
 - Meaning of the join connector numbers and the samples.
 - How the forward/reverse (`fwd_*` / `rev_*`) geo files relate to driving direction.
-- Where the start/finish line and the grid positions are defined. The start-grid road segments are known from the `.trk` files; this file doesn't state the start. (The prototype starts cars at the beginning of the first piece.)
+- Where the grid positions are defined. The start/finish line is at the start of the layout's first piece: the painted start grid (from the `.trk` files) ends exactly there on every layout. See [../race-flow.md](../race-flow.md).
 - How the profile keys' rotation combines with the spline's `up` to give the road's banking.
 - Scenery `offset`/`rotation`/`scale` semantics, and which model each scenery type uses.
