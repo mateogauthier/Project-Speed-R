@@ -98,6 +98,9 @@ export class Vehicle {
   private readonly rayLength: number;
   private readonly bumpStop: number;
   private guideIndex = 0;
+  /** Pose before the latest physics step, for interpolated rendering. */
+  private readonly previousPosition = new THREE.Vector3();
+  private readonly previousQuaternion = new THREE.Quaternion();
 
   constructor(
     private readonly rapier: Rapier,
@@ -163,10 +166,25 @@ export class Vehicle {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.guideIndex = index;
     this.readState();
+    // No interpolation across a teleport.
+    this.previousPosition.copy(this.state.position);
+    this.previousQuaternion.copy(this.state.quaternion);
+  }
+
+  /**
+   * Writes the pose `alpha` (0..1) of the way from the previous physics step to the latest one.
+   * Rendering this instead of the latest pose hides the fixed physics rate: without it, frames
+   * that take no step or two steps make the car visibly judder against the camera.
+   */
+  interpolatedPose(alpha: number, out: { position: THREE.Vector3; quaternion: THREE.Quaternion }) {
+    out.position.lerpVectors(this.previousPosition, this.state.position, alpha);
+    out.quaternion.slerpQuaternions(this.previousQuaternion, this.state.quaternion, alpha);
   }
 
   /** Applies this frame's forces. Call before `world.step()`. */
   update(dt: number, controls: VehicleControls): void {
+    this.previousPosition.copy(this.state.position);
+    this.previousQuaternion.copy(this.state.quaternion);
     const t = this.tuning;
     const body = this.body;
     const mass = body.mass();

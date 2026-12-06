@@ -9,7 +9,7 @@ Code: [`packages/game/src/vehicle.ts`](../packages/game/src/vehicle.ts) (handlin
 - **No global gravity.** Each car applies its own, so it can follow banking, loops and corkscrews.
 - **Road:** the baked road mesh (`tracks/tNN/geo/fwd_<layout>.glb`) as one static trimesh, with Rapier's internal-edge fix. Without the fix, a car scraping the road snags on triangle seams between segments.
 - **Environment:** every shape from `physics/*.physics.json` (boxes, capsules, spheres, convex hulls, and heightfields built as trimeshes). See [formats/physics.md](formats/physics.md).
-- Fixed 60 Hz steps (`Simulation`), up to 5 per frame.
+- Fixed 60 Hz steps (`Simulation`), up to 5 per frame. The car is drawn between its last two physics poses (`Vehicle.interpolatedPose`, with the step fraction `Simulation.advance` returns), so it moves smoothly at any display rate.
 
 ## Car
 

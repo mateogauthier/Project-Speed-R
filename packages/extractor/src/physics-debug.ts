@@ -73,7 +73,7 @@ function addShape(shape: PhysicsShape, segment: (a: Vec3, b: Vec3) => void): voi
   switch (shape.type) {
     case "BOX": {
       const to = transform(shape.position, shape.rotation);
-      const [hx, hy, hz] = shape.halfExtents;
+      const [hx, hy, hz] = shape.size.map((s) => s / 2) as Vec3;
       const c = (i: number): Vec3 => [i & 1 ? hx : -hx, i & 2 ? hy : -hy, i & 4 ? hz : -hz];
       for (const [a, b] of [
         [0, 1],
@@ -97,14 +97,15 @@ function addShape(shape: PhysicsShape, segment: (a: Vec3, b: Vec3) => void): voi
       const to = transform(shape.position, shape.rotation);
       const h = shape.height / 2;
       const r = shape.radius;
-      polyline(circle([0, h, 0], r, 0, 2), to);
-      polyline(circle([0, -h, 0], r, 0, 2), to);
+      // The capsule's axis is local Z.
+      polyline(circle([0, 0, h], r, 0, 1), to);
+      polyline(circle([0, 0, -h], r, 0, 1), to);
       polyline(
-        circle([0, 0, 0], r, 0, 1).map(([x, y, z]) => [x, y + Math.sign(y) * h, z] as Vec3),
+        circle([0, 0, 0], r, 0, 2).map(([x, y, z]) => [x, y, z + Math.sign(z) * h] as Vec3),
         to,
       );
       polyline(
-        circle([0, 0, 0], r, 2, 1).map(([x, y, z]) => [x, y + Math.sign(y) * h, z] as Vec3),
+        circle([0, 0, 0], r, 1, 2).map(([x, y, z]) => [x, y, z + Math.sign(z) * h] as Vec3),
         to,
       );
       break;

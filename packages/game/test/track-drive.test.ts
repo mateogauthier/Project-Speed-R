@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Project Speed-R contributors
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { decodeTrackLayout, parseGameSettings, parseXds } from "@speed-r/formats";
+import { decodePhysics, decodeTrackLayout, parseGameSettings, parseXds } from "@speed-r/formats";
+import * as THREE from "three";
 import {
   autopilotSteer,
   createTrackWorld,
@@ -74,5 +75,39 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
     expect(car.state.respawns).toBe(0);
     expect(grounded / frames).toBeGreaterThan(0.95);
     expect(car.state.guide.distance + car.state.lap * guide.length).toBeGreaterThan(1100);
+  });
+
+  it("completes a lap with the environment colliders (the tunnel used to be closed off)", async () => {
+    const rapier = await loadRapier();
+    const physicsDir = resolve(PS2, "tracks/t01/physics");
+    const environment = readdirSync(physicsDir).map((f) =>
+      decodePhysics(parseXds(readFileSync(resolve(physicsDir, f)))),
+    );
+    const world = createTrackWorld(rapier, [glbTriangles(readFileSync(ROAD))], environment);
+    const guide = TrackGuide.fromLayout(layout("t01"), "short");
+    const tuning = vehicleTuning(
+      parseGameSettings(readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8")),
+    );
+    const car = new Vehicle(rapier, world, tuning, guide);
+    const sim = new Simulation(world, [car]);
+    let slowest = Infinity;
+    for (let i = 0; i < 60 * 70 && car.state.lap < 1; i++) {
+      sim.step(() => ({ throttle: 1, brake: 0, steer: autopilotSteer(car), boost: false }));
+      if (i > 60 * 5) slowest = Math.min(slowest, car.state.speed);
+    }
+    expect(car.state.lap).toBe(1);
+    expect(car.state.respawns).toBe(0);
+    expect(slowest).toBeGreaterThan(40); // never blocked
+
+    // Rendering interpolates between the last two physics poses.
+    const before = car.state.position.clone();
+    sim.step(() => ({ throttle: 1, brake: 0, steer: 0, boost: false }));
+    const pose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+    car.interpolatedPose(0, pose);
+    expect(pose.position.distanceTo(before)).toBeLessThan(1e-6);
+    car.interpolatedPose(0.5, pose);
+    expect(pose.position.distanceTo(before.clone().lerp(car.state.position, 0.5))).toBeLessThan(
+      1e-6,
+    );
   });
 });

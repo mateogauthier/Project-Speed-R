@@ -14,7 +14,7 @@ The names suggest damage classes; how they apply in gameplay isn't established.
 
 Decoder: `decodePhysics`, `rotationMatrix` and `heightfieldPoint` in [`xds-physics.ts`](../../packages/formats/src/xds-physics.ts). The extractor writes `<file>.physics.json` and a wireframe `<file>.glb` next to each file, colour-coded: red for props, orange for `nokill`, blue for `nodmg`, green for terrain and cyan for splash. Load them in the viewer together with the track's scenery and road.
 
-**Status:** all 504 shapes in the PS2 data decode: 406 boxes, 52 capsules, 17 spheres, 15 convex hulls and 14 heightfields. Checked visually on Thunderhead: the heightfield follows the stadium bowl under the track, and boxes enclose the statue, gantries and towers.
+**Status:** all 504 shapes in the PS2 data decode: 406 boxes, 52 capsules, 17 spheres, 15 convex hulls and 14 heightfields. The conventions below were checked against the driving lines of every layout and against the visible scenery, and with them a car completes a lap of Thunderhead with all colliders loaded.
 
 ## Layout
 
@@ -27,22 +27,28 @@ The root object (52 bytes) holds the object name as a string and an array of sha
 | 24, 28 | u32 × 2 | heightfield                       | columns, rows (64 × 64; 16 × 16 for the dome) |
 | 40     | array   | heightfield                       | samples: **signed** 16-bit, row-major         |
 | 56     | f32     | capsule, sphere                   | radius                                        |
-| 60     | f32     | capsule                           | height of the cylindrical part (local Y)      |
-| 64     | f32 × 3 | box                               | half extents                                  |
+| 60     | f32     | capsule                           | length of the cylindrical part (local Z)      |
+| 64     | f32 × 3 | box                               | size (full edge lengths)                      |
 | 64     | f32 × 3 | heightfield                       | size X, height scale, size Z                  |
 | 76     | f32 × 3 | box, capsule, heightfield         | rotation (Euler, radians)                     |
-| 88     | f32 × 3 | box, capsule, sphere, heightfield | position (heightfields: the grid corner)      |
+| 88     | f32 × 3 | box, capsule, sphere, heightfield | position (heightfields: the unrotated corner) |
 
 Array slots 32 and 48 are always empty.
 
 ## Conventions and evidence
 
-Four conventions aren't stated in the data. These were derived as follows:
+Several conventions aren't stated in the data. Two objective checks settle them:
+
+- **The driving line must be clear.** Points 2 m and 3.5 m above every layout's driving line (and 3 m to each side) must not be inside a solid shape, and the road must not be under the terrain.
+- **Terrain must match the scenery.** Heightfield samples, placed in the world, should lie on the visible ground of the track's scenery models (checked by ray casts).
+
+The findings:
 
 - **Heightfield samples are signed.** Height is `position.y + sample × heightScale`. Read as signed, neighbouring samples differ far less than when read unsigned (e.g. Fuji: 1,386 against 3,346 on average). Signed samples are also what PhysX heightfields use. Aurora's dome is the exception: 3 of its 256 samples sit just below 32,768, probably hole or edge markers.
-- **The heightfield position is the grid corner**, with columns along +X and rows along +Z. This fits the track's bounding box and the visual check.
-- **Boxes store half extents.** Boxes drawn that way enclose the matching scenery (statue, gantries).
-- **Rotations apply X, then Y, then Z** (R = Rz · Ry · Rx). Among the 168 multi-axis boxes near the road, this order aligns best with the road's tangent and up vector: 42 boxes almost perfectly aligned, against 30 for the next-best order. The evidence is moderate; recheck against the game when collisions are implemented.
+- **Heightfields:** columns run along +X and rows along +Z from the position, which is the grid corner _before_ rotation. The rotation turns the whole field, position included, about the world origin: world = R · (position + local). Unrotated fields (Thunderhead) match the scenery to a median of 0.0 m. Of the rotated ones, Grand Prix's terrain (45° about Y) matches to 0.0 m this way and is 75 m off when rotated about its corner, and Aurora's dome (a half turn about X) only covers the track this way. With this convention, terrain lies within car height above the road at only three spots over all 18 layouts (all short, likely tunnel mouths).
+- **Boxes store their full size**, not half extents. With half the stored values as half extents, no driving-line point of any layout is inside a box; read as half extents, thousands are, including the slab over Thunderhead's tunnel, which closed the tunnel off.
+- **Capsules lie along local Z.** Along Z, no driving-line point is inside a capsule; along local Y (the earlier reading) 373 are.
+- **Rotations apply X, then Y, then Z** (R = Rz · Ry · Rx). With boxes at their true size, this is the only one of the 12 orders and sign conventions that leaves every driving line clear (the next best leaves 52 points inside boxes).
 
 ## Open questions
 
