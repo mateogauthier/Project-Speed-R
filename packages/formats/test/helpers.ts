@@ -10,6 +10,10 @@ export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 export const PS2_DATA = resolve(REPO_ROOT, "extracted/ps2-raw/zip/ps2_ps2");
 export const hasPs2Data = existsSync(PS2_DATA);
 
+/** Raw Wii data unpacked for development (optional upgrade layer). Absent in CI. */
+export const WII_DATA = resolve(REPO_ROOT, "extracted/wii-raw/zip/wii_wiics");
+export const hasWiiData = existsSync(WII_DATA);
+
 /** Little-endian byte builder for synthetic test files. */
 export class Bytes {
   private readonly parts: number[] = [];
