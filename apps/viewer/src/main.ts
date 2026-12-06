@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 
 /*
  * Developer tool for browsing the extracted models. State lives in the URL hash so views can be

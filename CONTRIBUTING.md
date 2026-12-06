@@ -9,12 +9,12 @@ reverse-engineering work is done. For _what_ we're building and why, read
 
 1. **Never commit game data.** That means no disc images, extracted or converted files (models, textures, audio, video), and no text, XML or Lua copied from the disc. Format docs describe structures in tables and prose; they don't paste data. [.gitignore](.gitignore) and CI block the common formats, but check `git status` before every commit.
 2. **No console keys, no copyrighted branding** in the repository or the project's own presentation.
-3. **License:** the project is GPL-3.0-or-later. Every source file starts with:
+3. **License:** the project is MIT-licensed. Every source file starts with:
    ```ts
-   // SPDX-License-Identifier: GPL-3.0-or-later
-   // Copyright (C) 2026 Project Speed-R contributors
+   // SPDX-License-Identifier: MIT
+   // Copyright (c) 2026 Project Speed-R contributors
    ```
-   Third-party code or assets must have a GPLv3-compatible licence and keep their notices.
+   Third-party code or assets must have an MIT-compatible permissive licence (MIT, BSD, Apache-2.0, ISC, zlib, CC0 and similar) and keep their notices. Don't add copyleft (GPL, LGPL) code to the repository.
 4. **Distribution model:** the project is for private use among friends. A server operator supplies their own disc and serves the extracted assets to invited players only (see [docs/PLAN.md §3](docs/PLAN.md#3-legal-and-distribution-model)).
 
 ## Setup

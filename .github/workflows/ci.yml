@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 # Checks every push and pull request. CI has no game data, so tests that need it skip
 # themselves; run `pnpm test` locally with extracted data before opening a PR.
 name: CI

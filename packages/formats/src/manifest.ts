@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 
 /** `manifest.json` at the root of an extracted asset folder, written by the extractor. */
 export interface AssetManifest {

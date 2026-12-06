@@ -40,8 +40,8 @@ Tests that need real game data (in `extracted/ps2-raw/`) skip themselves when it
 Every source file starts with:
 
 ```ts
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 ```
 
 ## Layout

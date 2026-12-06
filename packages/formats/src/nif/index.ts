@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Project Speed-R contributors
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
 
 import { BinaryReader } from "../binary.ts";
 import { BLOCK_PARSERS, NifReader, type NifBlock, type NifPlatform, type Ref } from "./blocks.ts";

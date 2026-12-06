@@ -61,6 +61,6 @@ More reading:
 
 ## License
 
-[GPL-3.0](LICENSE).
+[MIT](LICENSE). The license covers this project's own code and documentation only, never the game or its assets.
 
 _Speed Racer_ and all related names and assets are the property of their respective owners. This project is not affiliated with or endorsed by them.
