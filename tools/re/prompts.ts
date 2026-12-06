@@ -39,7 +39,8 @@ Reply with ONLY one JSON object, no markdown fences, with exactly these keys:
  "summary": string,         // 1-3 sentences: what it does and why
  "role": "game"|"framework"|"library"|"unknown",
  "inputs": [string], "outputs": [string],
- "fields": [{"offset": string, "type": string, "meaning": string}],   // struct members read or written
+ "fields": [{"offset": string, "type": string, "meaning": string}],   // struct members read or written; type in plain
+                            // C terms (int32, uint8, float, bool, pointer), never Ghidra's placeholder types (the word undefined followed by a byte count)
  "constants": [{"value": string, "meaning": string}],
  "settings": [string],      // setting keys it reads, if any
  "calls": [{"addr": string, "purpose": string}],
