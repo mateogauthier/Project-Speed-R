@@ -193,7 +193,10 @@ function readTriStripsData(r: NifReader): NiTriStripsData {
   const numTriangles = r.u16();
   const numStrips = r.u16();
   const lengths = r.u16Array(numStrips);
-  const strips = r.bool() ? Array.from(lengths, (n) => r.u16Array(n)) : [];
+  // Wii geometry kept in SRWiiDisplayList leaves a stub here with no vertices and no strips, and
+  // the Wii exporter omits the trailing "has points" flag in that case.
+  const hasPoints = numStrips > 0 || r.remaining > 0 ? r.bool() : false;
+  const strips = hasPoints ? Array.from(lengths, (n) => r.u16Array(n)) : [];
   return { type: "NiTriStripsData", ...base, numTriangles, strips };
 }
 
