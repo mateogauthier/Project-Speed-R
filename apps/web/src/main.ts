@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Project Speed-R contributors
 
 /*
- * Drivable prototype: pick a track, layout and car, then drive with keyboard or gamepad.
- * The setup is mirrored in the URL hash (`#t=t01&l=short&car=mach_6&class=1&go`), so a session
- * can be reproduced or opened straight into driving (`go`). Debug options: `demo` (the car drives
- * itself) and `at=<metres>` (start that far along the lap).
+ * Prototype: pick a track, layout, car and lap count, then race from the start grid with keyboard
+ * or gamepad. The setup is mirrored in the URL hash (`#t=t01&l=short&car=mach_6&class=1&laps=2&go`),
+ * so a session can be reproduced or opened straight into the race (`go`). Debug options: `demo`
+ * (the car drives itself) and `at=<metres>` (start that far along the lap, with no countdown).
  */
 
 import * as THREE from "three";
@@ -37,9 +37,13 @@ import {
   autopilotSteer,
   createTrackWorld,
   findCarModel,
+  formatRaceTime,
+  gridSlot,
   loadRapier,
   physicsFromJson,
+  Race,
   Simulation,
+  STEP,
   TrackGuide,
   Vehicle,
   vehicleTuning,
@@ -56,6 +60,7 @@ const status = $("status");
 const menu = $("menu");
 const pauseMenu = $("pause");
 const controlsMenu = $("controls");
+const resultsMenu = $("results");
 const hud = $("hud");
 
 const BINDINGS_KEY = "speed-r.bindings";
@@ -142,11 +147,13 @@ interface Setup {
   layout: string;
   car: string;
   carClass: 1 | 2 | 3 | 4;
+  laps: number;
 }
 
 interface Session {
   setup: Setup;
   sim: Simulation;
+  race: Race;
   vehicle: Vehicle;
   carModel: THREE.Object3D;
   world: THREE.Group;
@@ -167,6 +174,7 @@ function readSetup(): Setup {
     layout: $<HTMLSelectElement>("layout").value,
     car: $<HTMLSelectElement>("car").value,
     carClass: Number($<HTMLSelectElement>("class").value) as Setup["carClass"],
+    laps: Number($<HTMLSelectElement>("laps").value),
   };
 }
 
@@ -176,6 +184,7 @@ function writeHash(setup: Setup, go: boolean): void {
     l: setup.layout,
     car: setup.car,
     class: String(setup.carClass),
+    laps: String(setup.laps),
   });
   history.replaceState(null, "", `#${p}${go ? "&go" : ""}${demo ? "&demo" : ""}`);
 }
@@ -190,6 +199,7 @@ function applyHash(): boolean {
   set("layout", p.get("l"));
   set("car", p.get("car"));
   set("class", p.get("class"));
+  set("laps", p.get("laps"));
   demo = p.has("demo");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
@@ -232,10 +242,16 @@ async function start(setup: Setup): Promise<void> {
 
     const guide = TrackGuide.fromLayout(layout, setup.layout);
     const bounds = new THREE.Box3().setFromObject(carModel);
-    const startIndex = Math.max(
-      0,
-      guide.samples.findIndex((sample) => sample.distance >= startAt % guide.length),
-    );
+    // From pole position on the grid, or (debugging) from `at` metres along the lap.
+    const start = startAt
+      ? {
+          index: Math.max(
+            0,
+            guide.samples.findIndex((sample) => sample.distance >= startAt % guide.length),
+          ),
+          lateral: 0,
+        }
+      : gridSlot(guide, 0);
     const vehicle = new Vehicle(
       rapier,
       physicsWorld,
@@ -244,7 +260,8 @@ async function start(setup: Setup): Promise<void> {
       {
         carClass: setup.carClass,
         rideHeight: Math.max(0.1, -bounds.min.y),
-        startIndex,
+        startIndex: start.index,
+        startLateral: start.lateral,
       },
     );
     scene.add(carModel);
@@ -253,6 +270,10 @@ async function start(setup: Setup): Promise<void> {
     session = {
       setup,
       sim: new Simulation(physicsWorld, [vehicle]),
+      race: new Race(guide, [vehicle], {
+        laps: setup.laps,
+        ...(startAt ? { countdown: 0 } : {}),
+      }),
       vehicle,
       carModel,
       world,
@@ -262,6 +283,7 @@ async function start(setup: Setup): Promise<void> {
     writeHash(setup, true);
     status.textContent = "";
     hud.hidden = false;
+    resultsMenu.hidden = true;
     paused = false;
     syncCar();
     chase.snap();
@@ -279,6 +301,7 @@ function stop(): void {
   session.sim.world.free();
   session = undefined;
   hud.hidden = true;
+  resultsMenu.hidden = true;
 }
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
@@ -437,12 +460,22 @@ $("reset-bindings").addEventListener("click", () => {
   renderBindings();
 });
 $("resume").addEventListener("click", () => setPaused(false));
-$("quit").addEventListener("click", () => {
+const restart = () => {
+  if (!session) return;
+  const { setup } = session;
+  setPaused(false);
+  void start(setup);
+};
+const quit = () => {
   setPaused(false);
   stop();
   history.replaceState(null, "", location.pathname);
   menu.hidden = false;
-});
+};
+$("restart").addEventListener("click", restart);
+$("again").addEventListener("click", restart);
+$("quit").addEventListener("click", quit);
+$("results-quit").addEventListener("click", quit);
 
 // --- Main loop ------------------------------------------------------------------------------------
 
@@ -474,8 +507,9 @@ function frameUpdate(now: number): void {
   if (session) {
     if (frame.pressed.has("pause") && controlsMenu.hidden) setPaused(!paused);
     if (!paused) {
-      if (frame.pressed.has("reset")) {
-        session.vehicle.respawn();
+      const { race, vehicle } = session;
+      if (frame.pressed.has("reset") && race.canDrive(vehicle)) {
+        vehicle.respawn();
         session.chase.snap();
       }
       if (frame.pressed.has("camera") && cameraConfigs.length > 1) {
@@ -483,21 +517,94 @@ function frameUpdate(now: number): void {
         session.chase.config = cameraConfigs[session.cameraIndex]!;
       }
       const c = demo
-        ? { throttle: 1, brake: 0, steer: autopilotSteer(session.vehicle), boost: false }
+        ? { throttle: 1, brake: 0, steer: autopilotSteer(vehicle), boost: false }
         : controls(frame);
-      const respawns = session.vehicle.state.respawns;
-      const alpha = session.sim.advance(dt, () => c);
-      if (session.vehicle.state.respawns !== respawns) session.chase.snap();
+      const respawns = vehicle.state.respawns;
+      // Held on the grid during the countdown, and coasting after the finish.
+      const alpha = session.sim.advance(
+        dt,
+        (v) => (race.canDrive(v) ? c : NO_INPUT),
+        () => race.step(STEP),
+      );
+      if (vehicle.state.respawns !== respawns) session.chase.snap();
       syncCar(alpha);
-      const { state } = session.vehicle;
+      const { state } = vehicle;
       session.chase.update(dt, view);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
-      const guide = session.vehicle.guide;
-      progress.textContent = `Lap ${state.lap + 1} · ${(state.guide.distance / 1000).toFixed(2)} / ${(guide.length / 1000).toFixed(2)} km · ${cameraConfigs[session.cameraIndex]?.name ?? ""}`;
+      updateRaceHud(race);
     }
   }
   renderer.render(scene, camera);
+}
+
+const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
+const banner = $("banner");
+/** Seconds the "GO!" and "FINAL LAP" banners stay up. */
+const BANNER_SECONDS = 1.5;
+
+function showBanner(text: string, kind: "" | "small" | "warning" = ""): void {
+  if (banner.textContent !== text) banner.textContent = text;
+  banner.className = kind;
+}
+
+/** Lap counter, timers, banners and, at the finish, the results panel. */
+function updateRaceHud(race: Race): void {
+  const racer = race.racers[0]!;
+  const lap = Math.min(racer.laps + 1, race.laps);
+  const best = Race.bestLap(racer);
+  const lapTime = racer.finishTime === undefined ? race.time - racer.lapStart : 0;
+  progress.textContent = [
+    `Lap ${lap}/${race.laps}`,
+    `Time ${formatRaceTime(racer.finishTime ?? race.time)}`,
+    `Lap time ${formatRaceTime(lapTime)}`,
+    ...(best !== undefined ? [`Best ${formatRaceTime(best)}`] : []),
+    cameraConfigs[session!.cameraIndex]?.name ?? "",
+  ].join(" · ");
+
+  if (race.phase === "countdown") showBanner(String(Math.ceil(race.countdown)));
+  else if (racer.finishTime !== undefined) showBanner("");
+  else if (racer.wrongWay) showBanner("WRONG WAY", "warning");
+  else if (race.time < BANNER_SECONDS && racer.laps === 0) showBanner("GO!");
+  else if (
+    race.laps > 1 &&
+    racer.laps === race.laps - 1 &&
+    race.time - racer.lapStart < BANNER_SECONDS
+  )
+    showBanner("FINAL LAP", "small");
+  else showBanner("");
+
+  if (racer.finishTime !== undefined && resultsMenu.hidden) showResults(race);
+}
+
+function showResults(race: Race): void {
+  const racer = race.racers[0]!;
+  const best = Race.bestLap(racer);
+  $("results-title").textContent = `Finished · ${ordinal(racer.place ?? 1)}`;
+  const row = (label: string, value: string, className = "") => {
+    const tr = document.createElement("tr");
+    tr.className = className;
+    for (const text of [label, value]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    return tr;
+  };
+  $("lap-times")
+    .querySelector("tbody")!
+    .replaceChildren(
+      ...racer.lapTimes.map((t, i) =>
+        row(`Lap ${i + 1}${t === best && race.laps > 1 ? " (best)" : ""}`, formatRaceTime(t)),
+      ),
+      row("Total", formatRaceTime(racer.finishTime ?? race.time), "total"),
+    );
+  resultsMenu.hidden = false;
+}
+
+function ordinal(n: number): string {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
 }
 
 // --- Boot ---------------------------------------------------------------------------------------
