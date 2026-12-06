@@ -283,11 +283,16 @@ function stop(): void {
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 
-function syncCar(): void {
+/** The car's pose as drawn: interpolated between physics steps (see `interpolatedPose`). */
+const view = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), boost: 0 };
+
+/** Places the car model at the pose `alpha` of the way through the current physics step. */
+function syncCar(alpha = 1): void {
   if (!session) return;
-  const { state } = session.vehicle;
-  session.carModel.position.copy(state.position);
-  session.carModel.quaternion.copy(state.quaternion);
+  session.vehicle.interpolatedPose(alpha, view);
+  view.boost = session.vehicle.state.boost;
+  session.carModel.position.copy(view.position);
+  session.carModel.quaternion.copy(view.quaternion);
 }
 
 // --- Input ------------------------------------------------------------------------------------
@@ -481,11 +486,11 @@ function frameUpdate(now: number): void {
         ? { throttle: 1, brake: 0, steer: autopilotSteer(session.vehicle), boost: false }
         : controls(frame);
       const respawns = session.vehicle.state.respawns;
-      session.sim.advance(dt, () => c);
+      const alpha = session.sim.advance(dt, () => c);
       if (session.vehicle.state.respawns !== respawns) session.chase.snap();
-      syncCar();
+      syncCar(alpha);
       const { state } = session.vehicle;
-      session.chase.update(dt, state);
+      session.chase.update(dt, view);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
       const guide = session.vehicle.guide;
