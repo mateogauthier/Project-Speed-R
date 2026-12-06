@@ -68,7 +68,8 @@ Every source file starts with:
   - The header's first fields are always little-endian.
   - PS2 `TexDesc` has extra `PS2 L`/`PS2 K` fields.
   - Texture format bit `0x10000` means GS-swizzled pixels and a CSM1 palette. **All** PS2 textures, flagged or not, use 0x80-based alpha (`alphaRange: "ps2"`).
-  - `NiAlphaProperty` destination factor ONE means additive blending (glows, screens). It's exported as material `extras.blend = "additive"` and applied by `applyBlendModes` (engine).
+  - `NiAlphaProperty` destination factor ONE means additive blending (glows, screens). It's exported as material `extras.blend = "additive"` and applied by `applyMaterialExtras` (engine).
+  - Car decals (number roundels) use UV set 1 and are exported as a second blended primitive (`extras.layer = "decal"`). Sphere-mapped `NiTextureEffect` reflections apply to the nodes whose `effects` list names them (`carbody_ref`, windscreen) and are exported as `extras.envMap`.
   - Car colours are baked into each car's textures (no runtime tint). Player models are `game/models/vNN_<name>/vNNg<code>p.nif`; use `findCarModel`.
   - PS2 vertex data (positions, UVs, normals, colours) lives in `NiPS2GeometryStreamer`, decoded in `ps2-geometry.ts`.
   - Assets are Y-up (exported from Maya), so no axis conversion is needed for glTF.

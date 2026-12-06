@@ -190,6 +190,7 @@ Each phase ends with a demo you can check.
 - [x] Add an input layer: keyboard plus Gamepad API, controller detection (Xbox, PlayStation, Switch, generic), button prompts and rebinding saved in the browser. Prompts are text labels for now; CC0 icon glyphs can replace them.
 - [ ] Start reverse engineering handling: in Ghidra, find the code that reads the vehicle XML keys. The tag strings are good anchors. Compare behavior frame-by-frame against PCSX2 or Dolphin, and use the `.rpl` replays as reference.
 - [x] Car colours: they're in each car's own textures (no runtime tint; the Mach 6 is white). Fixed along the way: all 24 car models are selectable (the Mach 7 has no PS2 model), PS2 texture alpha is decoded in the PS2 range for every texture, and additive glows render as glows.
+- [x] Car decals and reflections: number roundels (decal slot, UV set 1) and the sphere-mapped environment map on the body and windscreen. See [formats/nif.md](formats/nif.md).
 - [ ] Remaining: sliding, drifting and grinding; start line and grid positions; test with physical controllers.
 - **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller. ✅ Playable with `pnpm web` (handling still approximate; controller prompts not yet tested on hardware).
 

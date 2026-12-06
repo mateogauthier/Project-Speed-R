@@ -51,7 +51,21 @@ Unflagged textures are linear, with 4-bit indices packed low nibble first and 16
 
 ### Blending (`NiAlphaProperty`)
 
-Flags: bit 0 enables blending, bits 1–4 and 5–8 hold the source and destination factors (0 = ONE, 6 = SRC_ALPHA, 7 = INV_SRC_ALPHA), bit 9 enables the alpha test. Most blended materials use SRC_ALPHA / INV_SRC_ALPHA. **Additive** blending (destination ONE) is used for glows, coronas, light trails and screens in the track environments: over 400 meshes in Grand Prix alone. glTF can't express it, so the exporter writes `extras: { blend: "additive" }` on those materials, and the apps apply it with `applyBlendModes` from the engine package. A few properties combine destination ONE with blending disabled; those are exported opaque.
+Flags: bit 0 enables blending, bits 1–4 and 5–8 hold the source and destination factors (0 = ONE, 6 = SRC_ALPHA, 7 = INV_SRC_ALPHA), bit 9 enables the alpha test. Most blended materials use SRC_ALPHA / INV_SRC_ALPHA. **Additive** blending (destination ONE) is used for glows, coronas, light trails and screens in the track environments: over 400 meshes in Grand Prix alone. glTF can't express it, so the exporter writes `extras: { blend: "additive" }` on those materials, and the apps apply it with `applyMaterialExtras` from the engine package. A few properties combine destination ONE with blending disabled; those are exported opaque.
+
+### Decals (`NiTexturingProperty`)
+
+Every PS2 car body has one decal slot: its number roundel (`VnnTbdc*`), blended over the base texture by the decal's alpha. The decal reads **UV set 1** (`TexDesc` flags bits 0–7), which `NiPS2GeometryStreamer` stores as the second UV set. Boom Boom's wheels carry a second decal texture the same way. On the meshes that shouldn't show a decal, UV set 1 collapses to a single point in a transparent corner of the texture (`carbody` next to `carbody_ref`). A few hull pieces name UV set 0.
+
+glTF has one base colour texture per material, so the exporter writes each decal as a **second primitive** over the same vertices and indices, with the decal as its base colour texture (`texCoord` 1), `alphaMode: BLEND` and `extras: { layer: "decal" }`. Any glTF viewer shows it; the engine adds a depth offset so the decal never loses the depth test to the surface below.
+
+### Environment maps (`NiTextureEffect`)
+
+Each car file has one `NiTextureEffect` (under a `LIGHT_ENV` node): texture type 2 (environment map), coordinate generation 2 (**sphere map**), clamped, with no affected-node list. As in Gamebryo generally, it applies to the subtrees of the nodes whose **`effects` list** names it: on every car that's `carbody_ref` and the windscreen, not the rest of the body. A few track models (in t02, t03, t04 and t06) use the same mechanism on a layer each. The texture (`VnnTrf1`, 64×64) is mostly black with light horizon bands, so it reads as an **additive** reflection; the exact PS2 combine isn't confirmed. The cars' `NiSpecularProperty` is off (flags 0), so there are no specular highlights to reproduce.
+
+Layout after the `NiAVObject` fields (20.3.0.9, 164 bytes on the cars): `u8 switchState`, `ref[] affectedNodes`, `f32[9] modelProjection`, `f32[3] modelTranslation`, `u32 filtering`, `u32 clamping`, `u32 textureType`, `u32 coordGen`, `ref source`, `u8 enablePlane`, `f32[4] plane`.
+
+The exporter writes `extras: { envMap: { index, mapping: "sphere", blend: "additive" } }` on the materials in the effect's scope (decal passes included, so the reflection covers the roundel too), and `applyMaterialExtras` adds the reflection in the shader with classic `GL_SPHERE_MAP` coordinates.
 
 ### Geometry (`NiPS2GeometryStreamer`)
 
