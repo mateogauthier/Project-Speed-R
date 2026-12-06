@@ -46,6 +46,9 @@ export interface NifToGltfResult {
 
 type Block = nif.NifFile["blocks"][number];
 
+/** Blocks holding a texture's pixels: PS2 files use the first, Wii files the second. */
+const PIXEL_DATA_TYPES = new Set(["NiPixelData", "NiPersistentSrcTextureRendererData"]);
+
 // The game's assets were exported from Maya and are already Y-up and right-handed, like glTF,
 // so no axis conversion is needed (verified from model extents: cars are long along Z).
 
@@ -79,7 +82,7 @@ export async function nifToGltf(
     if (source?.type === "NiSourceTexture" && !nif.isUnknown(source)) {
       const src = source as nif.NiSourceTexture;
       const pixels = block(src.pixelData);
-      if (pixels && !nif.isUnknown(pixels) && pixels.type === "NiPixelData") {
+      if (pixels && !nif.isUnknown(pixels) && PIXEL_DATA_TYPES.has(pixels.type)) {
         const pd = pixels as nif.NiPixelData;
         try {
           const palette = block(pd.palette) as nif.NiPalette | undefined;
@@ -128,6 +131,8 @@ export async function nifToGltf(
       base?.flags,
       decal !== undefined,
       env?.source,
+      texturing?.gloss?.source,
+      texturing?.glow?.source,
       mat?.name,
       mat?.diffuse,
       mat?.emissive,
@@ -180,10 +185,35 @@ export async function nifToGltf(
         out.alphaCutoff = alpha.threshold / 255;
       }
     }
+    // Glow map (Wii materials): added light, which is what glTF's emissive texture means.
+    const glow = texturing?.glow;
+    if (glow && !decal && !unlit && uvSet(glow) < uvSets) {
+      const tex = await texture(glow.source, glow.flags);
+      if (tex !== null) {
+        out.emissiveTexture = uvSet(glow) ? { index: tex, texCoord: uvSet(glow) } : { index: tex };
+        out.emissiveFactor = [1, 1, 1];
+      }
+    }
     if (env && hasNormals) {
       // glTF has no sphere-mapped reflections either; the renderer adds them (engine materials).
       const tex = await texture(env.source, env.clamping << 12);
-      if (tex !== null) extras.envMap = { index: tex, mapping: "sphere", blend: "additive" };
+      if (tex !== null) {
+        const envMap: Record<string, unknown> = {
+          index: tex,
+          mapping: "sphere",
+          blend: "additive",
+        };
+        // Gloss map (Wii materials): scales the reflection per texel, so only the paint shines.
+        // The renderer reads it with UV set 0, the only set the game's gloss maps use.
+        const gloss = texturing?.gloss;
+        if (gloss && uvSet(gloss) === 0 && uvSets > 0) {
+          const mask = await texture(gloss.source, gloss.flags);
+          if (mask !== null) envMap.mask = { index: mask };
+        } else if (gloss) {
+          warnings.push(`gloss map on UV set ${uvSet(gloss)} not exported`);
+        }
+        extras.envMap = envMap;
+      }
     }
     if (Object.keys(extras).length) out.extras = extras;
     // Stencil draw mode (bits 10-11): 3 = draw both faces.
