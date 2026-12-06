@@ -69,6 +69,7 @@ Each package exports its TypeScript source directly (`"exports": "./src/index.ts
 | Wii upgrades (car models, textures)     | `packages/extractor/src/wii-upgrade.ts`; decoders in `packages/formats/src/nif/gx-texture.ts` and `image-files.ts`                                    |
 | Viewer features                         | `apps/viewer/src/main.ts`                                                                                                                             |
 | Handling                                | `packages/game/src/vehicle.ts` (keys read in `tuning.ts`); see [vehicle-physics.md](vehicle-physics.md)                                               |
+| Road edges and grinding                 | `packages/game/src/road-edges.ts` (edges measured on the road mesh), `edge-grind.ts`; see [vehicle-physics.md](vehicle-physics.md#road-edges)         |
 | Race flow (grid, laps, timing, finish)  | `packages/game/src/race.ts`; HUD and results in `apps/web/src/main.ts`; see [race-flow.md](race-flow.md)                                              |
 | Controls, prompts                       | `packages/engine/src/input.ts`, `glyphs.ts`                                                                                                           |
 | Game client (menus, HUD, loading)       | `apps/web/src/main.ts`                                                                                                                                |
