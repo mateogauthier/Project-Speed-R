@@ -12,7 +12,9 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import type { Vec3 } from "@speed-r/formats";
+import { applyRoadEdges } from "./edge-grind.ts";
 import { GROUP_CAR, GROUP_ROAD, groups, type Rapier } from "./physics-world.ts";
+import type { RoadEdges } from "./road-edges.ts";
 import type { GuideQuery, TrackGuide } from "./track-guide.ts";
 import type { VehicleTuning } from "./tuning.ts";
 
@@ -38,6 +40,8 @@ export interface VehicleOptions {
   startIndex?: number;
   /** Sideways offset (m, + is right) from the driving line at the start, e.g. a grid slot. */
   startLateral?: number;
+  /** The road's edges (`measureRoadEdges`), for the edge catch and grinding. None without. */
+  edges?: RoadEdges;
 }
 
 /** Wheel mount points (x, z) in the car frame; the car faces −Z. */
@@ -102,6 +106,10 @@ export interface VehicleState {
   respawns: number;
   /** Seconds the car has been grounded with no wheel on the road. */
   offRoad: number;
+  /** Grinding along a road edge. */
+  grinding: boolean;
+  /** Outward speed (m/s) of an edge impact in the latest step, or 0. */
+  edgeImpact: number;
 }
 
 export class Vehicle {
@@ -112,6 +120,9 @@ export class Vehicle {
   private readonly restLength: number;
   private readonly rayLength: number;
   private readonly bumpStop: number;
+  private readonly rideHeight: number;
+  private readonly edges?: RoadEdges;
+  private edgeContact = false;
   private guideIndex = 0;
   /** Pose before the latest physics step, for interpolated rendering. */
   private readonly previousPosition = new THREE.Vector3();
@@ -126,6 +137,8 @@ export class Vehicle {
   ) {
     this.carClass = (options.carClass ?? 1) - 1;
     const rideHeight = options.rideHeight ?? 0.4;
+    this.rideHeight = rideHeight;
+    this.edges = options.edges;
     // Choose the mount height so the springs, compressed by the car's weight, hold the bottom of
     // the wheels (and so the model's lowest point) on the road.
     const sag = tuning.fakeGravity / (4 * tuning.suspensionStiffness);
@@ -160,6 +173,8 @@ export class Vehicle {
       lap: 0,
       respawns: 0,
       offRoad: 0,
+      grinding: false,
+      edgeImpact: 0,
     };
     this.respawn(options.startIndex ?? 0, options.startLateral ?? 0);
     // A car placed just behind the start of the guide is on lap 0 once it crosses it.
@@ -189,6 +204,7 @@ export class Vehicle {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.guideIndex = index;
     this.state.offRoad = 0;
+    this.edgeContact = false;
     this.readState();
     // No interpolation across a teleport.
     this.previousPosition.copy(this.state.position);
@@ -340,6 +356,25 @@ export class Vehicle {
         .multiplyScalar(Math.max(0, 1 - AIR_ALIGN_DAMPING * dt));
       body.setAngvel(corrected, true);
     }
+
+    // --- Road edges: caught at the edge, grinding along it.
+    let grinding = false;
+    let impact = 0;
+    if (this.edges) {
+      const edge = applyRoadEdges(
+        { body, box: t.box, rideHeight: this.rideHeight },
+        this.edges,
+        guide,
+        t.grind,
+        dt,
+        this.edgeContact,
+      );
+      this.edgeContact = edge.contact;
+      grinding = edge.grinding;
+      impact = edge.impact;
+    }
+    this.state.grinding = grinding;
+    this.state.edgeImpact = impact;
 
     this.guideIndex = guide.index;
     this.state.wheelsOnGround = contacts;

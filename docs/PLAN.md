@@ -192,7 +192,8 @@ Each phase ends with a demo you can check.
 - [x] Car colours: they're in each car's own textures (no runtime tint; the Mach 6 is white). Fixed along the way: all 24 car models are selectable (the Mach 7 has no PS2 model), PS2 texture alpha is decoded in the PS2 range for every texture, and additive glows render as glows.
 - [x] Car decals and reflections: number roundels (decal slot, UV set 1) and the sphere-mapped environment map on the body and windscreen. See [formats/nif.md](formats/nif.md).
 - [x] Start line and grid positions: the line is at the start of each layout's first piece, where the painted grid ends. See [race-flow.md](race-flow.md).
-- [ ] Remaining: sliding, drifting and grinding; test with physical controllers.
+- [x] Road edges: cars are caught at the edge and grind along it (or hit it, if steep), from the `grind_*` settings; edges measured on the road mesh. See [vehicle-physics.md](vehicle-physics.md#road-edges).
+- [ ] Remaining: sliding and drifting; test with physical controllers.
 - **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller. ✅ Playable with `pnpm web` (handling still approximate; controller prompts not yet tested on hardware).
 
 ### Phase 3 — The game

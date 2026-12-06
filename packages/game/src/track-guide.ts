@@ -23,6 +23,8 @@ export interface GuideQuery {
   offset: number;
   /** Lap distance at the closest point. */
   distance: number;
+  /** Position of the closest point between sample `index` (0) and the next one (1). */
+  fraction: number;
 }
 
 const SEGMENTS = 12;
@@ -139,6 +141,7 @@ export class TrackGuide {
       up: normalize(lerp(a.up, b.up, best.f)),
       offset: Math.sqrt(best.d2),
       distance: a.distance + segment * best.f,
+      fraction: best.f,
     };
   }
 }
