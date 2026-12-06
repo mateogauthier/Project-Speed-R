@@ -295,6 +295,11 @@ function survey(subsystemId: string, args: string[]): void {
     `${subsystem.title}: ${entries.matches.length} matching strings, ${entries.functions.length} entry functions`,
   );
   for (const m of entries.matches.slice(0, 40)) console.log(`  ${m.value} -> ${m.fns.join(" ")}`);
+  if (entries.fields) {
+    console.log(
+      `  ${entries.fields.size} settings fields mapped; entry functions include their readers`,
+    );
+  }
   console.log(
     `study set (depth ${flag(args, "--depth", 2)}): ${order.length} functions, ${lines} decompiled lines`,
   );

@@ -79,6 +79,8 @@ export interface EntryPoints {
   /** Strings that matched, with the functions that use them. */
   matches: { value: string; fns: string[] }[];
   functions: string[];
+  /** For subsystems with `fieldEntries`: the loaded settings by struct offset. */
+  fields?: Map<number, string>;
 }
 
 export function entryPoints(
@@ -107,8 +109,93 @@ export function entryPoints(
     const f = index.functions.get(a);
     return f && !isLibrary(f);
   });
-  const functions = [...new Set([...direct, ...virtualNeighbours(index, direct)])];
-  return { matches, functions: functions.sort() };
+  const functions = new Set([...direct, ...virtualNeighbours(index, direct)]);
+  let fields: Map<number, string> | undefined;
+  if (subsystem.fieldEntries) {
+    const found = fieldReaders(index, direct, keys);
+    fields = found.fields;
+    for (const a of found.readers) functions.add(a);
+  }
+  return { matches, functions: [...functions].sort(), fields };
+}
+
+/** A settings loader is an entry function that reads at least this many of the subsystem's keys. */
+const LOADER_MIN_KEYS = 8;
+/** Functions using the loaded fields must lie this close to a loader (same or nearby classes). */
+const FIELD_WINDOW = 0x20000;
+/** A function reading at least this many distinct loaded fields becomes an entry point. */
+const FIELD_MIN_READS = 2;
+/** Offsets below this are shared by too many classes to identify a reader. */
+const FIELD_MIN_OFFSET = 0x100;
+
+const ADDRESS = /0x([0-9a-f]{5,8})\b/g;
+const FIELD_STORE = /\+ (0x[0-9a-f]+|\d+)\) = /;
+const FIELD_ACCESS = /\+ (0x[0-9a-f]+|\d+)\)/g;
+
+/**
+ * The struct offsets a loader stores each setting at. A loader reads one key at a time (a call
+ * naming the key's string) and stores the value into the object right after, so each key is paired
+ * with the next field store.
+ */
+export function loaderFields(code: string, keyAt: Map<string, string>): Map<number, string> {
+  const fields = new Map<number, string>();
+  let pending: string | undefined;
+  for (const line of code.split("\n")) {
+    for (const m of line.matchAll(ADDRESS)) {
+      const key = keyAt.get(m[1]!.padStart(8, "0"));
+      if (key) pending = key;
+    }
+    const store = FIELD_STORE.exec(line);
+    if (store && pending) {
+      fields.set(Number(store[1]), pending);
+      pending = undefined;
+    }
+  }
+  return fields;
+}
+
+/**
+ * Settings are read once into the object and then used through its fields, so the code that
+ * applies them uses no string. Finds the loaders among the entry functions, maps their fields,
+ * and returns the nearby functions that read several of those fields.
+ */
+export function fieldReaders(
+  index: ExportIndex,
+  entries: string[],
+  keys: Set<string>,
+): { fields: Map<number, string>; readers: string[] } {
+  const keyAt = new Map(
+    index.strings.filter((s) => keys.has(s.value)).map((s) => [s.addr, s.value]),
+  );
+  const fields = new Map<number, string>();
+  const loaders = new Map<number, Map<number, string>>();
+  for (const a of entries) {
+    const f = index.functions.get(a);
+    if (!f || f.strings.filter((s) => keys.has(s)).length < LOADER_MIN_KEYS) continue;
+    const code = decompiled(index, f);
+    if (!code) continue;
+    const own = new Map([...loaderFields(code, keyAt)].filter(([off]) => off >= FIELD_MIN_OFFSET));
+    if (!own.size) continue;
+    loaders.set(parseInt(a, 16), own);
+    for (const [off, key] of own) fields.set(off, key);
+  }
+  const readers: string[] = [];
+  for (const f of index.functions.values()) {
+    const at = parseInt(f.addr, 16);
+    if (f.thunk || isLibrary(f) || loaders.has(at)) continue;
+    const near = [...loaders].filter(([l]) => Math.abs(at - l) <= FIELD_WINDOW);
+    if (!near.length) continue;
+    const code = decompiled(index, f);
+    if (!code) continue;
+    const offsets = new Set([...code.matchAll(FIELD_ACCESS)].map((m) => Number(m[1])));
+    if (
+      near.some(
+        ([, own]) => [...own.keys()].filter((o) => offsets.has(o)).length >= FIELD_MIN_READS,
+      )
+    )
+      readers.push(f.addr);
+  }
+  return { fields, readers };
 }
 
 /** Entry functions closer than this belong to the same compilation unit. */

@@ -19,6 +19,12 @@ export interface Subsystem {
   settingsFiles: string[];
   /** Setting keys shared with other subsystems and too generic to be an entry point. */
   ignoreKeys?: string[];
+  /**
+   * Also take as entry points the functions that read the fields the settings loader fills
+   * (see `fieldReaders`). Useful when settings are many and stored at distinctive offsets; not for
+   * small offsets that every class uses.
+   */
+  fieldEntries?: boolean;
   /** The docs page the subsystem ends in. */
   page: string;
 }
@@ -50,6 +56,7 @@ export const SUBSYSTEMS: Subsystem[] = [
     classes: [],
     classPatterns: [/^SRVehicle(?!Camera|LapCounter|RaceStats)\w*$/],
     settingsFiles: ["game/vehicle_settings_mach_6.xml", "game/world_settings.xml"],
+    fieldEntries: true,
     page: "docs/executable/vehicle-handling.md",
   },
   {

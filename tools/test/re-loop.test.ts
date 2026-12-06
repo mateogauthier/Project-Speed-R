@@ -3,9 +3,14 @@
 
 // Synthetic call graphs and notes; no game data or model needed.
 
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  fieldReaders,
   isLibrary,
+  loaderFields,
   settingKeys,
   studyOrder,
   virtualNeighbours,
@@ -113,5 +118,61 @@ describe("parseNote", () => {
       `decompiler name "${placeholder}"`,
     );
     expect(parseNote("no json here").problems).toEqual(["the reply contains no JSON object"]);
+  });
+});
+
+// A loader reads each key by its string's address, then stores it into the object.
+const LOADER = [
+  "  readSetting(buf, cfg, 0x5c1000);",
+  "  (obj + 0x570) = value * scale;",
+  "  readSetting(buf, cfg, 0x5c1010);",
+  "  (obj + 0x574) = value;",
+  "  readSetting(buf, cfg, 0x5c1020);",
+  "  (obj + 0x10) = value;",
+].join("\n");
+const KEYS = new Map([
+  ["005c1000", "vehicle_mass"],
+  ["005c1010", "wheel_radius"],
+  ["005c1020", "small_field"],
+]);
+
+describe("loaderFields", () => {
+  it("pairs each key with the next field store", () => {
+    expect(loaderFields(LOADER, KEYS)).toEqual(
+      new Map([
+        [0x570, "vehicle_mass"],
+        [0x574, "wheel_radius"],
+        [0x10, "small_field"],
+      ]),
+    );
+  });
+});
+
+describe("fieldReaders", () => {
+  it("finds nearby functions that read several loaded fields, ignoring small offsets", () => {
+    const dir = mkdtempSync(join(tmpdir(), "re-fields-"));
+    mkdirSync(join(dir, "decomp"));
+    const code: Record<string, string> = {
+      "00100000": LOADER,
+      "00100100": "  speed = (car + 0x570) * (car + 0x574);", // reads two fields
+      "00100200": "  x = (car + 0x570) + (car + 0x10);", // one field plus a small offset
+      "00900000": "  speed = (car + 0x570) * (car + 0x574);", // too far from the loader
+    };
+    for (const [a, c] of Object.entries(code)) writeFileSync(join(dir, "decomp", `${a}.c`), c);
+    const many = [...KEYS.values(), "k4", "k5", "k6", "k7", "k8"];
+    const idx = index([
+      fn("00100000", { strings: many }),
+      fn("00100100"),
+      fn("00100200"),
+      fn("00900000"),
+    ]);
+    const withData: ExportIndex = {
+      ...idx,
+      dir,
+      strings: [...KEYS].map(([addr, value]) => ({ addr, value, fns: ["00100000"] })),
+    };
+    const found = fieldReaders(withData, ["00100000"], new Set(many));
+    expect([...found.fields.keys()]).toEqual([0x570, 0x574]);
+    expect(found.readers).toEqual(["00100100"]);
   });
 });
