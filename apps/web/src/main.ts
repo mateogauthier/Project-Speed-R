@@ -12,7 +12,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import {
   ACTIONS,
-  applyBlendModes,
+  applyMaterialExtras,
   ChaseCamera,
   defaultBindings,
   familyName,
@@ -85,7 +85,7 @@ async function loadModel(path: string): Promise<THREE.Group> {
   const data = await assets.read(path);
   const gltf = await new Promise<GLTF>((ok, fail) => loader.parse(data, "", ok, fail));
   gltf.scene.name = path;
-  applyBlendModes(gltf.scene);
+  await applyMaterialExtras(gltf);
   return gltf.scene;
 }
 
