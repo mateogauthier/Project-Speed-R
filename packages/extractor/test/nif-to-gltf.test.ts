@@ -30,7 +30,18 @@ const GRAND_PRIX = PS2_MODEL("tracks/t05/models/t05ggp.nif");
 
 /** The JSON chunk of a GLB. */
 function glbJson(glb: Uint8Array): {
-  materials: { alphaMode?: string; extras?: { blend?: string } }[];
+  materials: {
+    alphaMode?: string;
+    pbrMetallicRoughness: { baseColorTexture?: { index: number; texCoord?: number } };
+    extras?: { blend?: string; layer?: string; envMap?: { index: number; mapping: string } };
+  }[];
+  meshes: {
+    name?: string;
+    primitives: { attributes: Record<string, number>; material: number }[];
+  }[];
+  nodes: { name?: string; mesh?: number; children?: number[] }[];
+  images: { name?: string }[];
+  textures: { source: number }[];
 } {
   const length = new DataView(glb.buffer, glb.byteOffset).getUint32(12, true);
   return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + length)));
@@ -59,6 +70,35 @@ describe.skipIf(!existsSync(MACH6))("nifToGltf (PS2 game data)", () => {
     expect(result.stats.textures).toBeGreaterThan(0); // UVs come from NiPS2GeometryStreamer
     const report = await validateBytes(result.glb);
     expect(report.issues.numErrors, JSON.stringify(report.issues.messages.slice(0, 5))).toBe(0);
+  });
+
+  it("layers the decal and the environment map on the car body", async () => {
+    const result = await nifToGltf(nif.parseNif(readFileSync(MACH6), { platform: "ps2" }));
+    const json = glbJson(result.glb);
+    const meshOf = (name: string) => {
+      const node = json.nodes.find((n) => n.name === name)!;
+      return json.meshes[json.nodes[node.children![0]!]!.mesh!]!;
+    };
+    const imageOf = (texture: number) => json.images[json.textures[texture]!.source]!.name;
+
+    // carBody_ref: base pass plus the decal pass, both reflecting the environment map.
+    const body = meshOf("carBody_ref");
+    expect(body.primitives).toHaveLength(2);
+    const [base, decal] = body.primitives.map((p) => json.materials[p.material]!);
+    expect(base!.alphaMode).not.toBe("BLEND");
+    expect(decal!.alphaMode).toBe("BLEND");
+    expect(decal!.extras?.layer).toBe("decal");
+    expect(decal!.pbrMetallicRoughness.baseColorTexture?.texCoord).toBe(1);
+    expect(imageOf(decal!.pbrMetallicRoughness.baseColorTexture!.index)).toMatch(/Tbdc/);
+    expect(body.primitives[0]!.attributes.TEXCOORD_1).toBeDefined();
+    for (const m of [base!, decal!]) {
+      expect(m.extras?.envMap?.mapping).toBe("sphere");
+      expect(imageOf(m.extras!.envMap!.index)).toMatch(/Trf/);
+    }
+
+    // carBody isn't in the effect's scope, so it gets no reflection.
+    const plain = meshOf("carBody").primitives.map((p) => json.materials[p.material]!);
+    expect(plain.every((m) => m.extras?.envMap === undefined)).toBe(true);
   });
 
   it.skipIf(!existsSync(GRAND_PRIX))("marks additive materials (glows, screens)", async () => {

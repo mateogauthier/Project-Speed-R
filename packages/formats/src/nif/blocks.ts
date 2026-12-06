@@ -213,6 +213,66 @@ function readTriShapeData(r: NifReader): NiTriShapeData {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Dynamic effects
+
+/** NiTextureEffect texture type (`EffectType`). */
+export const TextureEffectType = {
+  PROJECTED_LIGHT: 0,
+  PROJECTED_SHADOW: 1,
+  ENVIRONMENT_MAP: 2,
+  FOG_MAP: 3,
+} as const;
+
+/** NiTextureEffect coordinate generation (`CoordGenType`). */
+export const CoordGenType = {
+  WORLD_PARALLEL: 0,
+  WORLD_PERSPECTIVE: 1,
+  SPHERE_MAP: 2,
+  SPECULAR_CUBE_MAP: 3,
+  DIFFUSE_CUBE_MAP: 4,
+} as const;
+
+/**
+ * A projected texture: on the PS2 cars, the sphere-mapped reflection. Gamebryo applies an effect
+ * to the subtrees whose `effects` list names it; the car files leave those lists empty, so the
+ * game attaches it in code (see docs/formats/nif.md).
+ */
+export interface NiTextureEffect extends NiAVObject {
+  type: "NiTextureEffect";
+  switchState: boolean;
+  affectedNodes: Ref[];
+  /** Row-major 3×3 projection matrix. */
+  modelProjection: Float32Array;
+  modelTranslation: [number, number, number];
+  filtering: number;
+  clamping: number;
+  textureType: number;
+  coordGen: number;
+  source: Ref;
+  enablePlane: boolean;
+  /** Clipping plane: normal and constant. */
+  plane: [number, number, number, number];
+}
+
+function readTextureEffect(r: NifReader): NiTextureEffect {
+  return {
+    type: "NiTextureEffect",
+    ...readAVObject(r),
+    switchState: r.bool(),
+    affectedNodes: r.refs(),
+    modelProjection: r.f32Array(9),
+    modelTranslation: r.vec3(),
+    filtering: r.u32(),
+    clamping: r.u32(),
+    textureType: r.u32(),
+    coordGen: r.u32(),
+    source: r.ref(),
+    enablePlane: r.bool(),
+    plane: [r.f32(), r.f32(), r.f32(), r.f32()],
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Properties
 
 export interface TexDesc {
@@ -538,6 +598,7 @@ export type NifBlock =
   | NiGeometry
   | NiTriStripsData
   | NiTriShapeData
+  | NiTextureEffect
   | NiTexturingProperty
   | NiMaterialProperty
   | NiAlphaProperty
@@ -563,6 +624,7 @@ export const BLOCK_PARSERS: Readonly<Record<string, BlockParser>> = {
   NiTriShape: (r) => readGeometry(r, "NiTriShape"),
   NiTriStripsData: readTriStripsData,
   NiTriShapeData: readTriShapeData,
+  NiTextureEffect: readTextureEffect,
   NiTexturingProperty: readTexturingProperty,
   NiMaterialProperty: readMaterialProperty,
   NiAlphaProperty: readAlphaProperty,

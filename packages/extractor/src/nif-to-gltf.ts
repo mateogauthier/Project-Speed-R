@@ -96,20 +96,28 @@ export async function nifToGltf(
     return result;
   }
 
+  /**
+   * The glTF material for a geometry's properties. `decal` selects the decal pass: the same
+   * material drawn with the decal texture, blended over the base pass (see geometry()).
+   */
   async function material(
     props: Map<string, Block>,
     hasNormals: boolean,
-    hasUv: boolean,
+    uvSets: number,
+    env: nif.NiTextureEffect | undefined,
+    decal?: nif.TexDesc,
   ): Promise<number> {
     const texturing = props.get("NiTexturingProperty") as nif.NiTexturingProperty | undefined;
     const mat = props.get("NiMaterialProperty") as nif.NiMaterialProperty | undefined;
     const alpha = props.get("NiAlphaProperty") as nif.NiAlphaProperty | undefined;
     const stencil = props.get("NiStencilProperty") as nif.NiStencilProperty | undefined;
     const lighting = vertexLighting(props);
-    const base = texturing?.base ?? null;
+    const base = decal ?? texturing?.base ?? null;
     const key = JSON.stringify([
       base?.source,
       base?.flags,
+      decal !== undefined,
+      env?.source,
       mat?.name,
       mat?.diffuse,
       mat?.emissive,
@@ -119,7 +127,7 @@ export async function nifToGltf(
       alpha?.threshold,
       stencil?.flags,
       hasNormals,
-      hasUv,
+      uvSets,
     ]);
     const cached = materialCache.get(key);
     if (cached !== undefined) return cached;
@@ -139,20 +147,35 @@ export async function nifToGltf(
         mat?.alpha ?? 1,
       ];
     }
-    if (base && hasUv) {
+    const extras: Record<string, unknown> = {};
+    const set = base ? uvSet(base) : 0;
+    if (base && set < uvSets) {
       const tex = await texture(base.source, base.flags);
-      if (tex !== null) out.pbrMetallicRoughness.baseColorTexture = { index: tex };
+      if (tex !== null) {
+        out.pbrMetallicRoughness.baseColorTexture = set
+          ? { index: tex, texCoord: set }
+          : { index: tex };
+      }
     }
-    if (alpha) {
+    if (decal) {
+      out.alphaMode = "BLEND";
+      extras.layer = "decal";
+    } else if (alpha) {
       if (alpha.flags & 0x1) {
         out.alphaMode = "BLEND";
         // glTF has no additive blending, so record it for the renderer (see docs/formats/nif.md).
-        if (blendFactors(alpha.flags).dst === BlendFactor.ONE) out.extras = { blend: "additive" };
+        if (blendFactors(alpha.flags).dst === BlendFactor.ONE) extras.blend = "additive";
       } else if (alpha.flags & 0x200) {
         out.alphaMode = "MASK";
         out.alphaCutoff = alpha.threshold / 255;
       }
     }
+    if (env && hasNormals) {
+      // glTF has no sphere-mapped reflections either; the renderer adds them (engine materials).
+      const tex = await texture(env.source, env.clamping << 12);
+      if (tex !== null) extras.envMap = { index: tex, mapping: "sphere", blend: "additive" };
+    }
+    if (Object.keys(extras).length) out.extras = extras;
     // Stencil draw mode (bits 10-11): 3 = draw both faces.
     if (stencil && ((stencil.flags >>> 10) & 3) === 3) out.doubleSided = true;
     if (unlit) {
@@ -199,6 +222,7 @@ export async function nifToGltf(
     geomRef: nif.Ref,
     geom: nif.NiGeometry,
     props: Map<string, Block>,
+    env: nif.NiTextureEffect | undefined,
   ): Promise<number | undefined> {
     const override = options.materialOverride?.(geomRef);
     const mesh = meshData(geom.data);
@@ -214,22 +238,38 @@ export async function nifToGltf(
     if (mesh.colors && !ignoreColors) {
       attributes.COLOR_0 = gltf.addFloatAccessor(srgbColorsToLinear(mesh.colors), 4);
     }
-    let uv = mesh.uv;
-    if (uv && override?.uvScale) {
+    let uvSets = mesh.uvSets;
+    if (uvSets[0] && override?.uvScale) {
       const [su, sv] = override.uvScale;
-      uv = uv.map((x, i) => x * (i % 2 === 0 ? su : sv));
+      uvSets = [uvSets[0].map((x, i) => x * (i % 2 === 0 ? su : sv)), ...uvSets.slice(1)];
     }
-    if (uv) attributes.TEXCOORD_0 = gltf.addFloatAccessor(uv, 2);
+    uvSets.forEach((uv, i) => (attributes[`TEXCOORD_${i}`] = gltf.addFloatAccessor(uv, 2)));
 
-    const primitive: GltfPrimitive = {
-      attributes,
-      indices: gltf.addIndexAccessor(mesh.indices, mesh.positions.length / 3 - 1),
-      material:
-        override && uv
-          ? await overrideMaterial(override, mesh.normals !== null)
-          : await material(props, mesh.normals !== null, uv !== null),
-    };
-    gltf.meshes.push({ ...(geom.name ? { name: geom.name } : {}), primitives: [primitive] });
+    const hasNormals = mesh.normals !== null;
+    const indices = gltf.addIndexAccessor(mesh.indices, mesh.positions.length / 3 - 1);
+    const primitives: GltfPrimitive[] = [
+      {
+        attributes,
+        indices,
+        material:
+          override && uvSets.length
+            ? await overrideMaterial(override, hasNormals)
+            : await material(props, hasNormals, uvSets.length, env),
+      },
+    ];
+    // Gamebryo blends decal textures over the base texture, each with its own UV set. glTF has
+    // one base colour texture per material, so each decal becomes a second primitive over the same
+    // vertices, alpha-blended on top (cars carry their number roundels this way).
+    const texturing = props.get("NiTexturingProperty") as nif.NiTexturingProperty | undefined;
+    for (const decal of override ? [] : (texturing?.decals ?? [])) {
+      if (uvSet(decal) >= uvSets.length) continue;
+      primitives.push({
+        attributes,
+        indices,
+        material: await material(props, hasNormals, uvSets.length, env, decal),
+      });
+    }
+    gltf.meshes.push({ ...(geom.name ? { name: geom.name } : {}), primitives });
     return gltf.meshes.length - 1;
   }
 
@@ -246,13 +286,34 @@ export async function nifToGltf(
       positions: d.vertices,
       normals: d.normals,
       colors: d.colors,
-      uv: d.uvSets[0] ?? null,
+      uvSets: d.uvSets,
       indices:
         d.type === "NiTriStripsData" ? stripsToTriangles(d.strips) : Uint32Array.from(d.triangles),
     };
   }
 
-  async function visit(ref: nif.Ref, inherited: Map<string, Block>): Promise<number | undefined> {
+  /** The environment map applied by a node's `effects` list, if any. */
+  function environmentEffect(refs: readonly nif.Ref[]): nif.NiTextureEffect | undefined {
+    for (const ref of refs) {
+      const e = block(ref);
+      if (e?.type !== "NiTextureEffect" || nif.isUnknown(e)) continue;
+      const effect = e as nif.NiTextureEffect;
+      if (!effect.switchState) continue;
+      if (effect.textureType !== nif.TextureEffectType.ENVIRONMENT_MAP) continue;
+      if (effect.coordGen !== nif.CoordGenType.SPHERE_MAP) {
+        warnings.push(`environment map with coordinate generation ${effect.coordGen} not exported`);
+        continue;
+      }
+      return effect;
+    }
+    return undefined;
+  }
+
+  async function visit(
+    ref: nif.Ref,
+    inherited: Map<string, Block>,
+    inheritedEnv?: nif.NiTextureEffect,
+  ): Promise<number | undefined> {
     const b = block(ref);
     if (!b || nif.isUnknown(b)) return undefined;
     if (!("translation" in b)) return undefined; // not an NiAVObject
@@ -293,8 +354,11 @@ export async function nifToGltf(
     if (av.name) node.name = av.name;
     if (isIdentity(node.matrix!)) delete node.matrix;
 
+    // Dynamic effects apply to the subtree of the node whose effects list names them.
+    const env = ("effects" in av && environmentEffect((av as nif.NiNode).effects)) || inheritedEnv;
+
     if (av.type === "NiTriStrips" || av.type === "NiTriShape") {
-      const mesh = await geometry(ref, av as nif.NiGeometry, props);
+      const mesh = await geometry(ref, av as nif.NiGeometry, props, env);
       if (mesh !== undefined) node.mesh = mesh;
     } else if ("children" in av) {
       const n = av as nif.NiNode;
@@ -304,7 +368,7 @@ export async function nifToGltf(
         children = children.slice(n.switchIndex ?? 0, (n.switchIndex ?? 0) + 1);
       const childIndices: number[] = [];
       for (const c of children) {
-        const ci = await visit(c, props);
+        const ci = await visit(c, props, env);
         if (ci !== undefined) childIndices.push(ci);
       }
       if (childIndices.length) node.children = childIndices;
@@ -334,8 +398,13 @@ interface MeshData {
   positions: Float32Array;
   normals: Float32Array | null;
   colors: Float32Array | null;
-  uv: Float32Array | null;
+  uvSets: Float32Array[];
   indices: Uint32Array;
+}
+
+/** The UV set a texture slot reads (TexDesc flags bits 0-7). */
+function uvSet(desc: nif.TexDesc): number {
+  return desc.flags & 0xff;
 }
 
 /**
@@ -344,7 +413,6 @@ interface MeshData {
  */
 export function weldPs2Entry(entry: nif.Ps2GeometryEntry): MeshData {
   const n = entry.vertexCount;
-  const uv = entry.uvSets[0] ?? null;
   const remap = new Uint32Array(n);
   const seen = new Map<string, number>();
   const keep: number[] = [];
@@ -357,7 +425,7 @@ export function weldPs2Entry(entry: nif.Ps2GeometryEntry): MeshData {
     if (entry.normals)
       parts.push(entry.normals[i * 3]!, entry.normals[i * 3 + 1]!, entry.normals[i * 3 + 2]!);
     if (entry.colors) for (let k = 0; k < 4; k++) parts.push(entry.colors[i * 4 + k]!);
-    if (uv) parts.push(uv[i * 2]!, uv[i * 2 + 1]!);
+    for (const uv of entry.uvSets) parts.push(uv[i * 2]!, uv[i * 2 + 1]!);
     const key = parts.join(",");
     let index = seen.get(key);
     if (index === undefined) {
@@ -377,7 +445,7 @@ export function weldPs2Entry(entry: nif.Ps2GeometryEntry): MeshData {
     positions: pick(entry.positions, 3)!,
     normals: pick(entry.normals, 3),
     colors: pick(entry.colors, 4),
-    uv: pick(uv, 2),
+    uvSets: entry.uvSets.map((uv) => pick(uv, 2)!),
     indices: entry.triangles.map((i) => remap[i]!),
   };
 }

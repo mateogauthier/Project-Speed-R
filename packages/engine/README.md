@@ -6,5 +6,5 @@ Engine code that isn't specific to Speed Racer.
 - `InputManager`: keyboard and gamepads (standard mapping) mapped to actions, with press edges, controller-family detection and rebinding. Bindings are plain JSON, so they can be saved.
 - `glyphLabel`: button prompts in each controller family's conventions (text for now; CC0 icons later).
 - `ChaseCamera`: follow camera driven by a `cameras.xml` entry.
-- `applyBlendModes`: applies blend modes glTF can't express (additive glows), recorded by the extractor in material extras.
+- `applyMaterialExtras`: applies material features glTF can't express, recorded by the extractor in material extras: additive glows, decal depth offset and sphere-mapped reflections.
 - **Planned:** audio (WebAudio) and renderer helpers.
