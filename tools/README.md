@@ -21,5 +21,5 @@ For one-off investigations, a short script importing `packages/formats/src/index
 `pnpm tsx` works well. `ImHex` covers what these tools don't.
 
 Scripts for Ghidra (headless analysis, exporting functions by string or class) belong here too; see
-[docs/executable/](../docs/executable/README.md#tooling-to-set-up). They must write their output to
+[docs/executable/](../docs/executable/README.md#tooling). They must write their output to
 `re-workspace/` (gitignored), never into tracked folders.

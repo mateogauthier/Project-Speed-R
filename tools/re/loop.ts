@@ -28,10 +28,13 @@ import { decompiled, entryPoints, loadExport, studyOrder, type ExportIndex } fro
 import {
   ANNOTATE_SYSTEM,
   PAGE_SYSTEM,
+  SECTION_SYSTEM,
   annotatePrompt,
+  compactNote,
   ownWordsProblems,
   pagePrompt,
   parseNote,
+  sectionPrompt,
   type CalleeNote,
   type Note,
 } from "./prompts.ts";
@@ -53,6 +56,8 @@ const ANNOTATE_MAX_TOKENS = 8_000;
 const ANNOTATE_RETRY_MAX_TOKENS = 16_000;
 const PAGE_MAX_TOKENS = 24_000;
 const MAX_PAGE_INPUT_TOKENS = 60_000;
+const MAX_SECTION_INPUT_TOKENS = 25_000;
+const SECTION_MAX_TOKENS = 16_000;
 
 const model: ModelConfig = { ...DEFAULT_MODEL, logDir: LOOP_DIR };
 
@@ -208,27 +213,76 @@ async function page(subsystemId: string): Promise<void> {
   const order = studyOrder(index, entries.functions, 2);
   const notes = order
     .map((addr) => ({ addr, stored: readNote(addr) }))
-    .filter((x) => x.stored?.status === "ok" && x.stored.note && x.stored.note.role !== "library")
+    .filter((x) => x.stored?.status === "ok" && x.stored.note)
     .map((x) => ({ addr: x.addr, note: x.stored!.note! }));
-  let prompt = pagePrompt(subsystem.title, notes);
-  if (estimateTokens(prompt) > MAX_PAGE_INPUT_TOKENS) {
-    throw new Error(
-      `notes too long for one page prompt (${estimateTokens(prompt)} tokens); split the subsystem`,
-    );
+  const game = notes
+    .filter((n) => n.note.role === "game")
+    .sort((a, b) => parseInt(a.addr, 16) - parseInt(b.addr, 16));
+  const helpers = notes.filter((n) => n.note.role !== "game" && n.note.role !== "library");
+  const startedAt = new Date();
+  mkdirSync(DRAFTS_DIR, { recursive: true });
+
+  // 1. Condense the game notes in address-ordered groups that fit one prompt each.
+  const groups: string[][] = [[]];
+  let size = 0;
+  for (const { addr, note } of game) {
+    const text = compactNote(addr, note);
+    if (size + estimateTokens(text) > MAX_SECTION_INPUT_TOKENS && groups.at(-1)!.length) {
+      groups.push([]);
+      size = 0;
+    }
+    groups.at(-1)!.push(text);
+    size += estimateTokens(text);
   }
-  await checkpoint(LOOP_DIR, new Date(), log);
-  log(`page ${subsystem.id}: ${notes.length} notes, ~${estimateTokens(prompt)} tokens`);
-  let reply = await ask(model, `page-${subsystem.id}`, PAGE_SYSTEM, prompt, PAGE_MAX_TOKENS);
+  log(
+    `page ${subsystem.id}: ${game.length} game notes in ${groups.length} group(s), ${helpers.length} helpers`,
+  );
+  const sections: string[] = [];
+  for (const [i, group] of groups.entries()) {
+    await checkpoint(LOOP_DIR, startedAt, log);
+    const text = await writeChecked(
+      `section-${subsystem.id}-${i + 1}`,
+      SECTION_SYSTEM,
+      sectionPrompt(subsystem.title, i + 1, groups.length, group),
+      SECTION_MAX_TOKENS,
+    );
+    writeFileSync(join(DRAFTS_DIR, `${subsystem.id}-section-${i + 1}.md`), text);
+    sections.push(text);
+  }
+
+  // 2. The page, from the sections only.
+  const prompt = pagePrompt(subsystem.title, sections, helpers);
+  if (estimateTokens(prompt) > MAX_PAGE_INPUT_TOKENS) {
+    throw new Error(`sections too long for one page prompt (${estimateTokens(prompt)} tokens)`);
+  }
+  await checkpoint(LOOP_DIR, startedAt, log);
+  const pageText = await writeChecked(`page-${subsystem.id}`, PAGE_SYSTEM, prompt, PAGE_MAX_TOKENS);
+  const out = join(DRAFTS_DIR, `${subsystem.id}.md`);
+  writeFileSync(out, pageText);
+  log(`page ${subsystem.id}: draft at ${out}`);
+}
+
+/** One model call for prose, retried once with the problems if it carries decompiler output. */
+async function writeChecked(
+  label: string,
+  system: string,
+  prompt: string,
+  maxTokens: number,
+): Promise<string> {
+  let reply = await ask(model, label, system, prompt, maxTokens);
   let problems = ownWordsProblems(reply.content);
-  if (problems.length) {
-    prompt += `\n\nYour previous draft had these problems; rewrite the whole page without them:\n- ${problems.join("\n- ")}`;
-    reply = await ask(model, `page-${subsystem.id}-retry`, PAGE_SYSTEM, prompt, PAGE_MAX_TOKENS);
+  if (problems.length || reply.finish === "length") {
+    const why = reply.finish === "length" ? ["the reply was cut off; be more concise"] : problems;
+    const retry = `${prompt}\n\nYour previous reply had these problems; write it again without them:\n- ${why.join("\n- ")}`;
+    reply = await ask(model, `${label}-retry`, system, retry, maxTokens);
     problems = ownWordsProblems(reply.content);
   }
-  mkdirSync(DRAFTS_DIR, { recursive: true });
-  const out = join(DRAFTS_DIR, `${subsystem.id}.md`);
-  writeFileSync(out, reply.content);
-  log(`page ${subsystem.id}: draft at ${out} (${reply.finish}, problems: ${problems.length})`);
+  log(
+    `${label}: ${reply.promptTokens}+${reply.completionTokens} tok, ${(reply.ms / 1000).toFixed(0)} s, ${reply.finish}, problems ${problems.length}`,
+  );
+  if (problems.length)
+    throw new Error(`${label} still carries decompiler output: ${problems.slice(0, 3).join("; ")}`);
+  return reply.content;
 }
 
 function survey(subsystemId: string, args: string[]): void {

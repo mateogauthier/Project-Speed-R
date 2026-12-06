@@ -151,9 +151,42 @@ The page is Markdown and follows this outline:
 Write for the engineers who will implement it in TypeScript. Prefer precise formulas and units over prose.
 Reply with the Markdown only.`;
 
-export function pagePrompt(title: string, notes: { addr: string; note: Note }[]): string {
-  const body = notes
-    .map(({ addr, note }) => `### ${addr} ${note.name}\n${JSON.stringify(note)}`)
-    .join("\n\n");
-  return `Subsystem: ${title}\nNotes on its functions (leaves first):\n\n${body}`;
+/** A game function's note without the parts the page doesn't need. */
+export function compactNote(addr: string, note: Note): string {
+  const { role: _role, calls: _calls, inputs: _inputs, outputs: _outputs, ...rest } = note;
+  return `### ${addr} ${note.name}\n${JSON.stringify(rest)}`;
+}
+
+export const SECTION_SYSTEM = `${CONTEXT}
+
+You condense notes that other analysts wrote about a group of related functions into one section of working notes.
+You never see the original code, only the notes. ${OWN_WORDS}
+Keep every concrete fact: struct offsets and their meaning, constants, setting keys, formulas, the order of operations,
+function addresses. Drop repetition. Group by object or task. Mark what the notes say is uncertain.
+Reply with Markdown only: a "## <topic>" heading, then bullet lists and small tables.`;
+
+export function sectionPrompt(title: string, part: number, parts: number, notes: string[]): string {
+  return `Subsystem: ${title} — group ${part} of ${parts} (functions in address order, so neighbours tend to belong to the same class)\n\n${notes.join("\n\n")}`;
+}
+
+/**
+ * The page is written from the condensed sections, plus one line per helper (framework,
+ * library or unknown role) so the model knows what the game code relies on.
+ */
+export function pagePrompt(
+  title: string,
+  sections: string[],
+  helpers: { addr: string; note: Note }[],
+): string {
+  const brief = helpers
+    .map(({ addr, note }) => `- ${addr} ${note.name}: ${note.summary}`)
+    .join("\n");
+  return `Subsystem: ${title}
+
+Condensed notes on its game functions:
+
+${sections.join("\n\n")}
+
+Helpers they call (framework and utilities; mention only where they matter):
+${brief}`;
 }

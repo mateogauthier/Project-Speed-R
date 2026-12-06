@@ -35,7 +35,8 @@ export const SUBSYSTEMS: Subsystem[] = [
       "MabCameraUpdater",
     ],
     settingsFiles: ["game/cameras.xml"],
-    ignoreKeys: ["name", "mode", "object_id"],
+    // env_interfaces is a generic serialisation key; it pulls in framework code, not camera code.
+    ignoreKeys: ["name", "mode", "object_id", "env_interfaces"],
     page: "docs/executable/camera.md",
   },
   {
