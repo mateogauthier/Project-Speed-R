@@ -9,8 +9,11 @@ import * as THREE from "three";
 import {
   autopilotSteer,
   createTrackWorld,
+  gridSlot,
+  Race,
   loadRapier,
   Simulation,
+  STEP,
   TrackGuide,
   Vehicle,
   vehicleTuning,
@@ -110,4 +113,47 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
       1e-6,
     );
   });
+});
+
+describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
+  it("races two cars from the grid to the finish on every layout", async () => {
+    const rapier = await loadRapier();
+    const tuning = vehicleTuning(
+      parseGameSettings(readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8")),
+    );
+    for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
+      const physicsDir = resolve(PS2, "tracks", track, "physics");
+      const environment = readdirSync(physicsDir).map((f) =>
+        decodePhysics(parseXds(readFileSync(resolve(physicsDir, f)))),
+      );
+      for (const variant of ["short", "medium", "long"]) {
+        const road = resolve(ROOT, `extracted/assets/tracks/${track}/geo/fwd_${variant}.glb`);
+        const world = createTrackWorld(rapier, [glbTriangles(readFileSync(road))], environment);
+        const guide = TrackGuide.fromLayout(layout(track), variant);
+        const cars = [0, 1].map((slot) => {
+          const { index, lateral } = gridSlot(guide, slot);
+          return new Vehicle(rapier, world, tuning, guide, {
+            startIndex: index,
+            startLateral: lateral,
+          });
+        });
+        const sim = new Simulation(world, cars);
+        const race = new Race(guide, cars, { laps: 1 });
+        const idle = { throttle: 0, brake: 0, steer: 0, boost: false };
+        for (let i = 0; i < 60 * 480 && race.phase !== "finished"; i++) {
+          sim.step((car) =>
+            race.canDrive(car)
+              ? { throttle: 1, brake: 0, steer: autopilotSteer(car), boost: false }
+              : idle,
+          );
+          race.step(STEP);
+        }
+        const label = `${track} ${variant}`;
+        expect(race.phase, label).toBe("finished");
+        // The simple line follower leaves the road now and then; each time it's put back.
+        for (const car of cars) expect(car.state.respawns, label).toBeLessThan(15);
+        world.free();
+      }
+    }
+  }, 300_000);
 });

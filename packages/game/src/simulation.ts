@@ -20,10 +20,19 @@ export class Simulation {
     world.timestep = STEP;
   }
 
-  advance(frameSeconds: number, controls: (vehicle: Vehicle) => VehicleControls): number {
+  /**
+   * Runs as many fixed steps as `frameSeconds` covers, calling `afterStep` after each (race
+   * logic, say, so it advances in step with the physics).
+   */
+  advance(
+    frameSeconds: number,
+    controls: (vehicle: Vehicle) => VehicleControls,
+    afterStep?: () => void,
+  ): number {
     this.accumulator = Math.min(this.accumulator + frameSeconds, STEP * MAX_STEPS);
     while (this.accumulator >= STEP) {
       this.step(controls);
+      afterStep?.();
       this.accumulator -= STEP;
     }
     return this.accumulator / STEP;

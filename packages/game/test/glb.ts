@@ -14,13 +14,24 @@ interface Gltf {
     rotation?: number[];
     scale?: number[];
   }[];
-  meshes: { primitives: { attributes: { POSITION: number }; indices?: number; mode?: number }[] }[];
+  meshes: {
+    primitives: {
+      attributes: { POSITION: number };
+      indices?: number;
+      mode?: number;
+      material?: number;
+    }[];
+  }[];
+  materials?: { name?: string }[];
   accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[];
   bufferViews: { byteOffset?: number; byteLength: number }[];
 }
 
-/** World-space triangles of a GLB (triangle-list primitives only), for tests without three's loader. */
-export function glbTriangles(glb: Uint8Array): CollisionMesh {
+/**
+ * World-space triangles of a GLB (triangle-list primitives only), for tests without three's loader.
+ * `material` keeps only primitives whose material name passes.
+ */
+export function glbTriangles(glb: Uint8Array, material?: (name: string) => boolean): CollisionMesh {
   const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
   const jsonLength = view.getUint32(12, true);
   const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength))) as Gltf;
@@ -51,6 +62,7 @@ export function glbTriangles(glb: Uint8Array): CollisionMesh {
     const world = parent.clone().multiply(local);
     for (const p of node.mesh === undefined ? [] : json.meshes[node.mesh]!.primitives) {
       if ((p.mode ?? 4) !== 4) continue;
+      if (material && !material(json.materials?.[p.material ?? -1]?.name ?? "")) continue;
       const pos = read(p.attributes.POSITION);
       const base = positions.length / 3;
       for (let i = 0; i < pos.length; i += 3) {

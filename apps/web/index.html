@@ -13,12 +13,13 @@
     <div id="hud" hidden>
       <div id="speed"><span id="speed-value">0</span><small>km/h</small></div>
       <div id="progress"></div>
+      <div id="banner" aria-live="assertive"></div>
       <div id="prompts" aria-label="Controls"></div>
     </div>
 
     <div id="menu" class="overlay">
       <form id="setup" class="panel">
-        <h1>Speed-R <small>drivable prototype</small></h1>
+        <h1>Speed-R <small>prototype</small></h1>
         <div class="field">
           <label for="track">Track</label>
           <select id="track"></select>
@@ -44,8 +45,18 @@
             <option value="4">4</option>
           </select>
         </div>
+        <div class="field">
+          <label for="laps">Laps</label>
+          <select id="laps">
+            <option value="1">1</option>
+            <option value="2" selected>2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+        </div>
         <div class="buttons">
-          <button id="start" type="submit">Drive</button>
+          <button id="start" type="submit">Race</button>
           <button id="open-controls" type="button">Controls</button>
         </div>
         <p id="device" class="muted"></p>
@@ -57,12 +68,25 @@
         <h2>Paused</h2>
         <div class="buttons vertical">
           <button id="resume" type="button">Resume</button>
+          <button id="restart" type="button">Restart race</button>
           <button id="pause-controls" type="button">Controls</button>
           <button id="quit" type="button">Change track or car</button>
         </div>
       </div>
     </div>
 
+    <div id="results" class="overlay" hidden>
+      <div class="panel">
+        <h2 id="results-title">Finished</h2>
+        <table id="lap-times">
+          <tbody></tbody>
+        </table>
+        <div class="buttons vertical">
+          <button id="again" type="button">Race again</button>
+          <button id="results-quit" type="button">Change track or car</button>
+        </div>
+      </div>
+    </div>
     <div id="controls" class="overlay" hidden>
       <div class="panel wide">
         <h2>Controls</h2>

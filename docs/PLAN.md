@@ -191,12 +191,14 @@ Each phase ends with a demo you can check.
 - [ ] Start reverse engineering handling: in Ghidra, find the code that reads the vehicle XML keys. The tag strings are good anchors. Compare behavior frame-by-frame against PCSX2 or Dolphin, and use the `.rpl` replays as reference.
 - [x] Car colours: they're in each car's own textures (no runtime tint; the Mach 6 is white). Fixed along the way: all 24 car models are selectable (the Mach 7 has no PS2 model), PS2 texture alpha is decoded in the PS2 range for every texture, and additive glows render as glows.
 - [x] Car decals and reflections: number roundels (decal slot, UV set 1) and the sphere-mapped environment map on the body and windscreen. See [formats/nif.md](formats/nif.md).
-- [ ] Remaining: sliding, drifting and grinding; start line and grid positions; test with physical controllers.
+- [x] Start line and grid positions: the line is at the start of each layout's first piece, where the painted grid ends. See [race-flow.md](race-flow.md).
+- [ ] Remaining: sliding, drifting and grinding; test with physical controllers.
 - **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller. ✅ Playable with `pnpm web` (handling still approximate; controller prompts not yet tested on hardware).
 
 ### Phase 3 — The game
 
-- [ ] Race flow: grid start, laps and checkpoints from the `.trk` data, finish, results.
+- [x] Race flow: grid start, countdown, laps and timing, wrong-way warning, finish and results; cars stranded off the road are put back. Our own rules where the original's are unknown; see [race-flow.md](race-flow.md).
+- [ ] Race rules from the executable (lap count, grid, checkpoints), reverse layouts and mirror mode.
 - [ ] Boost bar, health bar, and the car-fu moves (spins, side attacks, torpedo) per the settings XML.
 - [ ] AI opponents driven by `ai_settings_*.xml`.
 - [ ] HUD and menus built from the disc's UI images, rebuilt in HTML/canvas for any aspect ratio.
