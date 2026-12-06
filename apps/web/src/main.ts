@@ -40,6 +40,7 @@ import {
   formatRaceTime,
   gridSlot,
   loadRapier,
+  measureRoadEdges,
   physicsFromJson,
   Race,
   Simulation,
@@ -241,6 +242,10 @@ async function start(setup: Setup): Promise<void> {
     const physicsWorld = createTrackWorld(rapier, roadMeshes, physics);
 
     const guide = TrackGuide.fromLayout(layout, setup.layout);
+    status.textContent = "Measuring the road…";
+    await nextFrame();
+    physicsWorld.step(); // builds the query structures; nothing moves yet
+    const edges = measureRoadEdges(rapier, physicsWorld, guide);
     const bounds = new THREE.Box3().setFromObject(carModel);
     // From pole position on the grid, or (debugging) from `at` metres along the lap.
     const start = startAt
@@ -262,6 +267,7 @@ async function start(setup: Setup): Promise<void> {
         rideHeight: Math.max(0.1, -bounds.min.y),
         startIndex: start.index,
         startLateral: start.lateral,
+        edges,
       },
     );
     scene.add(carModel);
@@ -481,6 +487,7 @@ $("results-quit").addEventListener("click", quit);
 
 const progress = $("progress");
 const speedValue = $("speed-value");
+const grind = $("grind");
 let last = performance.now();
 
 let loopError: string | undefined;
@@ -532,6 +539,7 @@ function frameUpdate(now: number): void {
       session.chase.update(dt, view);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
+      grind.hidden = !state.grinding;
       updateRaceHud(race);
     }
   }

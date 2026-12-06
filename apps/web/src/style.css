@@ -162,6 +162,19 @@ td button.listening {
   color: var(--muted);
 }
 
+#grind {
+  position: absolute;
+  right: 28px;
+  bottom: 80px;
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  background: rgb(255 170 0 / 0.85);
+  color: #000;
+}
+
 #banner {
   position: absolute;
   left: 50%;
