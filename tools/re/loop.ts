@@ -202,8 +202,17 @@ async function annotate(subsystemId: string, args: string[]): Promise<void> {
     const code = f ? decompiled(index, f) : null;
     return !!code && settingFields(code, entries.fields).length > 0;
   };
+  // --only a,b: just these functions. The settings loaders are skipped: their field map is read
+  // mechanically, and they are too long to annotate.
+  const only = args.includes("--only")
+    ? new Set(args[args.indexOf("--only") + 1]!.split(","))
+    : null;
+  const loaders = new Set(entries.loaders ?? []);
   const todo = order.filter(
-    (a) => redo || readNote(a)?.status !== "ok" || (redoFields && usesFields(a)),
+    (a) =>
+      !loaders.has(a) &&
+      (!only || only.has(a)) &&
+      (redo || only || readNote(a)?.status !== "ok" || (redoFields && usesFields(a))),
   );
   log(
     `annotate ${subsystem.id}: ${order.length} functions in scope, ${todo.length} to do, max ${max}`,

@@ -81,6 +81,8 @@ export interface EntryPoints {
   functions: string[];
   /** For subsystems with `fieldEntries`: the loaded settings by struct offset. */
   fields?: Map<number, string>;
+  /** The settings loaders those fields come from (mapped mechanically, not worth annotating). */
+  loaders?: string[];
 }
 
 export function entryPoints(
@@ -111,12 +113,14 @@ export function entryPoints(
   });
   const functions = new Set([...direct, ...virtualNeighbours(index, direct)]);
   let fields: Map<number, string> | undefined;
+  let loaders: string[] | undefined;
   if (subsystem.fieldEntries) {
     const found = fieldReaders(index, direct, keys);
     fields = found.fields;
+    loaders = found.loaders;
     for (const a of found.readers) functions.add(a);
   }
-  return { matches, functions: [...functions].sort(), fields };
+  return { matches, functions: [...functions].sort(), fields, loaders };
 }
 
 /** A settings loader is an entry function that reads at least this many of the subsystem's keys. */
@@ -163,7 +167,7 @@ export function fieldReaders(
   index: ExportIndex,
   entries: string[],
   keys: Set<string>,
-): { fields: Map<number, string>; readers: string[] } {
+): { fields: Map<number, string>; readers: string[]; loaders: string[] } {
   const keyAt = new Map(
     index.strings.filter((s) => keys.has(s.value)).map((s) => [s.addr, s.value]),
   );
@@ -195,7 +199,8 @@ export function fieldReaders(
     )
       readers.push(f.addr);
   }
-  return { fields, readers };
+  const loaderAddrs = [...loaders.keys()].map((l) => l.toString(16).padStart(8, "0"));
+  return { fields, readers, loaders: loaderAddrs };
 }
 
 /** Entry functions closer than this belong to the same compilation unit. */

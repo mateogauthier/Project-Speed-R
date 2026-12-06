@@ -30,6 +30,9 @@ maths, memory, the framework). Name and describe the function for what IT does; 
 when the code clearly belongs to it.
 ${OWN_WORDS}
 If something is unclear, say so in "questions" instead of guessing; mark guesses with confidence "low".
+Decompiler idioms on this MIPS target: "(int)a * (uint)(cond) | (int)b * (uint)(!cond)" (also with 0x3f800000 for 1.0)
+is a branchless select of float BITS, i.e. "cond ? a : b" on floats, not a conversion to integer. So
+"(int)x * (uint)(0.0 < x)" is max(x, 0), and a pair of them is a clamp.
 
 Reply with ONLY one JSON object, no markdown fences, with exactly these keys:
 {"name": string,            // a descriptive name you propose, e.g. "VehicleCamera_updateLag"
