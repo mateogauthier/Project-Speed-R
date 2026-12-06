@@ -14,8 +14,8 @@ formats: openIso9660 ──► DATA/PS2.ZIP ──► openZip ──► entries 
    │             │
    │             └─ extractor: nifToGltf ─► .glb   (+ track road textures via trackMaterials:
    │                                                 .trk segment records + resources.xml)
-   │                   ▲ optional Wii upgrade layer (wiiTextureLayer): matching, larger
-   │                     textures from the operator's Wii data archive (wii_wiics.zip)
+   │                   ▲ optional Wii upgrade layer (wiiUpgradeLayer): Wii player car models
+   │                     and matching, larger textures from the operator's Wii data archive
    ├─ *.xds ─► parseXds ─► object tree ─► extractor: .xds.json (generic) + typed JSON
    │                                                 (game/tracks.json, game/vehicles.json,
    │                                                  tracks/tNN/layout.json + layout_lines.glb,
@@ -38,7 +38,7 @@ extracted/assets/  + manifest.json               gitignored; served by the opera
 | Package              | Role                                                                                                                                | Depends on             | Runs in                                                             |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
 | `@speed-r/formats`   | Parsers: ISO9660, zip, PNG encoder, NIF (+ PS2 and Wii textures, geometry streamer, track blocks), TGA/DDS/BMP, XDS, manifest types | —                      | Node and browser (no DOM/Node APIs)                                 |
-| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, Wii texture upgrade layer, CLI (`pnpm extract`, `pnpm cli`)   | formats                | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
+| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, Wii upgrade layer, CLI (`pnpm extract`, `pnpm cli`)           | formats                | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
 | `@speed-r/engine`    | `AssetSource` / `HttpAssetSource`, input (keyboard, gamepads, rebinding), button prompts, chase camera, material extras             | formats, three         | browser (input logic testable in Node)                              |
 | `@speed-r/game`      | Track guide, Rapier world and colliders, vehicle handling, fixed-step simulation, autopilot                                         | formats, three, Rapier | Node and browser                                                    |
 | `apps/viewer`        | Model browser (Vite + three.js)                                                                                                     | engine, formats        | browser; dev server on localhost                                    |
@@ -66,7 +66,7 @@ Each package exports its TypeScript source directly (`"exports": "./src/index.ts
 | Collision shapes                        | `packages/formats/src/xds-physics.ts`; overlays in `packages/extractor/src/physics-debug.ts`                                                          |
 | Name the fields of an XDS file          | `pnpm tool:xds tree <file>`, then a decoder in `packages/formats/src/xds-registries.ts`, wired into `XDS_DECODERS` in `packages/extractor/src/ps2.ts` |
 | New output written during extraction    | `packages/extractor/src/ps2.ts`                                                                                                                       |
-| Wii texture upgrades                    | `packages/extractor/src/wii-textures.ts`; decoders in `packages/formats/src/nif/gx-texture.ts` and `image-files.ts`                                   |
+| Wii upgrades (car models, textures)     | `packages/extractor/src/wii-upgrade.ts`; decoders in `packages/formats/src/nif/gx-texture.ts` and `image-files.ts`                                    |
 | Viewer features                         | `apps/viewer/src/main.ts`                                                                                                                             |
 | Handling                                | `packages/game/src/vehicle.ts` (keys read in `tuning.ts`); see [vehicle-physics.md](vehicle-physics.md)                                               |
 | Controls, prompts                       | `packages/engine/src/input.ts`, `glyphs.ts`                                                                                                           |
