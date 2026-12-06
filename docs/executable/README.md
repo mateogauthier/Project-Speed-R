@@ -2,7 +2,7 @@
 
 The project's gameplay will be rebuilt from the original game's own logic, read from the PS2 executable with Ghidra. That covers driving, grinding, the camera, race rules, AI and car-fu. This folder holds what we learn: one page per subsystem, describing the behaviour in our own words. The TypeScript in `packages/game` and `packages/engine` is then written from those pages. See [../decisions.md](../decisions.md) (2026-12-06) for why.
 
-**Status:** tooling in place (2026-12-06): headless analysis, a full export and a local-model loop that annotates functions and drafts pages (see [Tooling](#tooling)). The camera is the pilot. No subsystem page is finished yet. This page records what we know so far, the rules, the tooling and the order of work.
+**Status:** tooling in place (2026-12-06): headless analysis, a full export and a local-model loop that annotates functions and drafts pages (see [Tooling](#tooling)). Pages: [camera.md](camera.md) (pilot, implemented) and [vehicle-handling.md](vehicle-handling.md) (field map only). This page records what we know so far, the rules, the tooling and the order of work.
 
 ## Rules
 
@@ -55,7 +55,7 @@ Measured on the first run (2026-12-06): 14,508 functions, 14,389 decompiled with
 
 A local model (any OpenAI-compatible endpoint; `RE_MODEL_URL`, `RE_MODEL`) does the bulk reading, text in and text out. It gets no tools: the loop reads and writes the files, all inside `re-workspace/loop/`.
 
-1. **`survey <subsystem>`** lists the entry points (functions using the subsystem's class names or settings keys, plus uncalled functions next to them, which are likely virtual methods) and the functions to study, leaves first. Library code and helpers called from many places are skipped. Subsystems are defined in `tools/re/subsystems.ts`.
+1. **`survey <subsystem>`** lists the entry points (functions using the subsystem's class names or settings keys, plus uncalled functions next to them, which are likely virtual methods) and the functions to study, leaves first. Library code and helpers called from many places are skipped. Subsystems are defined in `tools/re/subsystems.ts`. With `fieldEntries`, the functions that read the fields a settings loader fills count as entry points too, which is how the handling code is found ([vehicle-handling.md](vehicle-handling.md#how-the-code-was-found)).
 2. **`annotate <subsystem>`** sends one decompiled function per call and gets back a structured note in our own words (name, summary, fields, constants, settings, steps, confidence, open questions). Notes that carry decompiler names are sent back with the problems listed. Callers see their callees' notes, so later notes build on earlier ones.
 3. **`page <subsystem>`** drafts the subsystem page **from the notes only**, never from the code.
 4. A reviewer checks the draft against the export, fixes it and commits it; the implementation is then written from the page. Code drafted by the model is only run inside `tools/re/sandbox.ts` (bubblewrap: no network, read-only system, a throwaway copy of the repository).
