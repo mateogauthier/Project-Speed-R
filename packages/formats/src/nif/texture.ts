@@ -3,6 +3,7 @@
 
 import type { RgbaImage } from "../png.ts";
 import type { NiPalette, NiPixelData } from "./blocks.ts";
+import { decodeCmpr, decodeRgba8, untileC8 } from "./gx-texture.ts";
 
 /** Base pixel formats (low 16 bits of `pixelFormat`). */
 export const PixelFormat = {
@@ -10,7 +11,14 @@ export const PixelFormat = {
   RGBA: 1,
   PAL: 2,
   PALA: 3,
+  DXT1: 4,
 } as const;
+
+/** `NiPersistentSrcTextureRendererData.platform` of Wii textures (Gamebryo `PlatformID`). */
+export const PLATFORM_WII = 4;
+
+/** `tiling` value of textures stored in the Wii GPU's tiled layouts (see gx-texture.ts). */
+export const TILING_GX = 2;
 
 /**
  * Bit set in `pixelFormat` on PS2-native textures: GS-swizzled pixels and, for 256 colours, the
@@ -45,6 +53,7 @@ export function decodePixelData(
   const base = pixels.pixelFormat & 0xffff;
   const ps2 = (pixels.pixelFormat & PS2_NATIVE_FLAG) !== 0;
   const ps2Alphas = (options.alphaRange ?? (ps2 ? "ps2" : "full")) === "ps2";
+  const gx = pixels.platform === PLATFORM_WII && pixels.tiling === TILING_GX;
 
   switch (base) {
     case PixelFormat.PAL:
@@ -53,7 +62,8 @@ export function decodePixelData(
       const colors = paletteToRgba(palette, ps2, base === PixelFormat.PALA, ps2Alphas);
       const bits = pixels.bitsPerPixel;
       let indices: Uint8Array; // one index per byte
-      if (bits === 8) indices = ps2 ? unswizzle8(src, width, height) : src;
+      if (bits === 8)
+        indices = ps2 ? unswizzle8(src, width, height) : gx ? untileC8(src, width, height) : src;
       else if (bits === 4)
         indices = ps2 ? unswizzle4(src, width, height) : unpack4(src, width * height);
       else throw new Error(`unsupported palette depth ${bits}`);
@@ -72,8 +82,16 @@ export function decodePixelData(
       }
       break;
     case PixelFormat.RGBA:
+      if (gx) {
+        out.set(decodeRgba8(src, width, height));
+        break;
+      }
       out.set(src.subarray(0, width * height * 4));
       if (ps2Alphas) for (let i = 3; i < out.length; i += 4) out[i] = ps2Alpha(out[i]!);
+      break;
+    case PixelFormat.DXT1:
+      if (!gx) throw new Error("DXT1 is only supported in the Wii (GX) layout");
+      out.set(decodeCmpr(src, width, height));
       break;
     default:
       throw new Error(`unsupported pixel format ${pixels.pixelFormat.toString(16)}`);
