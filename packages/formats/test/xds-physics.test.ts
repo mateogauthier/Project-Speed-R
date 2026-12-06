@@ -46,6 +46,24 @@ describe("heightfieldPoint", () => {
     expect(heightfieldPoint(hf, 1, 0)).toEqual([11, 52, 3]);
     expect(heightfieldPoint(hf, 0, 1)).toEqual([1, -48, 23]);
   });
+
+  it("rotates the whole field, position included, about the world origin", () => {
+    const hf: HeightfieldShape = {
+      type: "HEIGHTFIELD",
+      material: "",
+      columns: 2,
+      rows: 2,
+      samples: Int16Array.from([0, 0, 0, 0]),
+      sizeX: 10,
+      sizeZ: 10,
+      heightScale: 1,
+      rotation: [0, Math.PI / 2, 0],
+      position: [5, 0, 0],
+    };
+    // Unrotated, the corner sample is at (5, 0, 0); a quarter turn about Y takes +X to −Z.
+    expect(heightfieldPoint(hf, 0, 0).map((v) => Math.round(v))).toEqual([0, 0, -5]);
+    expect(heightfieldPoint(hf, 1, 0).map((v) => Math.round(v))).toEqual([0, 0, -15]);
+  });
 });
 
 describe.skipIf(!hasPs2Data)("physics files (PS2 game data)", () => {

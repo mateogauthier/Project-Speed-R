@@ -15,7 +15,7 @@ describe("physicsDebugGlb", () => {
         {
           type: "BOX",
           material: "",
-          halfExtents: [1, 2, 3],
+          size: [2, 4, 6],
           rotation: [0.1, 0.2, 0.3],
           position: [0, 0, 0],
         },

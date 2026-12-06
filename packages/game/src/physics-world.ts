@@ -82,10 +82,18 @@ export function createTrackWorld(
 const matrix = new THREE.Matrix4();
 const quaternion = new THREE.Quaternion();
 
-function rotation(r: Vec3): RAPIER.Rotation {
+/** Turns local Y onto local Z (a quarter turn about X). */
+const CAPSULE_TO_Z = new THREE.Quaternion().setFromAxisAngle(
+  new THREE.Vector3(1, 0, 0),
+  Math.PI / 2,
+);
+
+/** The shape's rotation as a quaternion, optionally after a local rotation `pre`. */
+function rotation(r: Vec3, pre?: THREE.Quaternion): RAPIER.Rotation {
   const m = rotationMatrix(r);
   matrix.set(m[0]!, m[1]!, m[2]!, 0, m[3]!, m[4]!, m[5]!, 0, m[6]!, m[7]!, m[8]!, 0, 0, 0, 0, 1);
   quaternion.setFromRotationMatrix(matrix);
+  if (pre) quaternion.multiply(pre);
   return { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w };
 }
 
@@ -93,15 +101,16 @@ function rotation(r: Vec3): RAPIER.Rotation {
 export function shapeCollider(rapier: Rapier, shape: PhysicsShape): RAPIER.ColliderDesc | null {
   switch (shape.type) {
     case "BOX": {
-      const [x, y, z] = shape.halfExtents.map((h) => Math.max(Math.abs(h), 0.01));
+      const [x, y, z] = shape.size.map((s) => Math.max(Math.abs(s) / 2, 0.01));
       return rapier.ColliderDesc.cuboid(x!, y!, z!)
         .setTranslation(...shape.position)
         .setRotation(rotation(shape.rotation));
     }
     case "CAPSULE":
+      // Rapier's capsules lie along Y; the game's lie along local Z.
       return rapier.ColliderDesc.capsule(Math.max(shape.height / 2, 0), shape.radius)
         .setTranslation(...shape.position)
-        .setRotation(rotation(shape.rotation));
+        .setRotation(rotation(shape.rotation, CAPSULE_TO_Z));
     case "SPHERE":
       return rapier.ColliderDesc.ball(shape.radius).setTranslation(...shape.position);
     case "CONVEX":

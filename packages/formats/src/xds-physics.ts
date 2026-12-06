@@ -16,8 +16,8 @@ interface ShapeBase {
 
 export interface BoxShape extends ShapeBase {
   type: "BOX";
-  /** Half extents along the box's local axes. */
-  halfExtents: Vec3;
+  /** Full edge lengths along the box's local axes (not half extents). */
+  size: Vec3;
   /** Euler angles in radians (see `rotationMatrix` for the order). */
   rotation: Vec3;
   position: Vec3;
@@ -26,7 +26,7 @@ export interface BoxShape extends ShapeBase {
 export interface CapsuleShape extends ShapeBase {
   type: "CAPSULE";
   radius: number;
-  /** Length of the cylindrical part, along the local Y axis. */
+  /** Length of the cylindrical part, along the local Z axis. */
   height: number;
   rotation: Vec3;
   position: Vec3;
@@ -52,7 +52,7 @@ export interface HeightfieldShape extends ShapeBase {
   columns: number;
   rows: number;
   /**
-   * Signed 16-bit height samples, row-major (`rows × columns`); world height is
+   * Signed 16-bit height samples, row-major (`rows × columns`); height is
    * `position.y + sample × heightScale` (before rotation). Signed like PhysX heightfield samples:
    * reading them unsigned makes the terrain far rougher.
    */
@@ -105,7 +105,7 @@ export function decodePhysics(file: XdsFile): PhysicsObject {
     const lists = arrays(s);
     switch (type) {
       case "BOX":
-        shapes.push({ type, material, halfExtents: vec(64), rotation: vec(76), position: vec(88) });
+        shapes.push({ type, material, size: vec(64), rotation: vec(76), position: vec(88) });
         break;
       case "CAPSULE":
         shapes.push({
@@ -196,12 +196,18 @@ export function rotationMatrix([x, y, z]: Vec3): number[] {
 
 /** World position of heightfield sample (column `c`, row `r`). */
 export function heightfieldPoint(hf: HeightfieldShape, c: number, r: number): Vec3 {
+  // The position is the grid corner before rotation, and the rotation turns the whole field
+  // (position included) about the world origin; see docs/formats/physics.md.
   const h = hf.samples[r * hf.columns + c]! * hf.heightScale;
-  const local: Vec3 = [(c / (hf.columns - 1)) * hf.sizeX, h, (r / (hf.rows - 1)) * hf.sizeZ];
+  const p: Vec3 = [
+    hf.position[0] + (c / (hf.columns - 1)) * hf.sizeX,
+    hf.position[1] + h,
+    hf.position[2] + (r / (hf.rows - 1)) * hf.sizeZ,
+  ];
   const m = rotationMatrix(hf.rotation);
   return [
-    hf.position[0] + m[0]! * local[0] + m[1]! * local[1] + m[2]! * local[2],
-    hf.position[1] + m[3]! * local[0] + m[4]! * local[1] + m[5]! * local[2],
-    hf.position[2] + m[6]! * local[0] + m[7]! * local[1] + m[8]! * local[2],
+    m[0]! * p[0] + m[1]! * p[1] + m[2]! * p[2],
+    m[3]! * p[0] + m[4]! * p[1] + m[5]! * p[2],
+    m[6]! * p[0] + m[7]! * p[1] + m[8]! * p[2],
   ];
 }
