@@ -24,7 +24,15 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { decompiled, entryPoints, loadExport, studyOrder, type ExportIndex } from "./index.ts";
+import {
+  decompiled,
+  entryPoints,
+  loadExport,
+  studyOrder,
+  tablesOf,
+  type ExportIndex,
+  type Vtable,
+} from "./index.ts";
 import {
   ANNOTATE_SYSTEM,
   PAGE_SYSTEM,
@@ -115,11 +123,34 @@ function settingFields(code: string, fields?: Map<number, string>): string[] {
     .map(([off, key]) => `+0x${off.toString(16)} = ${key}`);
 }
 
+/** Most sibling methods listed per table. */
+const MAX_SIBLINGS = 24;
+
+/** "slot 3 of table 0x005ea2e0 (built by 0x004d05a0); other methods: …", with names from notes. */
+function vtableLines(
+  addr: string,
+  tables: Map<string, { table: Vtable; slot: number }[]>,
+): string[] {
+  return (tables.get(addr) ?? []).slice(0, 3).map(({ table, slot }) => {
+    const role = slot >= 0 ? `slot ${slot} of` : "constructor or destructor of";
+    const siblings = table.methods
+      .map((m, i) => ({ m, i }))
+      .filter(({ m }) => m !== "0" && m !== addr)
+      .slice(0, MAX_SIBLINGS)
+      .map(({ m, i }) => {
+        const n = readNote(m);
+        return `  [${i}] ${m}${n?.note ? ` ${n.note.name}: ${n.note.summary.slice(0, 120)}` : ""}`;
+      });
+    return `- ${role} table 0x${table.addr} (built by ${table.users.join(", ") || "?"}); other methods:\n${siblings.join("\n")}`;
+  });
+}
+
 async function annotateOne(
   index: ExportIndex,
   subsystem: Subsystem,
   addr: string,
   fields?: Map<number, string>,
+  tables?: Map<string, { table: Vtable; slot: number }[]>,
 ): Promise<StoredNote> {
   const f = index.functions.get(addr)!;
   const code = decompiled(index, f) ?? "";
@@ -131,6 +162,7 @@ async function annotateOne(
     callers: f.callers,
     callees: calleeNotes(index, addr),
     fields: settingFields(code, fields),
+    vtables: tables ? vtableLines(addr, tables) : [],
     code: truncateCode(code),
   });
   const stored: StoredNote = {
@@ -217,6 +249,7 @@ async function annotate(subsystemId: string, args: string[]): Promise<void> {
   log(
     `annotate ${subsystem.id}: ${order.length} functions in scope, ${todo.length} to do, max ${max}`,
   );
+  const tables = tablesOf(index);
   const startedAt = new Date();
   let done = 0;
   try {
@@ -224,7 +257,7 @@ async function annotate(subsystemId: string, args: string[]): Promise<void> {
       if (done >= max) break;
       await checkpoint(LOOP_DIR, startedAt, log);
       const t0 = Date.now();
-      const r = await annotateOne(index, subsystem, addr, entries.fields);
+      const r = await annotateOne(index, subsystem, addr, entries.fields, tables);
       done++;
       log(
         `${addr} ${r.status}${r.note ? ` "${r.note.name}" (${r.note.confidence})` : `: ${r.problems?.join("; ")}`} ` +

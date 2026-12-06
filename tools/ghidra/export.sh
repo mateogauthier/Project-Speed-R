@@ -6,6 +6,9 @@
 # re-workspace/ (gitignored); never commit it.
 #
 #   tools/ghidra/export.sh import            create the project and analyse SLUS_218.12 (~2 min)
+#   tools/ghidra/export.sh vtables           find the virtual-method tables, create the methods the
+#                                            analysis missed, write re-workspace/export/vtables.jsonl
+#                                            (changes the project; run before export)
 #   tools/ghidra/export.sh export [--no-decompile]
 #                                            write strings, functions and decompiled C to
 #                                            re-workspace/export/
@@ -32,6 +35,13 @@ import)
 		-processor 'r5900:LE:32:default' \
 		-log "$WS/logs/import.log"
 	;;
+vtables)
+	"$HEADLESS" "$WS/ghidra" "$PROJECT" \
+		-process SLUS_218.12 -noanalysis \
+		-scriptPath "$ROOT/tools/ghidra" \
+		-postScript FindVtables.java "$WS/export" \
+		-log "$WS/logs/vtables.log"
+	;;
 export)
 	shift
 	"$HEADLESS" "$WS/ghidra" "$PROJECT" \
@@ -41,7 +51,7 @@ export)
 		-log "$WS/logs/export.log"
 	;;
 *)
-	sed -n '2,15p' "$0"
+	sed -n '2,18p' "$0"
 	exit 2
 	;;
 esac

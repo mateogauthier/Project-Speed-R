@@ -35,7 +35,7 @@ function fn(addr: string, over: Partial<ExportedFunction> = {}): ExportedFunctio
 }
 
 function index(fns: ExportedFunction[]): ExportIndex {
-  return { dir: "", functions: new Map(fns.map((f) => [f.addr, f])), strings: [] };
+  return { dir: "", functions: new Map(fns.map((f) => [f.addr, f])), strings: [], vtables: [] };
 }
 
 describe("settingKeys", () => {

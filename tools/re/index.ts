@@ -29,10 +29,21 @@ export interface ExportedString {
   fns: string[];
 }
 
+/** A virtual-method table found by tools/ghidra/FindVtables.java. */
+export interface Vtable {
+  addr: string;
+  /** Method addresses in slot order; "0" is an empty (pure) slot. */
+  methods: string[];
+  /** Functions that reference the table: its class's constructors and destructors. */
+  users: string[];
+}
+
 export interface ExportIndex {
   dir: string;
   functions: Map<string, ExportedFunction>;
   strings: ExportedString[];
+  /** Empty when the export has no vtables.jsonl. */
+  vtables: Vtable[];
 }
 
 function readJsonl<T>(path: string): T[] {
@@ -49,7 +60,13 @@ export function loadExport(dir: string): ExportIndex {
   const functions = new Map<string, ExportedFunction>();
   for (const f of readJsonl<ExportedFunction>(join(dir, "functions.jsonl")))
     functions.set(f.addr, f);
-  return { dir, functions, strings: readJsonl<ExportedString>(join(dir, "strings.jsonl")) };
+  const vtablesPath = join(dir, "vtables.jsonl");
+  return {
+    dir,
+    functions,
+    strings: readJsonl<ExportedString>(join(dir, "strings.jsonl")),
+    vtables: existsSync(vtablesPath) ? readJsonl<Vtable>(vtablesPath) : [],
+  };
 }
 
 export function decompiled(index: ExportIndex, f: ExportedFunction): string | null {
@@ -111,7 +128,10 @@ export function entryPoints(
     const f = index.functions.get(a);
     return f && !isLibrary(f);
   });
-  const functions = new Set([...direct, ...virtualNeighbours(index, direct)]);
+  const methods = index.vtables.length
+    ? classMethods(index, direct)
+    : virtualNeighbours(index, direct);
+  const functions = new Set([...direct, ...methods]);
   let fields: Map<number, string> | undefined;
   let loaders: string[] | undefined;
   if (subsystem.fieldEntries) {
@@ -201,6 +221,50 @@ export function fieldReaders(
   }
   const loaderAddrs = [...loaders.keys()].map((l) => l.toString(16).padStart(8, "0"));
   return { fields, readers, loaders: loaderAddrs };
+}
+
+/** A function in more tables than this is a shared base-class method and says nothing about the class. */
+const MAX_SHARED_TABLES = 3;
+
+/** The tables each function appears in, as a method or as a constructor/destructor. */
+export function tablesOf(index: ExportIndex): Map<string, { table: Vtable; slot: number }[]> {
+  const out = new Map<string, { table: Vtable; slot: number }[]>();
+  const add = (a: string, table: Vtable, slot: number) => {
+    if (a === "0") return;
+    const list = out.get(a) ?? [];
+    if (!list.some((e) => e.table === table)) list.push({ table, slot });
+    out.set(a, list);
+  };
+  for (const t of index.vtables) {
+    t.methods.forEach((m, i) => add(m, t, i));
+    for (const u of t.users) add(u, t, -1);
+  }
+  return out;
+}
+
+/**
+ * The virtual methods of the entry functions' classes: every method of a table that an entry
+ * function belongs to (as a method, constructor or destructor), skipping shared base-class
+ * methods and library code.
+ */
+export function classMethods(index: ExportIndex, entries: string[]): string[] {
+  const tables = tablesOf(index);
+  const picked = new Set<Vtable>();
+  for (const e of entries) {
+    const of = tables.get(e) ?? [];
+    if (of.length > MAX_SHARED_TABLES) continue;
+    for (const { table } of of) picked.add(table);
+  }
+  const out = new Set<string>();
+  for (const t of picked) {
+    for (const m of t.methods) {
+      const f = index.functions.get(m);
+      if (m === "0" || !f || f.thunk || isLibrary(f)) continue;
+      if ((tables.get(m)?.length ?? 0) > MAX_SHARED_TABLES) continue;
+      out.add(m);
+    }
+  }
+  return [...out].sort();
 }
 
 /** Entry functions closer than this belong to the same compilation unit. */

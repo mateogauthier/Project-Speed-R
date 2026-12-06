@@ -63,6 +63,8 @@ export function annotatePrompt(args: {
   callees: CalleeNote[];
   /** Settings fields of the object the code touches, from the settings loader. */
   fields?: string[];
+  /** Where the function sits in virtual-method tables, and the other methods there. */
+  vtables?: string[];
   code: string;
 }): string {
   const callees = args.callees.length
@@ -71,13 +73,16 @@ export function annotatePrompt(args: {
   const fields = args.fields?.length
     ? `\nFields of the object that hold settings (struct offset = setting key, read from the settings loader). These names are facts: use them to understand and name what the function does:\n${args.fields.map((f) => `- ${f}`).join("\n")}\n`
     : "";
+  const vtables = args.vtables?.length
+    ? `\nVirtual-method tables (facts from the executable's data; methods of one table belong to one class):\n${args.vtables.join("\n")}\n`
+    : "";
   return `Subsystem being studied: ${args.subsystem}
 Function: ${args.addr} (current label ${args.name})
 Strings it references: ${args.strings.length ? JSON.stringify(args.strings) : "none"}
 Called from: ${args.callers.slice(0, 20).join(", ") || "unknown"}${args.callers.length > 20 ? ` and ${args.callers.length - 20} more` : ""}
 What its callees do (from earlier notes):
 ${callees}
-${fields}
+${fields}${vtables}
 Decompiled code (reference only, do not copy):
 <<<
 ${args.code}
