@@ -13,6 +13,8 @@ The original runs its cars on ODE's QuickStep solver (see [executable/README.md]
 
 Decide once the vehicle code has been read (step 3 in [executable/README.md](executable/README.md#order-of-work)). It depends on how much the game relies on ODE contacts and joints, and how much on its own forces. With option 1, use ODE under its BSD licence so it fits the MIT project.
 
+**What the handling review found (2026-12-06, [executable/vehicle-handling.md](executable/vehicle-handling.md)):** on the road, the cars depend little on the solver. The wheels are rays, not bodies. Suspension, grip, drift, slide, gravity and track following are forces that the game computes and adds to one rigid body, and the steering sets the yaw rate directly. No joints were seen in the functions read. ODE's contacts act only where the body's capsules touch the road, a wall or another car. So option 2 can follow the original closely in normal driving, given the same order of forces and the same tick; collisions are where the two would differ. The contact parameters (`0x0043ae70`) and the road edge aren't read yet, so this stays open until they are. Either way, the physics has to tick as the original does: once per frame, with that frame's `dt`.
+
 ## 2026-12-06: Rebuild the gameplay from the original executable
 
 **Decision:** gameplay (driving, grinding, camera, race rules, AI, car-fu) is reproduced from the original's logic, read from the PS2 executable with Ghidra and checked against the game running in PCSX2. The aim is behaviour that matches the original. Approximations made from setting names are no longer the target.
