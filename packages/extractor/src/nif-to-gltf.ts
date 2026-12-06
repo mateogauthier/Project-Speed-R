@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Project Speed-R contributors
 
-import { encodePng, nif } from "@speed-r/formats";
+import { encodePng, nif, type RgbaImage } from "@speed-r/formats";
 import { GL, GltfBuilder, type GltfMaterial, type GltfPrimitive } from "./gltf.ts";
 
 export interface NifToGltfOptions {
@@ -14,7 +14,18 @@ export interface NifToGltfOptions {
    * road meshes, textured by the track's resource list). Called with the geometry's block index.
    */
   materialOverride?: (geometryRef: nif.Ref) => MaterialOverride | undefined;
+  /**
+   * Replaces a decoded texture before export (the Wii upgrade layer). Returns undefined to keep
+   * the file's own image.
+   */
+  textureOverride?: TextureOverride;
 }
+
+/** Supplies a replacement image for a NIF texture, given its source block and decoded image. */
+export type TextureOverride = (
+  source: nif.NiSourceTexture,
+  image: RgbaImage,
+) => Promise<RgbaImage | undefined>;
 
 /** A material defined outside the NIF file. */
 export interface MaterialOverride {
@@ -72,9 +83,8 @@ export async function nifToGltf(
         const pd = pixels as nif.NiPixelData;
         try {
           const palette = block(pd.palette) as nif.NiPalette | undefined;
-          const png = await encodePng(
-            nif.decodePixelData(pd, palette, { alphaRange: alphaRange(file) }),
-          );
+          const decoded = nif.decodePixelData(pd, palette, { alphaRange: alphaRange(file) });
+          const png = await encodePng((await options.textureOverride?.(src, decoded)) ?? decoded);
           const image = gltf.addImage(png, src.fileName ?? undefined);
           const clamp = (flags >>> 12) & 0xf; // 0: clamp/clamp, 1: clamp S, 2: clamp T, 3: wrap
           const sampler = gltf.addSampler({

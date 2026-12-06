@@ -116,16 +116,21 @@ async function textures(path: string, outDir: string): Promise<void> {
   mkdirSync(outDir, { recursive: true });
   let k = 0;
   for (const b of file.blocks) {
-    if (b.type !== "NiPixelData" || nif.isUnknown(b)) continue;
+    const pixelTypes = ["NiPixelData", "NiPersistentSrcTextureRendererData"];
+    if (!pixelTypes.includes(b.type) || nif.isUnknown(b)) continue;
     const pixels = b as nif.NiPixelData;
-    const image = nif.decodePixelData(
-      pixels,
-      file.blocks[pixels.palette] as nif.NiPalette | undefined,
-      { alphaRange: file.platform === "ps2" ? "ps2" : "full" },
-    );
     const name = `${basename(path).replace(/\.\w+$/, "")}_${k++}_${pixels.pixelFormat.toString(16)}.png`;
-    writeFileSync(join(outDir, name), await encodePng(image));
-    console.log(`${name}  ${image.width}×${image.height}`);
+    try {
+      const image = nif.decodePixelData(
+        pixels,
+        file.blocks[pixels.palette] as nif.NiPalette | undefined,
+        { alphaRange: file.platform === "ps2" ? "ps2" : "full" },
+      );
+      writeFileSync(join(outDir, name), await encodePng(image));
+      console.log(`${name}  ${image.width}×${image.height}`);
+    } catch (err) {
+      console.log(`${name}  ${(err as Error).message}`);
+    }
   }
 }
 

@@ -15,7 +15,8 @@ import {
   type AssetManifestEntry,
   type ByteSource,
 } from "@speed-r/formats";
-import { nifToGltf, type NifToGltfOptions } from "./nif-to-gltf.ts";
+import { nifToGltf, type NifToGltfOptions, type TextureOverride } from "./nif-to-gltf.ts";
+import type { WiiTextureLayer } from "./wii-textures.ts";
 import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
 import { physicsDebugGlb } from "./physics-debug.ts";
 import {
@@ -35,6 +36,8 @@ export interface ExtractPs2Options {
   /** Only process zip entries whose path matches. */
   filter?: (zipPath: string) => boolean;
   onProgress?: (done: number, total: number, path: string) => void;
+  /** Wii upgrade layer: replaces PS2 textures with matching Wii ones (optional). */
+  wii?: WiiTextureLayer;
 }
 
 const DATA_ZIP = "DATA/PS2.ZIP";
@@ -85,13 +88,31 @@ export async function extractPs2(
         const path = resources.get(name);
         const bytes = path ? await readZip(path) : undefined;
         const png = bytes
-          ? await nifTextureToPng(nif.parseNif(bytes, { platform: "ps2" }))
+          ? await nifTextureToPng(
+              nif.parseNif(bytes, { platform: "ps2" }),
+              wiiOverride(path!.toLowerCase()).override,
+            )
           : undefined;
         if (png) textures[role] = png;
       }
     }
     roadTextures.set(trackId, textures);
     return textures;
+  }
+
+  /** The Wii texture override for one PS2 file, counting the textures it replaced. */
+  function wiiOverride(path: string): { override?: TextureOverride; upgraded: () => number } {
+    const wii = options.wii;
+    if (!wii) return { upgraded: () => 0 };
+    let upgraded = 0;
+    return {
+      upgraded: () => upgraded,
+      async override(source, image) {
+        const replacement = await wii.replace(path, source.fileName ?? "", image);
+        if (replacement) upgraded++;
+        return replacement;
+      },
+    };
   }
 
   for (const [i, entry] of entries.entries()) {
@@ -104,7 +125,10 @@ export async function extractPs2(
 
     if (ext === "nif") {
       const parsed = nif.parseNif(data, { platform: "ps2" });
-      const convertOptions: NifToGltfOptions = {};
+      const wii = wiiOverride(relative);
+      const convertOptions: NifToGltfOptions = wii.override
+        ? { textureOverride: wii.override }
+        : {};
       const warnings: string[] = [];
       const trackGeo = /^tracks\/(t\d\d)\/geo\/(.+)\.nif$/i.exec(relative);
       if (trackGeo) {
@@ -138,6 +162,7 @@ export async function extractPs2(
           textures: result.stats.textures,
         },
       };
+      if (wii.upgraded()) item.stats!.wiiTextures = wii.upgraded();
       if (result.warnings.length) item.warnings = result.warnings;
       manifest.entries.push(item);
     } else {
@@ -168,6 +193,7 @@ export async function extractPs2(
     }
   }
   options.onProgress?.(entries.length, entries.length, "");
+  if (options.wii) manifest.upgrades = { wii: { textures: { ...options.wii.outcomes } } };
   return manifest;
 }
 

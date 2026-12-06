@@ -96,5 +96,6 @@ export function isUnknown(block: NifBlock | UnknownBlock | undefined): block is 
   return block !== undefined && "unknown" in block;
 }
 export * from "./texture.ts";
+export * from "./gx-texture.ts";
 export * from "./ps2-geometry.ts";
 export * from "./track.ts";

@@ -539,6 +539,7 @@ function readPixelData(r: NifReader, type: NiPixelData["type"]): NiPixelData {
   if (type === "NiPixelData") {
     numFaces = r.u32();
   } else {
+    r.u32(); // "pad num pixels": a second, smaller size; the data uses numPixels
     numFaces = r.u32();
     platform = r.u32();
   }

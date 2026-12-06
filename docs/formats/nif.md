@@ -100,8 +100,8 @@ entry × entryCount:
 
 **Axes:** the assets come from Maya and are already **Y-up**, right-handed. Cars are long along Z. No axis conversion is needed for glTF.
 
-## Wii differences (not handled yet)
+## Wii differences
 
-- `NiTriStripsData` and `NiPersistentSrcTextureRendererData` don't match the generic layout (3,742 and 718 blocks fail validation).
-- Geometry is in the custom `SRWiiDisplayList` block (GX display lists).
-- Many textures are external `.dds`/`.tga` files next to the models. These are the main value of the Wii upgrade layer and are simple to read.
+- **Textures** (`NiPersistentSrcTextureRendererData`): decoded. The layout has three extra fields after the pixel count, and the pixels use the GX tiled formats. Many other textures are loose `.dds`/`.tga`/`.bmp` files. See [wii-textures.md](wii-textures.md).
+- `NiTriStripsData` doesn't match the generic layout (3,742 blocks fail validation). Not handled yet.
+- Geometry is in the custom `SRWiiDisplayList` block (GX display lists). Not handled yet.
