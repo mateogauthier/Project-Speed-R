@@ -303,8 +303,8 @@ Read. In order:
 9. Unless a car-fu state (`+0x490`) is on:
    1. the boost's opening kick, the [suspension](#suspension-0x004debc0), the [downforce](#downforce-0x004df890), the [boost and speed-up thrust](#boost);
    2. in the state `+0x486` (not identified): a force of −m·min(speed, 20) against the motion, and nothing else of this step;
-   3. otherwise the [brake](#brake-0x004def70), the grind-lock exit (`0x004df0b0`), then either the **grip branch** or the **slide branch**, then the [strafe](#strafe-0x004e0cf0) and the shunt (`0x004ddab0`);
-   4. the road edge: catching (`0x004df420`), impact (`0x004dd830`) and the grind-lock spring. Not described here.
+   3. otherwise the [brake](#brake-0x004def70), the grind-lock exit (`0x004df0b0`), then either the **grip branch** or the **slide branch**, then the [strafe](#strafe-0x004e0cf0) and the shunt (`0x004ddab0`, whose tail is the road edge's [side kick](road-edges.md#side-kick-0x004ddab0));
+   4. the road edge: catching (`0x004df420`), impact (`0x004dd830`) and the grind-lock spring; see [road-edges.md](road-edges.md).
 10. If the accumulated force or torque isn't a finite number, both are cleared.
 
 **Grip branch** (not sliding): [linear friction](#linear-friction-0x004de030), [steering](#steering-0x004dff60), [traction](#traction-0x004dee40), [nose alignment](#nose-alignment), [angular damping](#angular-damping-0x004ddee0), [side friction](#side-friction-0x004de120). If the side friction saturated, the car becomes a drifting car when it was grounded on the previous tick (and `0x004e0e90` runs), or a sliding car otherwise.
@@ -407,7 +407,7 @@ Read. Only while sliding, with a strafe input, no edge lock, and a speed across 
 
 ### Curvature following (`0x004e0ff0`)
 
-Read. Skipped in the air after a jump, further than 30 above or 1 below the track, or with no speed along the track. vd = velocity · track direction.
+Read. Skipped in the air after a jump, while the edge catch holds the car (`+0x4a9`, see [road-edges.md](road-edges.md#edge-catch-0x004df420)), further than 30 above or 1 below the track, or with no speed along the track. vd = velocity · track direction.
 
 - **Vertical**: R = vd · dt / (track pitch over one tick). If −50 < R < 0, R is multiplied by 1.5. Force = m · vd² / R along the next tick's track up. This is the whole centripetal force of the road's vertical curve: it holds the car on crests and through loops.
 - **Sideways**: angle = asin(track side · next tick's track forward); R = vd · dt / angle; force = 0.25 · m · vd² / R along the track side. A quarter of the force needed to follow a bend is given for free.
@@ -530,7 +530,7 @@ For wheel i, with a = −`wheel_offset_h` − `suspension_offset` (the ray's sta
 
 Read: only the loader touches these fields.
 
-`cushion_rate`, `cushion_check_length`, `cushioning_max_dist`, `airguidance_max_distance`, `airguidance_softening`, `friction_lowspeed_resistance`, `sliding_no_fricton_period`, `fix_my_steering_on_time`, `fix_my_steering_tween_time`, `fix_my_steering_align_force` (the flag that would select them, `+0x487`, is never set, which also leaves the one use of `fix_my_steering_dampening` unreachable), `steering_rotation_acceleration`, `steering_rotation_damping`, `steering_min_tween_down_speed`, `steering_max_tween_down_speed`, `steering_min_proportion`. `steering_min_speed` is overwritten with 0.
+`cushion_rate`, `cushion_check_length`, `cushioning_max_dist`, `airguidance_max_distance`, `airguidance_softening`, `friction_lowspeed_resistance`, `sliding_no_fricton_period`, `fix_my_steering_on_time`, `fix_my_steering_tween_time`, `fix_my_steering_align_force` (the flag that would select them, `+0x487`, is never set, which also leaves the one use of `fix_my_steering_dampening` unreachable), `steering_rotation_acceleration`, `steering_rotation_damping`, `steering_min_tween_down_speed`, `steering_max_tween_down_speed`, `steering_min_proportion`. `steering_min_speed` is overwritten with 0. The road edge's `grind_powerbar_modifier`, `grind_critical_angle`, `grinding_rotation_acceleration`, `grind_friction_amount` and `grind_slowdown_factor` aren't used either ([road-edges.md](road-edges.md#settings)).
 
 ## Review notes
 
@@ -541,7 +541,7 @@ Corrected on 2026-12-06, when the code was read again to implement it: a wheel r
 ## Open questions
 
 - **The original's frame rate**, which sets the tick length (see [The tick length](#the-tick-length)).
-- The road edge: catching, impact and grinding (`0x004db200`, `0x004df420`, `0x004dd830`, `0x004d9cd0`, `0x004df0b0`).
+- The road edge: see the open questions of [road-edges.md](road-edges.md#open-questions).
 - The car-fu moves (jump, shunt, quickspin, hyperspin, torpedo). Guided jumps are read: [jumps-and-respawn.md](jumps-and-respawn.md).
 - The road's cross-section profiles, and where the track frame's up comes from: on Onuris's corkscrew (t02) the baked road turns 50–70° further than the spline's up ([vehicle-physics.md](../gameplay/vehicle-physics.md#track-up)). Also how the track follower picks its piece (`0x003ec9c0`, `0x003ecc90`).
 - In the contact callback (`0x0043ae70`): `0x00439c10` and `0x00439d80`.

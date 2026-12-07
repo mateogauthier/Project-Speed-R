@@ -17,6 +17,8 @@ export interface HandlingSettings {
   scale: number;
   /** `vehicle_mass` × scale. */
   mass: number;
+  /** `max_speed_<class>` × scale (`+0x590`), for the speed's share (the grinding cost). */
+  maxSpeed: number;
   /** `physics_shape_box_*` × scale: the box that gives the moments of inertia. */
   box: { width: number; height: number; length: number };
   /** `physics_shape_sphere_radius` and `_y_offset`, × scale: the collision capsules. */
@@ -89,6 +91,20 @@ export interface HandlingSettings {
   /** `grind_u_min`, `grind_u_max`: the strip across the road where a wheel is on the edge. */
   grindUMin: number;
   grindUMax: number;
+  /** `grind_min_speed` × scale: an edge lock ends below twice this speed. */
+  grindMinSpeed: number;
+  /** `grind_edgecatch_wall_strength`, `grind_edgecatch_damping`: the edge catch's sign test. */
+  grindEdgecatchWallStrength: number;
+  grindEdgecatchDamping: number;
+  /** `grindlock_exit_grind_acc`: the push away from the edge after a lock ends. */
+  grindlockExitGrindAcc: number;
+  /** `edge_impact_min_impact_vel`, `edge_impact_decceleration`: an edge impact's speed change. */
+  edgeImpactMinImpactVel: number;
+  edgeImpactDecceleration: number;
+  /** `boostbar_max_grinding_damage`: boost fill lost per second per wheel in the grind strip. */
+  boostbarMaxGrindingDamage: number;
+  /** `strength_damage_multiply`: scales the health an edge lock costs. */
+  strengthDamageMultiply: number;
 
   /** `boost_acceleration_force` × scale. */
   boostAccelerationForce: number;
@@ -159,6 +175,7 @@ export function handlingSettings(s: GameSettings, speedClass: SpeedClass = 1): H
   return {
     scale,
     mass: scaled("vehicle_mass", 150),
+    maxSpeed: maxSpeed * scale,
     box: {
       width: scaled("physics_shape_box_width", 2),
       height: scaled("physics_shape_box_height", 1.4),
@@ -214,6 +231,14 @@ export function handlingSettings(s: GameSettings, speedClass: SpeedClass = 1): H
     zoneTrackalignDampingFactor: n("zone_trackalign_damping_factor", 0),
     grindUMin: n("grind_u_min", 0.1),
     grindUMax: n("grind_u_max", 0.2),
+    grindMinSpeed: scaled("grind_min_speed", 8),
+    grindEdgecatchWallStrength: n("grind_edgecatch_wall_strength", 1000),
+    grindEdgecatchDamping: n("grind_edgecatch_damping", 1),
+    grindlockExitGrindAcc: n("grindlock_exit_grind_acc", 10),
+    edgeImpactMinImpactVel: n("edge_impact_min_impact_vel", 8),
+    edgeImpactDecceleration: n("edge_impact_decceleration", 0),
+    boostbarMaxGrindingDamage: n("boostbar_max_grinding_damage", 0),
+    strengthDamageMultiply: n("strength_damage_multiply", 1),
     boostAccelerationForce: scaled("boost_acceleration_force", 20),
     boostDuration: four(
       (level) => `boost_duration_${level}`,

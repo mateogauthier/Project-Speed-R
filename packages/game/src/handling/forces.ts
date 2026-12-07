@@ -48,11 +48,11 @@ export function gravity(h: Handling): void {
       st.gravityBlend = clamp01((body.speed - max) / (max - s.downforceGravityMinSpeed));
     }
   }
-  // Not normalised, as in the original.
-  const up = WORLD_UP.clone().lerp(st.trackUp, st.gravityBlend);
+  // Not normalised, as in the original; kept for the edge catch (`+0x46c`).
+  const up = st.gravityUp.copy(WORLD_UP).lerp(st.trackUp, st.gravityBlend);
   body.addForce(up, -s.standardGravity * s.mass);
   const wheelsDown = st.wheels.reduce((n, w) => n + (w.grounded ? 1 : 0), 0);
-  if (!st.bodyContact && wheelsDown < 2) body.addForce(up, -s.fakeGravity * s.mass);
+  if (!st.bodyContact && wheelsDown < 2 && !st.edgeLock) body.addForce(up, -s.fakeGravity * s.mass);
 }
 
 /** No spring force when the road is steeper than this to the wheel's axis (cos of the angle). */
@@ -86,10 +86,14 @@ export function suspension(h: Handling): void {
 
 const DOWNFORCE_MIN_SPEED = 0.1;
 
-/** Speed-dependent push onto the road at each wheel (`0x004df890`). */
+/**
+ * Speed-dependent push onto the road at each wheel (`0x004df890`): on the ground, or with a body
+ * contact in the grind strip and none on the roof; never while locked to the edge.
+ */
 export function downforce(h: Handling): void {
   const { settings: s, state: st, body } = h;
-  if (!st.grounded || !(body.speed > DOWNFORCE_MIN_SPEED)) return;
+  if (!(st.stripByBody && !st.roofContact) && !st.grounded) return;
+  if (st.edgeLock || !(body.speed > DOWNFORCE_MIN_SPEED)) return;
   let force = Math.min(s.downforceRate * body.speed, s.downforceMax) * s.mass;
   for (let i = 0; i < 4; i++) {
     // The factor stays for the wheels after an airborne one, as in the original.
@@ -158,7 +162,7 @@ const STEERING_THROTTLE = 0.5;
 export function steering(h: Handling): void {
   const { settings: s, state: st, body } = h;
   let effect = body.speed / STEERING_FULL_SPEED;
-  if (st.wheelInGrindStrip) effect += STEERING_GRIND_STRIP_BONUS;
+  if (st.inStrip) effect += STEERING_GRIND_STRIP_BONUS;
   if (body.speed < STEERING_FULL_SPEED && h.throttle === 0) {
     h.throttle = Math.abs(h.input.steering) * STEERING_THROTTLE;
   }
@@ -310,7 +314,7 @@ export function slideDrag(h: Handling): void {
 export function slideSteering(h: Handling): void {
   const { settings: s, state: st, body } = h;
   const yaw = h.inertia.yaw;
-  const grind = st.wheelInGrindStrip ? 2 : 1;
+  const grind = st.inStrip ? 2 : 1;
   body.addLocalTorque(0, s.slideSteeringAcceleration * h.input.steering * grind * yaw, 0);
   body.addLocalTorque(0, s.slideRealignmentDamping * body.angularVelocity.dot(body.up) * yaw, 0);
   if (st.alignedTime === 0) {
@@ -323,7 +327,7 @@ export function slideSteering(h: Handling): void {
 export function strafe(h: Handling): void {
   const { settings: s, state: st, body } = h;
   const input = h.input.strafe;
-  if (!st.sliding || input === 0) return;
+  if (!st.sliding || st.edgeLock || input === 0) return;
   if (Math.abs(st.trackRight.dot(body.velocity)) > s.strafeMaxSpeed) return;
   body.addForce(st.trackRight, -s.mass * s.strafeAcceleration * input);
   if (st.grounded) {
@@ -342,9 +346,13 @@ const CURVATURE_MAX_RADIUS = 100000;
 const BEND_ASSIST = 0.25;
 const TINY = 1e-6;
 
-/** Holds the car on the track's vertical curve, and helps it round bends (`0x004e0ff0`). */
+/**
+ * Holds the car on the track's vertical curve, and helps it round bends (`0x004e0ff0`). Nothing
+ * while the edge catch holds the car (`+0x4a9`, from the catch's last run).
+ */
 export function curvatureFollowing(h: Handling): void {
   const { settings: s, state: st, body } = h;
+  if (st.edgeCaught) return;
   const height = st.trackUp.dot(body.position.clone().sub(st.trackPoint));
   if (height < CURVATURE_MIN_HEIGHT || height > CURVATURE_MAX_HEIGHT) return;
   const along = body.velocity.dot(st.trackForward);

@@ -2,10 +2,10 @@
 
 How the prototype's gameplay works today: what it reads from the game data, and which parts are our own approximation. Each page names its code and tests.
 
-| Page                                     | Covers                                                                                                                    |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| [vehicle-physics.md](vehicle-physics.md) | The car: how the original's handling is fitted to our physics, and what is still ours (road edges and grinding, respawns) |
-| [race-flow.md](race-flow.md)             | Grid, countdown, laps and timing, wrong way, finish                                                                       |
+| Page                                     | Covers                                                                                                                                       |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| [vehicle-physics.md](vehicle-physics.md) | The car: how the original's handling is fitted to our physics, and what is still ours (the stand-ins for the road profiles, respawn details) |
+| [race-flow.md](race-flow.md)             | Grid, countdown, laps and timing, wrong way, finish                                                                                          |
 
 The camera is rebuilt from the executable: [../executable/camera.md](../executable/camera.md), implemented in `packages/engine/src/chase-camera.ts`. So is the handling: [../executable/vehicle-handling.md](../executable/vehicle-handling.md), implemented in `packages/game/src/handling/`.
 

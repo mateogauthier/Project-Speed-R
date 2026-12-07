@@ -8,3 +8,4 @@ export * from "./state.ts";
 export * from "./forces.ts";
 export * from "./handling.ts";
 export * from "./jump.ts";
+export * from "./edge.ts";

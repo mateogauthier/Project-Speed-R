@@ -50,6 +50,8 @@ export class HandlingBody {
   newAngularVelocity: THREE.Vector3 | null = null;
   /** An orientation the handling set directly this tick (a guided jump), else null. */
   newRotation: THREE.Quaternion | null = null;
+  /** A position the handling set directly this tick (the edge catch, `dBodySetPosition`), else null. */
+  newPosition: THREE.Vector3 | null = null;
 
   /** The body's orientation in the tick's snapshot. */
   readonly rotation = new THREE.Quaternion();
@@ -76,6 +78,7 @@ export class HandlingBody {
     this.newVelocity = null;
     this.newAngularVelocity = null;
     this.newRotation = null;
+    this.newPosition = null;
   }
 
   /**

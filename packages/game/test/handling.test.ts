@@ -87,7 +87,7 @@ class FlatRoadCar {
     const { handling } = this;
     const b = handling.body;
     b.read(this.position, this.rotation, this.velocity, this.angularVelocity);
-    handling.update(DT, { ...idle, ...input }, this.wheels(), false, this.track());
+    handling.update(DT, { ...idle, ...input }, this.wheels(), [], this.track());
     if (b.newVelocity) this.velocity.copy(b.newVelocity);
     if (b.newAngularVelocity) this.angularVelocity.copy(b.newAngularVelocity);
     this.velocity.addScaledVector(b.force, DT / this.settings.mass);

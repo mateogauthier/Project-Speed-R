@@ -10,6 +10,7 @@ import {
   type PhysicsShape,
   type Vec3,
 } from "@speed-r/formats";
+import { RoadSurface } from "./road-u.ts";
 import type { Scenery } from "./scenery.ts";
 
 export type Rapier = typeof RAPIER;
@@ -31,7 +32,21 @@ export function loadRapier(): Promise<Rapier> {
 export interface CollisionMesh {
   positions: Float32Array;
   indices: Uint32Array;
+  /**
+   * The road's texture U per vertex, as exported (glTF `TEXCOORD_0`). It gives the position
+   * across the road that the original's edge code reads (road-u.ts); NaN where a vertex has none.
+   */
+  textureU?: Float32Array;
 }
+
+/** The road surfaces of the worlds made by `createTrackWorld`, for `roadSurface`. */
+const surfaces = new WeakMap<RAPIER.World, RoadSurface>();
+
+/**
+ * The road's surface with its cross-section coordinate `u` (road-u.ts), when the road meshes
+ * given to `createTrackWorld` carried texture U; else undefined.
+ */
+export const roadSurface = (world: RAPIER.World): RoadSurface | undefined => surfaces.get(world);
 
 /**
  * Collision groups: the road surface, the scenery other than terrain, cars' capsules, the two
@@ -64,6 +79,8 @@ export function createTrackWorld(
   scenery: readonly Scenery[] = [],
 ): RAPIER.World {
   const world = new rapier.World({ x: 0, y: 0, z: 0 });
+  const roadU = RoadSurface.fromMeshes(road);
+  if (roadU) surfaces.set(world, roadU);
   const ground = world.createRigidBody(rapier.RigidBodyDesc.fixed());
   for (const mesh of road) {
     if (mesh.indices.length < 3) continue;

@@ -7,13 +7,26 @@
  * produces the forces for one tick. The physics engine is the caller's (see vehicle.ts).
  *
  * Covered: the normal driving path (gravity, suspension, downforce, engine, steering, friction,
- * drift and slide, track following, boost) and guided jumps (jump.ts). Not covered, because the
- * original's code for them isn't read yet: the road edge and grinding, car-fu moves, speed-up
- * pads and the slipstream.
+ * drift and slide, track following, boost), guided jumps (jump.ts) and the road edge with its
+ * grinding (edge.ts). Not covered, because the original's code for them isn't read yet: car-fu
+ * moves, speed-up pads and the slipstream.
  */
 
 import * as THREE from "three";
 import { boxInertia, HandlingBody, type Inertia } from "./body.ts";
+import {
+  edgeBlock,
+  exitPush,
+  grindingBoostCost,
+  hitStateAndArming,
+  lockState,
+  readContacts,
+  readEdges,
+  readWheels,
+  releaseAhead,
+  releaseLock,
+  sideKick,
+} from "./edge.ts";
 import { createEngine, updateEngineSpeed, updateGears, type EngineState } from "./engine.ts";
 import {
   alignForce,
@@ -40,12 +53,11 @@ import {
   createHandlingState,
   type HandlingInput,
   type HandlingState,
+  type RoadContact,
   type TrackFrame,
   type WheelHit,
 } from "./state.ts";
 
-/** A wheel this close to the road's edge (folded `u`) raises the off-road flag. */
-const OFF_ROAD_U = 0.15;
 /** Landing with the nose further than this from the track direction (cos) starts a slide. */
 const LANDING_SLIDE_ALIGNMENT = 0.7;
 /** Half-angles (rad) of the cones around the track direction that end a slide. */
@@ -72,6 +84,8 @@ const BOOST_KICK_SECONDS = 0.2;
 /** The boost bar fills above this speed, by up to `BOOST_FILL_MAX_EXCESS` of speed over it. */
 const BOOST_FILL_SPEED = 55;
 const BOOST_FILL_MAX_EXCESS = 10;
+/** In the hit state the car is braked by its speed, up to this much (`0x004e23f0`). */
+const HIT_BRAKE_MAX = 20;
 
 export class Handling {
   readonly body = new HandlingBody();
@@ -83,6 +97,8 @@ export class Handling {
   dt = 0;
   input: HandlingInput = { throttle: 0, steering: 0, strafe: 0, boost: false, slide: false };
   throttle = 0;
+  /** The human player's car: its hit state ends as soon as the strip locks it (`0x004da120`). */
+  player = true;
 
   constructor(readonly settings: HandlingSettings) {
     this.inertia = boxInertia(settings);
@@ -107,24 +123,38 @@ export class Handling {
 
   /**
    * One tick (`0x004e23f0`). `body.read` must have been called with the body's current state.
-   * Afterwards the body holds the tick's force and torque and any velocity the handling set.
+   * `contacts` are the road contacts of the car's shapes in the last physics step. Afterwards the
+   * body holds the tick's force and torque and any velocity or position the handling set.
    */
   update(
     dt: number,
     input: HandlingInput,
     wheels: readonly WheelHit[],
-    bodyContact: boolean,
+    contacts: readonly RoadContact[],
     track: TrackFrame,
   ): void {
     const { state: st, body } = this;
     this.dt = dt;
     this.input = input;
     this.throttle = input.throttle;
+    // Cleared at the start of each tick (`0x004e1a70`).
+    st.impact = false;
+    st.impactSpeed = 0;
+    st.edgeWreck = false;
+    // `edgeCaught` (`+0x4a9`) isn't cleared here: only the edge catch writes it, so curvature
+    // following reads the value from the last tick the catch ran.
 
     this.readTrack(track);
-    this.readWheels(wheels, bodyContact);
-    st.trackRight.crossVectors(st.trackForward, st.groundNormal).normalize();
+    // The look-ahead comes before the wheels, as in `0x004dc7d0`: its release pushes with the
+    // previous tick's side flag, and the turn side uses the previous tick's `+0x298`.
     this.lookAhead(track);
+    readWheels(this, wheels);
+    readContacts(this, contacts);
+    this.refreshGrounded();
+    readEdges(this, track.backwards ?? false);
+    // `+0x298`: across the track along the ground, from the direction at the car's `u`, which is
+    // the track's direction here (ours: the profiles' twist isn't known).
+    st.trackRight.crossVectors(st.trackForward, st.groundNormal).normalize();
     jumpProgress(this, track);
     this.updateState(track);
 
@@ -142,70 +172,67 @@ export class Handling {
     boostThrust(this);
     suspension(this);
     downforce(this);
-    brake(this);
-    if (st.sliding) {
-      alignForce(this, 1, true);
-      slideDrag(this);
-      slideSteering(this);
+    if (st.hitState) {
+      body.addForce(body.direction, -Math.min(body.speed, HIT_BRAKE_MAX) * this.settings.mass);
     } else {
-      linearFriction(this);
-      steering(this);
-      traction(this);
-      noseAlignment(this);
-      angularDamping(this);
-      if (!sideFriction(this)) st.drifting = false;
-      else if (st.wasGrounded) {
-        st.drifting = true;
-        drift(this);
-      } else st.sliding = true;
+      brake(this);
+      exitPush(this);
+      if (st.sliding) {
+        alignForce(this, 1, true);
+        slideDrag(this);
+        slideSteering(this);
+      } else {
+        linearFriction(this);
+        steering(this);
+        traction(this);
+        noseAlignment(this);
+        angularDamping(this);
+        if (!sideFriction(this)) st.drifting = false;
+        else if (st.wasGrounded) {
+          st.drifting = true;
+          drift(this);
+        } else st.sliding = true;
+      }
+      strafe(this);
+      sideKick(this);
     }
-    strafe(this);
+    edgeBlock(this);
     body.clearIfNotFinite();
 
     st.previousSteering = input.steering;
   }
 
-  /** The track's frame at the car (`0x004dc220`). */
+  /** The track's frame at the car (`0x004dc220`), and the road's cross-section there. */
   private readTrack(track: TrackFrame): void {
     const st = this.state;
     st.trackPoint.copy(track.here.position);
     st.trackForward.copy(track.here.forward);
     st.trackUp.copy(track.here.up);
     st.trackLeft.crossVectors(st.trackUp, st.trackForward);
+    st.section = track.section ?? null;
   }
 
-  /** The wheel rays' results (`0x004db7e0`). */
-  private readWheels(hits: readonly WheelHit[], bodyContact: boolean): void {
-    const { settings: s, state: st } = this;
-    const normals = new THREE.Vector3();
-    st.wheelInGrindStrip = false;
-    st.offRoad = false;
-    let wasOnWheels = false;
-    let onWheels = false;
-    for (let i = 0; i < 4; i++) {
-      const wheel = st.wheels[i]!;
-      const hit = hits[i]!;
-      wheel.wasGrounded = wheel.grounded;
-      wasOnWheels ||= wheel.wasGrounded;
-      wheel.distance = hit.distance;
-      wheel.normal.copy(hit.normal);
-      wheel.u = hit.u > 1 ? 2 - hit.u : hit.u;
-      wheel.grounded = hit.distance > 0 && hit.distance < s.suspensionLength;
-      wheel.inGrindStrip = false;
-      if (!wheel.grounded) continue;
-      normals.add(wheel.normal);
-      wheel.inGrindStrip = wheel.u > s.grindUMin && wheel.u < s.grindUMax;
-      st.wheelInGrindStrip ||= wheel.inGrindStrip;
-      if (wheel.u < OFF_ROAD_U) st.offRoad = true;
-      // A wheel on the very edge doesn't count as on the ground.
-      if (wheel.u < s.grindUMin) wheel.grounded = false;
-      onWheels ||= wheel.grounded;
-    }
-    // The new normals are added to the previous average: it is smoothed, and kept in the air.
-    st.groundNormal.add(normals).normalize();
-    st.bodyContact = bodyContact;
-    st.grounded = bodyContact || onWheels;
-    st.wasGrounded = bodyContact || wasOnWheels;
+  /** Body contact, the edge lock or a wheel on the ground: the original's "grounded" test. */
+  isGrounded(): boolean {
+    const st = this.state;
+    return st.bodyContact || st.edgeLock || st.wheels.some((w) => w.grounded);
+  }
+
+  /** The same test with the previous tick's wheel flags (and the current contact and lock). */
+  wasGroundedBefore(): boolean {
+    const st = this.state;
+    return st.bodyContact || st.edgeLock || st.wheels.some((w) => w.wasGrounded);
+  }
+
+  /** Brings `grounded` and `wasGrounded` up to date with the wheels, contacts and lock. */
+  private refreshGrounded(): void {
+    this.state.grounded = this.isGrounded();
+    this.state.wasGrounded = this.wasGroundedBefore();
+  }
+
+  /** After the physics step (`0x004e1350`): grinding wears the boost bar while `racing`. */
+  afterStep(racing: boolean): void {
+    grindingBoostCost(this, racing);
   }
 
   /** Where the track goes ahead of the car (`0x004dbbf0`). */
@@ -217,6 +244,7 @@ export class Handling {
       const target = track.ahead(along * s.trackalignSecondsAheadToLook);
       st.target.copy(target.position);
       st.targetForward.copy(target.forward);
+      releaseAhead(this, target.enclosed ?? false);
     }
     const next = track.ahead(along * this.dt);
     st.nextUp.copy(next.up);
@@ -238,11 +266,14 @@ export class Handling {
     }
     if (st.sliding) st.drifting = false;
 
-    if (body.speed > BOOST_FILL_SPEED && st.grounded) {
+    if (body.speed > BOOST_FILL_SPEED && !st.edgeLock && st.grounded) {
       const excess = Math.min(body.speed - BOOST_FILL_SPEED, BOOST_FILL_MAX_EXCESS);
       this.fillBoostBar(s.boostbarSpeedIncreaseEffect * dt * excess);
     }
 
+    hitStateAndArming(this, this.player);
+    lockState(this);
+    this.refreshGrounded();
     this.updateSlideState();
 
     if (st.sliding) {
@@ -283,12 +314,23 @@ export class Handling {
     const wideLeft = turned(SLIDE_WIDE_CONE);
     const wideRight = turned(-SLIDE_WIDE_CONE);
     const left = new THREE.Vector3().crossVectors(body.up, forward);
-    // The wide cone opens up to the look-ahead target on the target's side.
+    // The wide cone opens up to the look-ahead target on the target's side. While locked to the
+    // edge it spans from the track direction to a quarter turn towards the target's side.
     const toTarget = st.target.clone().sub(body.position).normalize();
     toTarget.addScaledVector(body.up, -toTarget.dot(body.up)).normalize();
     if (left.dot(toTarget) > 0) {
+      if (st.edgeLock) {
+        wideRight.copy(forward);
+        wideLeft.copy(left);
+      }
       if (forward.dot(toTarget) < forward.dot(wideLeft)) wideLeft.copy(toTarget);
-    } else if (forward.dot(toTarget) < forward.dot(wideRight)) wideRight.copy(toTarget);
+    } else {
+      if (st.edgeLock) {
+        wideRight.copy(left).negate();
+        wideLeft.copy(forward);
+      }
+      if (forward.dot(toTarget) < forward.dot(wideRight)) wideRight.copy(toTarget);
+    }
 
     const change = Math.abs(this.input.steering - st.previousSteering);
     if (change > st.steeringChange) {
@@ -309,17 +351,25 @@ export class Handling {
       const nose = left.dot(body.forward);
       if (nose < left.dot(wideLeft) && nose > left.dot(wideRight)) {
         st.aligned = true;
-        // Releasing the throttle and pressing it again ends the slide, a gear down.
+        // Releasing the throttle and pressing it again ends the slide, a gear down, and an edge
+        // lock (outside the hit state). The original also does this when a boost starts
+        // (`+0x4a5`), which isn't modelled.
         if (st.releasedThrottle && this.throttle > 0) {
           if (this.engine.gear > 0) this.engine.gear--;
           st.releasedThrottle = false;
+          st.sliding = false;
+          if (st.edgeLock && !st.hitState) releaseLock(this);
+        }
+        // Throttle with the nose in the window ends a lock, even in the hit state.
+        if (this.throttle > 0 && st.edgeLock) {
+          releaseLock(this);
           st.sliding = false;
         }
       }
       const inNarrowCone =
         nose < left.dot(turned(SLIDE_NARROW_CONE)) && nose > left.dot(turned(-SLIDE_NARROW_CONE));
       if (!inNarrowCone) st.alignedTime = 0;
-      else {
+      else if (!st.edgeLock) {
         st.alignedTime += dt;
         if (st.alignedTime > SLIDE_ALIGNED_SECONDS) {
           st.alignedTime = 0;
@@ -357,7 +407,7 @@ export class Handling {
   }
 
   /** Adds to the boost bar; a full bar becomes one more boost (`0x004e4e50`). */
-  private fillBoostBar(amount: number): void {
+  fillBoostBar(amount: number): void {
     const { settings: s, state: st } = this;
     st.boostFill = Math.max(0, Math.min(1, st.boostFill + amount));
     if (st.boostFill >= 1 && st.boosts < s.boostbarMaxBoosts) {

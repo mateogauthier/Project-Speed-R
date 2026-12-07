@@ -109,9 +109,10 @@ export type RoadFrameAt = (distance: number) => { forward: Vec3; up: Vec3 };
 
 /**
  * Why a car was wrecked: it fell out of the track (`0x004bbf90`), kept a wheel past the road's
- * edge (`0x004da120`) or touched scenery that wrecks (`0x0043ae70`).
+ * edge (`0x004da120`), was caught by the road's edge further than the catch's limit
+ * (`0x004df420`) or touched scenery that wrecks (`0x0043ae70`).
  */
-export type WreckCause = "fallout" | "edge" | "scenery";
+export type WreckCause = "fallout" | "edge" | "edge-catch" | "scenery";
 
 /** The driver's side of a car: racing, or wrecked and waiting to be put back. */
 export class Recovery {

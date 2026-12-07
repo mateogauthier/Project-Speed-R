@@ -13,8 +13,41 @@ export interface WheelHit {
   distance: number;
   /** Road normal at the hit. */
   normal: THREE.Vector3;
-  /** Position across the road: 0 at one edge, 1 in the middle, 2 at the other edge. */
+  /**
+   * Position across the road (`u`, unfolded): 0 to 2 around the road's cross-section profile, 1 in
+   * the middle of the driving surface, below 1 towards the profile's vertex 1. Use 1 where unknown.
+   */
   u: number;
+  /** Where the ray met the road (world); only used for the average contact point. */
+  point?: THREE.Vector3;
+}
+
+/** One contact of the car's collision shapes with the road (`0x004d3f10`). */
+export interface RoadContact {
+  /** World point of the contact. */
+  point: THREE.Vector3;
+  /** Road normal at the contact, pointing out of the road. */
+  normal: THREE.Vector3;
+  /** Position across the road (`u`, unfolded, as `WheelHit.u`). */
+  u: number;
+}
+
+/** The original keeps at most this many road contacts per tick; more are dropped (`0x004d3f10`). */
+export const MAX_ROAD_CONTACTS = 8;
+
+/**
+ * The road's cross-section at the car (`0x004dac50`): the track frame `+0x200` (axes x across,
+ * y up and z back along the track, and its origin) and the two profile vertices the original
+ * treats as the edges, in the frame's axes: vertex 1 (`+0x2c0`) on the +x side and vertex 7
+ * (`+0x2cc`) on the other. Null where the side has no edge.
+ */
+export interface CrossSection {
+  origin: THREE.Vector3;
+  x: THREE.Vector3;
+  y: THREE.Vector3;
+  z: THREE.Vector3;
+  edge1: THREE.Vector3 | null;
+  edge7: THREE.Vector3 | null;
 }
 
 /** A point of the track's driving line with its frame. */
@@ -24,6 +57,11 @@ export interface TrackSample {
   forward: THREE.Vector3;
   /** Unit up of the road. */
   up: THREE.Vector3;
+  /**
+   * The road here is enclosed (a tube): the original reads this from a key-frame flag (`+0xc`)
+   * ahead of the car, and ends an edge lock before such a section (`0x004dbbf0`).
+   */
+  enclosed?: boolean;
 }
 
 /** A jump piece's path: its own spline across the gap. */
@@ -44,6 +82,13 @@ export interface TrackFrame {
   ahead(distance: number): TrackSample;
   /** The car's track piece is a jump piece (`+0x132`): its path. */
   jump?: JumpPath;
+  /**
+   * The car's piece is driven against its spline's direction (piece `+0x148` == 1): the road's
+   * `u` then runs the other way, and the side flag is inverted (`0x004dc7d0`).
+   */
+  backwards?: boolean;
+  /** The road's cross-section at the car, for the edge code. None: no edge code runs. */
+  section?: CrossSection;
 }
 
 /** The driver's inputs, in the original's conventions. */
@@ -67,8 +112,8 @@ export interface WheelState {
   u: number;
   grounded: boolean;
   wasGrounded: boolean;
-  /** In the strip next to the road's edge where the original starts a grind. */
-  inGrindStrip: boolean;
+  /** In the grind strip, `grind_u_min` < u < `grind_u_max` (`+0x7a0`). */
+  inStrip: boolean;
 }
 
 /** What the handling keeps between ticks. Offsets are the original's fields of the car object. */
@@ -82,11 +127,52 @@ export interface HandlingState {
   wasGrounded: boolean;
   /** Smoothed average of the road normals under the grounded wheels (`+0x280`). */
   groundNormal: THREE.Vector3;
-  /** A wheel is in the grind strip (`+0x48a`). */
-  wheelInGrindStrip: boolean;
-  /** A wheel is at the very edge of the road (`+0x4ab`), and for how long. */
+  /** A wheel or a body contact is in the grind strip (`+0x48a`): the car is grinding. */
+  inStrip: boolean;
+  /** A body contact is in the grind strip (`+0x48d`). */
+  stripByBody: boolean;
+  /** A body contact lies above the capsules (`+0x4a7`): the car is on its roof. */
+  roofContact: boolean;
+  /** A wheel or a contact is at the very edge of the road (`+0x4ab`), and for how long. */
   offRoad: boolean;
   offRoadTime: number;
+  /** Average unfolded `u` of the wheels and contacts on the road (`+0x2bc`). */
+  averageU: number;
+  /** Average point where they touch it (`+0x28c`). */
+  contactPoint: THREE.Vector3;
+  /**
+   * Which side of the road the car is on (`+0x488`): set when the average `u` is above 1, inverted
+   * on a piece driven backwards. Clear: the side of profile vertex 1.
+   */
+  edgeSide: boolean;
+  /** The road's edges at the car, in the cross-section's axes (`+0x2c0`, `+0x2cc`). */
+  edge1: THREE.Vector3 | null;
+  edge7: THREE.Vector3 | null;
+  /** The cross-section's frame at the car (`+0x200`), or null where there is none. */
+  section: CrossSection | null;
+  /** The edge catch, the edge impact and the lock's spring are armed (`+0x49c`). */
+  edgesArmed: boolean;
+  /** Locked to the road's edge, grinding along it (`+0x48b`). */
+  edgeLock: boolean;
+  /** After a lock ends: no new lock, and a push away from the edge (`+0x495`), and its timer (`+0x54c`). */
+  lockCooldown: boolean;
+  cooldownTime: number;
+  /** Seconds out of the grind strip (`+0x4c0`). */
+  outOfStripTime: number;
+  /** The hit state (`+0x486`; deduced name) and its timer (`+0x4c8`). Nothing starts it yet. */
+  hitState: boolean;
+  hitTime: number;
+  /** The centre is past an edge line (`+0x4a9`). */
+  edgeCaught: boolean;
+  /** The edge catch moved the car further than its limit this tick: the driver is wrecked. */
+  edgeWreck: boolean;
+  /** An edge impact this tick (`+0x928`), and its sideways speed (`+0x92c`). */
+  impact: boolean;
+  impactSpeed: number;
+  /** The car's health, from 1 (ours: the original's health bar isn't read); the lock wears it. */
+  health: number;
+  /** Gravity's up (`+0x46c`): the world's up blended towards the track's. */
+  gravityUp: THREE.Vector3;
 
   /** Track frame at the car: point, direction, up and side (left). */
   trackPoint: THREE.Vector3;
@@ -198,7 +284,7 @@ const wheel = (): WheelState => ({
   u: 1,
   grounded: false,
   wasGrounded: false,
-  inGrindStrip: false,
+  inStrip: false,
 });
 
 export function createHandlingState(s: HandlingSettings): HandlingState {
@@ -208,9 +294,30 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     grounded: false,
     wasGrounded: false,
     groundNormal: new THREE.Vector3(0, 1, 0),
-    wheelInGrindStrip: false,
+    inStrip: false,
+    stripByBody: false,
+    roofContact: false,
     offRoad: false,
     offRoadTime: 0,
+    averageU: 1,
+    contactPoint: new THREE.Vector3(),
+    edgeSide: false,
+    edge1: null,
+    edge7: null,
+    section: null,
+    edgesArmed: true,
+    edgeLock: false,
+    lockCooldown: false,
+    cooldownTime: 0,
+    outOfStripTime: 0,
+    hitState: false,
+    hitTime: 0,
+    edgeCaught: false,
+    edgeWreck: false,
+    impact: false,
+    impactSpeed: 0,
+    health: 1,
+    gravityUp: new THREE.Vector3(0, 1, 0),
     trackPoint: new THREE.Vector3(),
     trackForward: new THREE.Vector3(0, 0, -1),
     trackUp: new THREE.Vector3(0, 1, 0),

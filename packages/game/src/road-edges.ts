@@ -2,16 +2,18 @@
 // Copyright (c) 2026 Project Speed-R contributors
 
 /*
- * The road's edges along the driving line, measured on the baked road mesh. The original keeps
- * cars on the road with an edge "catch" and a grind along it (see edge-grind.ts), so it needs to
- * know where the edge is. Its road cross-section profiles (`profile_dictionary.xds`) aren't
- * decoded yet, so we find the edges by walking across the road surface with ray casts.
+ * The road's edges along the driving line, measured on the baked road mesh. The original's edge
+ * code (handling/edge.ts) reads two vertices of the road's cross-section profile as the edges
+ * (`0x004dac50`); the profiles (`profile_dictionary.xds`) aren't decoded yet, so we find the edges
+ * by walking across the road surface with ray casts, and stand them in for those vertices
+ * (`crossSection`).
  */
 
 import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
+import type { CrossSection } from "./handling/state.ts";
 import { GROUP_ROAD, groups, type Rapier } from "./physics-world.ts";
-import type { TrackGuide } from "./track-guide.ts";
+import type { GuideQuery, TrackGuide } from "./track-guide.ts";
 
 /** Step (m) of the walk across the road; the edge is then refined by bisection. */
 const EDGE_STEP = 0.5;
@@ -194,3 +196,85 @@ export function measureRoadEdges(
     };
   }
 }
+
+/**
+ * The road's cross-section at a point of the driving line, as the original's edge code sees it
+ * (the track frame `+0x200` and the edge points `+0x2c0`, `+0x2cc` of `0x004dac50`). Ours: the
+ * frame's first axis is `forward × up` (the track's right; the reading under which the
+ * original's edge functions agree, docs/executable/road-edges.md), its up the measured road
+ * normal where there is one, and the two profile vertices are the measured edges, interpolated
+ * between guide samples: vertex 1 the right edge, vertex 7 the left. A side whose edge isn't
+ * measured at both samples has none, and so does one that looks like a failed measurement (ours):
+ * closer than half the narrowest road (`MIN_ROAD_WIDTH`) to the line (so two edges are always at
+ * least that far apart), or jumping across the road between the samples (`MAX_EDGE_STEP`). The
+ * edges are put in the section's own axes, with z = 0.
+ */
+export function crossSection(edges: RoadEdges, guide: GuideQuery): CrossSection {
+  const n = edges.up.length;
+  const i = guide.index;
+  const j = (i + 1) % n;
+  const f = guide.fraction;
+  const origin = new THREE.Vector3(...guide.position);
+  const forward = new THREE.Vector3(...guide.forward);
+  const y = new THREE.Vector3(...guide.up);
+  const a = edges.up[i];
+  const b = edges.up[j];
+  if (a && b) y.lerpVectors(a, b, f);
+  else if (a || b) y.copy((a ?? b)!);
+  y.normalize();
+  const x = new THREE.Vector3().crossVectors(forward, y);
+  if (x.lengthSq() < 1e-12) x.set(1, 0, 0);
+  x.normalize();
+  y.crossVectors(x, forward).normalize();
+  const z = new THREE.Vector3().crossVectors(x, y);
+  const across = (p: THREE.Vector3) => x.dot(p.clone().sub(origin));
+  const edge = (side: (RoadEdge | null)[], sign: number) => {
+    const p = side[i];
+    const q = side[j];
+    if (!p || !q) return null;
+    // A jump between the samples is a failed measurement, not the road (ours).
+    if (Math.abs(across(p.point) - across(q.point)) > MAX_EDGE_STEP) return null;
+    const point = new THREE.Vector3().lerpVectors(p.point, q.point, f).sub(origin);
+    const local = new THREE.Vector3(point.dot(x), point.dot(y), 0);
+    return local.x * sign > MIN_ROAD_WIDTH / 2 ? local : null;
+  };
+  const edge1 = edge(edges.right, 1);
+  const edge7 = edge(edges.left, -1);
+  return { origin, x, y, z, edge1, edge7 };
+}
+
+/**
+ * Ours: an edge that moves across the road by more than this (m) from one guide sample to the
+ * next is taken as a failed measurement there (the edge code would otherwise throw a car across
+ * the road, and the catch wrecks it past 10 m). Road flares are much gentler.
+ */
+const MAX_EDGE_STEP = 2;
+
+/**
+ * Where no road texture U is known (roads without texture coordinates, as in tests), `u` comes
+ * from the measured edges instead: linear across the road, 1 halfway between the edges, and this
+ * value at each edge (ours: the texture U found 0.1 m inside the measured edges, folded, on every
+ * layout). Past an edge it keeps going, so a wheel there falls below `grind_u_min`.
+ */
+export const MEASURED_EDGE_U = 0.19;
+
+/**
+ * The profile's `u` of a world point from the cross-section's edges (`MEASURED_EDGE_U`), in the
+ * driving direction: below 1 towards edge 1 (the right). Null where an edge is missing.
+ */
+export function sectionU(section: CrossSection, point: THREE.Vector3): number | null {
+  const { edge1, edge7 } = section;
+  if (!edge1 || !edge7) return null;
+  const half = (edge1.x - edge7.x) / 2;
+  if (!(half > 0)) return null;
+  const across = section.x.dot(point.clone().sub(section.origin));
+  return 1 - ((1 - MEASURED_EDGE_U) * (across - (edge1.x + edge7.x) / 2)) / half;
+}
+
+/**
+ * Stands in for the key-frame flag `+0xc` the original reads ahead of the car (`0x004dbbf0`), which
+ * looks like it marks an enclosed section (ours, docs/executable/road-edges.md): road under the
+ * driving line but no edge measured on either side, as in tubes and corkscrews.
+ */
+export const enclosedAt = (edges: RoadEdges, index: number): boolean =>
+  edges.up[index] != null && !edges.left[index] && !edges.right[index];

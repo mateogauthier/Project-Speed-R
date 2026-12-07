@@ -188,7 +188,7 @@ Rebuild the gameplay from the original's logic, read with Ghidra and checked in 
 - [ ] Tooling: Ghidra with the Emotion Engine extension, a headless analysis kept in `re-workspace/`, an export script in `tools/`, and the linked libraries (ODE, Lua, FMOD, libpng, Gamebryo) identified and labelled. Done except the labelling: Ghidra 12.2 + extension, `tools/ghidra/export.sh`, the `pnpm re` loop and `pnpm guard` (2026-12-06). Library code is only skipped by a string heuristic (`tools/re/index.ts`), not labelled.
 - [ ] Camera (pilot): `SRVehicleCameraUpdater` and its config against `cameras.xml`. Replaces `ChaseCamera`'s model. Follow, focus offset, ground clearance and field of view done from [executable/camera.md](executable/camera.md); still to do: the live ideal pose (unread helpers), look back, shake, events, and confirming in PCSX2.
 - [ ] Vehicle handling: the code behind the `vehicle_settings` keys (suspension, gravity, drive, steering, sliding and drifting, air control, track alignment), and how it uses ODE. Then decide ODE or Rapier (see [decisions.md](decisions.md#ode-or-rapier-for-the-car-physics)).
-- [ ] Road edges and grinding: the `grind_*` and `edge_impact_*` logic, and how the game defines the edge.
+- [x] Road edges and grinding: the `grind_*` and `edge_impact_*` logic, and how the game defines the edge ([executable/road-edges.md](executable/road-edges.md)); the road profiles are still to decode.
 - [ ] Race rules: laps, checkpoints, grid, countdown, respawns.
 - [ ] A way to compare against the original: per-frame recordings of the car's state in PCSX2, replayed in our engine.
 - **Demo:** the same input in PCSX2 and in our engine gives closely matching driving, and the camera and grinding look the same side by side.

@@ -12,5 +12,5 @@ export * from "./autopilot.ts";
 export * from "./catalogue.ts";
 export * from "./race.ts";
 export * from "./road-edges.ts";
-export * from "./edge-grind.ts";
+export * from "./road-u.ts";
 export * from "./recovery.ts";
