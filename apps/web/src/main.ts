@@ -47,7 +47,6 @@ import {
   STEP,
   TrackGuide,
   Vehicle,
-  vehicleTuning,
   type CollisionMesh,
   type VehicleControls,
 } from "@speed-r/game";
@@ -151,12 +150,41 @@ interface Setup {
   laps: number;
 }
 
+/** One visible wheel's nodes in the car model, with their modelled poses. */
+interface WheelNode {
+  node: THREE.Object3D;
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  /** The tyre turns on its axle; the wheel's other node (`WH_…`) only moves and steers. */
+  rolls: boolean;
+}
+
+/** The car model's wheel nodes, in the handling's order: front left, front right, back left, back right. */
+function wheelNodes(model: THREE.Object3D): WheelNode[][] {
+  return ["FL", "FR", "RL", "RR"].map((corner) =>
+    [`WHEEL_${corner}`, `WH_${corner}`].flatMap((name) => {
+      const node = model.getObjectByName(name);
+      return node
+        ? [
+            {
+              node,
+              position: node.position.clone(),
+              quaternion: node.quaternion.clone(),
+              rolls: name.startsWith("WHEEL_"),
+            },
+          ]
+        : [];
+    }),
+  );
+}
+
 interface Session {
   setup: Setup;
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
   carModel: THREE.Object3D;
+  wheels: WheelNode[][];
   world: THREE.Group;
   chase: ChaseCamera;
   cameraIndex: number;
@@ -246,7 +274,6 @@ async function start(setup: Setup): Promise<void> {
     await nextFrame();
     physicsWorld.step(); // builds the query structures; nothing moves yet
     const edges = measureRoadEdges(rapier, physicsWorld, guide);
-    const bounds = new THREE.Box3().setFromObject(carModel);
     // From pole position on the grid, or (debugging) from `at` metres along the lap.
     const start = startAt
       ? {
@@ -257,19 +284,14 @@ async function start(setup: Setup): Promise<void> {
           lateral: 0,
         }
       : gridSlot(guide, 0);
-    const vehicle = new Vehicle(
-      rapier,
-      physicsWorld,
-      vehicleTuning(parseGameSettings(settings)),
-      guide,
-      {
-        carClass: setup.carClass,
-        rideHeight: Math.max(0.1, -bounds.min.y),
-        startIndex: start.index,
-        startLateral: start.lateral,
-        edges,
-      },
-    );
+    const vehicle = new Vehicle(rapier, physicsWorld, parseGameSettings(settings), guide, {
+      carClass: setup.carClass,
+      startIndex: start.index,
+      startLateral: start.lateral,
+      edges,
+    });
+    // The original draws the model at the car's `magical_scale`.
+    carModel.scale.setScalar(vehicle.modelScale);
     scene.add(carModel);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
@@ -282,6 +304,7 @@ async function start(setup: Setup): Promise<void> {
       }),
       vehicle,
       carModel,
+      wheels: wheelNodes(carModel),
       world,
       chase,
       cameraIndex: 0,
@@ -313,6 +336,11 @@ function stop(): void {
 const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 
 /** The car's pose as drawn: interpolated between physics steps (see `interpolatedPose`). */
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const wheelTurn = new THREE.Quaternion();
+const wheelRoll = new THREE.Quaternion();
+
 const view = {
   position: new THREE.Vector3(),
   quaternion: new THREE.Quaternion(),
@@ -335,6 +363,18 @@ function syncCar(alpha = 1): void {
   view.ground.normal.copy(state.groundNormal);
   session.carModel.position.copy(view.position);
   session.carModel.quaternion.copy(view.quaternion);
+  // The wheels: down to the road, turned to their heading, rolling on their axle.
+  session.wheels.forEach((nodes, i) => {
+    const yaw = wheelTurn.setFromAxisAngle(Y_AXIS, state.wheelYaw[i]!);
+    const roll = wheelRoll.setFromAxisAngle(X_AXIS, -state.wheelRoll);
+    for (const wheel of nodes) {
+      wheel.node.position.copy(wheel.position);
+      wheel.node.position.y += state.wheelDrop[i]!;
+      wheel.node.quaternion.copy(yaw);
+      if (wheel.rolls) wheel.node.quaternion.multiply(roll);
+      wheel.node.quaternion.multiply(wheel.quaternion);
+    }
+  });
 }
 
 // --- Input ------------------------------------------------------------------------------------
@@ -501,6 +541,7 @@ $("results-quit").addEventListener("click", quit);
 const progress = $("progress");
 const speedValue = $("speed-value");
 const grind = $("grind");
+const gearValue = $("gear");
 let last = performance.now();
 
 let loopError: string | undefined;
@@ -552,7 +593,10 @@ function frameUpdate(now: number): void {
       session.chase.update(dt, view);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
-      grind.hidden = !state.grinding;
+      // One label for the car's state at the road edge or past the tyres' grip.
+      grind.textContent = state.grinding ? "GRIND" : state.sliding ? "SLIDE" : "DRIFT";
+      grind.hidden = !(state.grinding || state.sliding || state.drifting);
+      gearValue.textContent = `gear ${state.gear} · boosts ${state.boosts}`;
       updateRaceHud(race);
     }
   }

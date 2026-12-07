@@ -17,7 +17,6 @@ import {
   STEP,
   TrackGuide,
   Vehicle,
-  vehicleTuning,
 } from "../src/index.ts";
 import { glbTriangles } from "./glb.ts";
 
@@ -65,10 +64,10 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
     const rapier = await loadRapier();
     const world = createTrackWorld(rapier, [glbTriangles(readFileSync(ROAD))]);
     const guide = TrackGuide.fromLayout(layout("t01"), "short");
-    const tuning = vehicleTuning(
-      parseGameSettings(readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8")),
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
     );
-    const car = new Vehicle(rapier, world, tuning, guide);
+    const car = new Vehicle(rapier, world, settings, guide);
     const sim = new Simulation(world, [car]);
     let grounded = 0;
     const frames = 60 * 20;
@@ -89,10 +88,10 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
     );
     const world = createTrackWorld(rapier, [glbTriangles(readFileSync(ROAD))], environment);
     const guide = TrackGuide.fromLayout(layout("t01"), "short");
-    const tuning = vehicleTuning(
-      parseGameSettings(readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8")),
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
     );
-    const car = new Vehicle(rapier, world, tuning, guide);
+    const car = new Vehicle(rapier, world, settings, guide);
     const sim = new Simulation(world, [car]);
     let slowest = Infinity;
     for (let i = 0; i < 60 * 70 && car.state.lap < 1; i++) {
@@ -148,8 +147,8 @@ describe.skipIf(!hasData || !existsSync(ROAD))("road edges from the baked road m
 describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
   it("races two cars from the grid to the finish on every layout", async () => {
     const rapier = await loadRapier();
-    const tuning = vehicleTuning(
-      parseGameSettings(readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8")),
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
     );
     for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
       const physicsDir = resolve(PS2, "tracks", track, "physics");
@@ -164,7 +163,7 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
         const edges = measureRoadEdges(rapier, world, guide);
         const cars = [0, 1].map((slot) => {
           const { index, lateral } = gridSlot(guide, slot);
-          return new Vehicle(rapier, world, tuning, guide, {
+          return new Vehicle(rapier, world, settings, guide, {
             startIndex: index,
             startLateral: lateral,
             edges,

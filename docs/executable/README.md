@@ -2,7 +2,7 @@
 
 The project's gameplay will be rebuilt from the original game's own logic, read from the PS2 executable with Ghidra. That covers driving, grinding, the camera, race rules, AI and car-fu. This folder holds what we learn: one page per subsystem, describing the behaviour in our own words. The TypeScript in `packages/game` and `packages/engine` is then written from those pages. See [../decisions.md](../decisions.md) (2026-12-06) for why.
 
-**Status:** tooling in place (2026-12-06): headless analysis, a full export and a local-model loop that annotates functions and drafts pages (see [Tooling](#tooling)). Pages: [camera.md](camera.md) (pilot, implemented) and [vehicle-handling.md](vehicle-handling.md) (the normal driving path is read and described; not implemented yet). This page records what we know so far, the rules, the tooling and the order of work.
+**Status:** tooling in place (2026-12-06): headless analysis, a full export and a local-model loop that annotates functions and drafts pages (see [Tooling](#tooling)). Pages: [camera.md](camera.md) (pilot, implemented) and [vehicle-handling.md](vehicle-handling.md) (the normal driving path is read, described and implemented in `packages/game/src/handling/`). This page records what we know so far, the rules, the tooling and the order of work.
 
 ## Rules
 

@@ -109,6 +109,29 @@ export class TrackGuide {
     );
   }
 
+  /** The driving line at `distance` from the start of the lap (wrapped to the lap's length). */
+  at(distance: number): { position: Vec3; forward: Vec3; up: Vec3 } {
+    const n = this.samples.length;
+    const d = ((distance % this.length) + this.length) % this.length;
+    // Last sample at or before `d`.
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (this.samples[mid]!.distance <= d) lo = mid;
+      else hi = mid - 1;
+    }
+    const a = this.samples[lo]!;
+    const b = this.samples[(lo + 1) % n]!;
+    const segment = (lo + 1 < n ? b.distance : this.length) - a.distance;
+    const f = segment > 0 ? Math.min(1, (d - a.distance) / segment) : 0;
+    return {
+      position: lerp(a.position, b.position, f),
+      forward: normalize(lerp(a.forward, b.forward, f)),
+      up: normalize(lerp(a.up, b.up, f)),
+    };
+  }
+
   /**
    * Closest point on the driving line. With a `hint` (the previous result's index) only a window
    * around it is searched, which keeps per-frame queries cheap and stable where the track

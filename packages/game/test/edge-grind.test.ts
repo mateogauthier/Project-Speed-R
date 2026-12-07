@@ -11,22 +11,11 @@ import {
   Simulation,
   TrackGuide,
   Vehicle,
-  vehicleTuning,
   type CollisionMesh,
   type Rapier,
   type RoadEdges,
 } from "../src/index.ts";
-
-/** Invented test values; not taken from the game. The grind settings use their defaults. */
-const tuning = vehicleTuning({
-  vehicle_mass: 160,
-  max_speed_1: 80,
-  wheel_radius: 0.6,
-  suspension_length: 1,
-  suspension_spring_stiffness: 100,
-  fake_gravity: 30,
-  standard_gravity: 10,
-});
+import { inventedSettings as settings } from "./invented-settings.ts";
 
 const HALF_WIDTH = 10;
 
@@ -100,9 +89,8 @@ describe("road edges", () => {
    */
   function launch(speed: number, degrees: number, options: { edges?: boolean; height?: number }) {
     const world = createTrackWorld(rapier, [strip(-HALF_WIDTH, HALF_WIDTH)]);
-    const car = new Vehicle(rapier, world, tuning, straightGuide(), {
+    const car = new Vehicle(rapier, world, settings, straightGuide(), {
       startIndex: 10,
-      rideHeight: 0.4,
       edges: options.edges === false ? undefined : edges,
     });
     const sim = new Simulation(world, [car]);

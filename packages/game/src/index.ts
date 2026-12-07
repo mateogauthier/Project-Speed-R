@@ -4,6 +4,7 @@
 export * from "./tuning.ts";
 export * from "./track-guide.ts";
 export * from "./physics-world.ts";
+export * from "./handling/index.ts";
 export * from "./vehicle.ts";
 export * from "./simulation.ts";
 export * from "./autopilot.ts";

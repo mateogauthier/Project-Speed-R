@@ -6,24 +6,14 @@ import type { Vec3 } from "@speed-r/formats";
 import {
   createTrackWorld,
   loadRapier,
+  MODEL_DROP,
   Simulation,
   TrackGuide,
   Vehicle,
-  vehicleTuning,
   type Rapier,
   type VehicleControls,
 } from "../src/index.ts";
-
-/** Invented test values; not taken from the game. */
-const tuning = vehicleTuning({
-  vehicle_mass: 100,
-  max_speed_1: 60,
-  wheel_radius: 0.6,
-  suspension_length: 1,
-  suspension_spring_stiffness: 100,
-  fake_gravity: 30,
-  standard_gravity: 10,
-});
+import { inventedSettings as settings } from "./invented-settings.ts";
 
 /** A flat square plate, 2 km wide, as a two-triangle mesh. */
 function plate(size = 1000, y = 0) {
@@ -51,8 +41,7 @@ beforeAll(async () => {
 
 function setup() {
   const world = createTrackWorld(rapier, [plate()]);
-  const car = new Vehicle(rapier, world, tuning, straightGuide(), {
-    rideHeight: 0.4,
+  const car = new Vehicle(rapier, world, settings, straightGuide(), {
     startIndex: 10,
   });
   return { car, sim: new Simulation(world, [car]) };
@@ -61,28 +50,66 @@ function setup() {
 const idle: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 
 describe("Vehicle", () => {
-  it("settles on its suspension with the model's bottom on the road", () => {
+  it("settles on its suspension, with the model and its wheels where the original puts them", () => {
     const { car, sim } = setup();
     for (let i = 0; i < 180; i++) sim.step(() => idle);
     expect(car.state.wheelsOnGround).toBe(4);
-    expect(car.state.position.y - 0.4).toBeCloseTo(0, 1);
     expect(car.state.velocity.length()).toBeLessThan(0.05);
+    // The body rests at its computed height; the model's origin is MODEL_DROP · scale below it.
+    expect(car.body.translation().y).toBeCloseTo(car.bodyHeight, 1);
+    expect(car.state.position.y).toBeCloseTo(car.rideHeight, 1);
+    expect(car.rideHeight).toBeCloseTo(car.bodyHeight - MODEL_DROP * car.modelScale, 6);
+    // Each visible wheel drops by the suspension's travel below the model's origin: its ray's
+    // contact point, in the model's units, measured from the model's origin.
+    const s = car.settings;
+    const anchor = -s.wheelOffsetHeight - s.suspensionOffset;
+    for (const drop of car.state.wheelDrop) {
+      expect(drop).toBeCloseTo((anchor - car.bodyHeight) / s.scale + MODEL_DROP, 1);
+      expect(drop).toBeGreaterThanOrEqual((anchor - s.suspensionLength) / s.scale + MODEL_DROP);
+      expect(drop).toBeLessThanOrEqual((anchor - s.wheelRadius) / s.scale + MODEL_DROP);
+    }
+    expect(car.state.wheelYaw.every((yaw) => Math.abs(yaw) < 1e-3)).toBe(true);
   });
 
-  it("accelerates towards its class top speed and brakes", () => {
+  it("turns the visible front wheels with the steering only at low speed, and rolls them", () => {
     const { car, sim } = setup();
-    for (let i = 0; i < 60 * 12; i++) sim.step(() => ({ ...idle, throttle: 1 }));
-    expect(car.state.speed).toBeGreaterThan(55);
-    expect(car.state.speed).toBeLessThanOrEqual(60.5);
-    expect(car.state.position.z).toBeLessThan(-300); // drove forwards (−Z)
+    for (let i = 0; i < 60; i++) sim.step(() => idle);
+    for (let i = 0; i < 30; i++) sim.step(() => ({ ...idle, steer: 1 }));
+    // Standing still, full steering to the right turns the front wheels right, the back ones not.
+    expect(car.state.wheelYaw[0]).toBeLessThan(-0.6);
+    expect(car.state.wheelYaw[1]).toBeLessThan(-0.6);
+    expect(Math.abs(car.state.wheelYaw[2])).toBeLessThan(1e-3);
+    for (let i = 0; i < 60 * 3; i++) sim.step(() => ({ ...idle, throttle: 1 }));
+    const rolled = car.state.wheelRoll;
+    expect(rolled).toBeGreaterThan(5);
+    // At speed the steering's own turn is gone: the wheels point where they go, nearly straight.
+    for (let i = 0; i < 20; i++) sim.step(() => ({ ...idle, throttle: 1, steer: 0.2 }));
+    for (const yaw of car.state.wheelYaw) expect(Math.abs(yaw)).toBeLessThan(0.1);
+    expect(car.state.wheelRoll).toBeGreaterThan(rolled);
+  });
+
+  it("accelerates through the gears to a steady top speed, brakes and reverses", () => {
+    const { car, sim } = setup();
+    // The top speed is where the engine stops pulling in the last gear, not a setting.
+    let top = 0;
+    for (let second = 0; second < 120; second++) {
+      for (let i = 0; i < 60; i++) sim.step(() => ({ ...idle, throttle: 1 }));
+      if (Math.abs(car.state.speed - top) < 0.02) break;
+      top = car.state.speed;
+    }
+    expect(car.state.gear).toBe(3);
+    expect(top).toBeGreaterThan(25);
+    expect(car.state.position.z).toBeLessThan(-100); // drove forwards (−Z)
     let frames = 0;
     while (car.state.speed > 0.5 && frames < 600) {
       sim.step(() => ({ ...idle, brake: 1 }));
       frames++;
     }
-    expect(frames / 60).toBeLessThan(2); // 40 m/s² braking
-    for (let i = 0; i < 60 * 3; i++) sim.step(() => ({ ...idle, brake: 1 }));
-    expect(car.state.speed).toBeCloseTo(-15, 0); // then reverses, up to 15 m/s
+    expect(frames / 60).toBeLessThan(top / 10); // brakes at more than 10 m/s²
+    for (let i = 0; i < 60 * 5; i++) sim.step(() => ({ ...idle, brake: 1 }));
+    // Then it reverses; the engine only pushes backwards below a speed of 20.
+    expect(car.state.speed).toBeLessThan(-5);
+    expect(car.state.speed).toBeGreaterThan(-22);
   });
 
   it("steers right with positive steer", () => {
@@ -96,7 +123,7 @@ describe("Vehicle", () => {
 
   it("respawns on the driving line after leaving the track", () => {
     const world = createTrackWorld(rapier, [plate(20)]);
-    const car = new Vehicle(rapier, world, tuning, straightGuide(), { startIndex: 10 });
+    const car = new Vehicle(rapier, world, settings, straightGuide(), { startIndex: 10 });
     const sim = new Simulation(world, [car]);
     car.body.setTranslation({ x: 0, y: 5, z: -10 }, true);
     car.body.setLinvel({ x: 80, y: 0, z: 0 }, true);

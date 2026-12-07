@@ -4,7 +4,7 @@ How the original game drives the cars, read from `SLUS_218.12`. Settings: `vehic
 
 ## Status
 
-Read statically on 2026-12-06. The local-model loop annotated the functions; a reviewer then read the ones listed below against the code and wrote the behaviour sections. The normal driving path is covered: gravity, suspension, downforce, steering, engine, friction, drift and slide, track following and boost. The road edge, jumps and car-fu aren't ([Open questions](#open-questions)). **Nothing here is confirmed in PCSX2 yet.** Statements are marked **read** (seen in the function cited) or **deduced**.
+Read statically on 2026-12-06. The local-model loop annotated the functions; a reviewer then read the ones listed below against the code and wrote the behaviour sections. The normal driving path is covered: gravity, suspension, downforce, steering, engine, friction, drift and slide, track following and boost. The road edge, jumps and car-fu aren't ([Open questions](#open-questions)). The normal driving path is implemented from this page in `packages/game/src/handling/`; writing it meant reading the code again, which corrected five statements ([Review notes](#review-notes)). **Nothing here is confirmed in PCSX2 yet.** Statements are marked **read** (seen in the function cited) or **deduced**.
 
 ## How the code was found
 
@@ -198,10 +198,27 @@ So the handling code never moves the car itself. Each tick it adds forces and to
 
 Set-up (`0x004d44e0`, `0x004d4280`, and the end of the loader `0x004d4a10`), read:
 
-- The car has **two bodies**. The main one (`car+0x754`) gets a box inertia from `vehicle_mass` and `physics_shape_box_width`/`height`/`length`. A second one (`car+0x758`) has a fixed mass of 1000 (×1.5 while boosting, ×2 in the zone) and is given the main body's pose and velocities every tick; what collides with it isn't read yet.
+- The car has **two bodies**. The main one (`car+0x754`) gets a box inertia from `vehicle_mass` and `physics_shape_box_width`/`height`/`length`. A second one (`car+0x758`) has a fixed mass of 1000 (×1.5 while boosting, ×2 in the zone) and is given the main body's pose and velocities every tick; see [Contacts](#contacts-0x0043ae70) for the one use of it that is read.
 - **World gravity is switched off for both bodies** (`dBodySetGravityMode(…, 0)`). The only gravity a car feels is the one the handling code applies ([Gravity](#gravity-0x004e0a70)).
 - The handling code keeps its own copy of the principal moments: roll (about the car's Z) `+0x8e8` = m·(width² + height²)/12, yaw (Y) `+0x8ec` = m·(width² + length²)/12, pitch (X) `+0x8f0` = m·(height² + length²)/12.
-- Collision shapes: two capsules along the car, of radius `physics_shape_sphere_radius` and length `box_length` − 2·radius, at x = ∓(`box_width`/2 − radius), y = `physics_shape_sphere_y_offset`. The human player's car adds two capsules across, at the front and the back. There are also two spheres for car-against-car contact, two sensor spheres and the four wheel rays.
+- Collision shapes: two capsules along the car, of radius `physics_shape_sphere_radius` and length `box_length` − 2·radius, at x = ∓(`box_width`/2 − radius), y = `physics_shape_sphere_y_offset`. The human player's car adds two capsules across (turned a quarter turn, constant `0x005ec054`), at z = ∓(`box_length`/2 − radius) and the same height; their length isn't read. One more shape (index `+0x900`) sits ahead of the nose, at z = −(`box_length`/2 + radius). There are also two spheres for car-against-car contact, two sensor spheres and the four wheel rays.
+
+## Contacts (`0x0043ae70`)
+
+Read in part. This is the collision callback: it makes up to 3 contact joints for each pair of shapes that touch. The contact's surface starts all zero, which in ODE means **no friction** and a hard contact, and it is then changed only by the category bits of the shapes:
+
+| Category bit             | Effect on the contact                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0x80000000`             | soft contact: CFM 1e-8 (`0x005ebf80`), ERP 0.6 or 0.8 depending on which shape of the pair carries the bit (`0x005ebe04`, `0x005ebf60`); no friction |
+| `0x40000000`             | bounce 0.5, no friction, ODE's friction-approximation flag; the car's driver goes to state 0 unless it is in state 10 or 11                          |
+| `0x20000000`             | the same surface; `0x00439c10` is called (not read)                                                                                                  |
+| `0x10000` (either shape) | friction coefficient 1.0 and bounce 0.5                                                                                                              |
+| `0x10000000`             | sets the car's flags `+0x7ac`…`+0x7af`                                                                                                               |
+| `0x20000`                | the owner's virtual method `+0x28` decides: no contact, or a contact against the static world                                                        |
+
+- The road's shape is created with category `0x20000` (`0x0045cc10`), and its callback (`0x0045cc00`) sets the car's body-contact flag `+0x4aa`. Deduced: **a car's shapes slide on the road without friction**, and everything that grips or slows the car is a force from the handling code. Which of the other bits the scenery's shapes carry isn't read.
+- Car against car: the two contact normals are averaged and `0x00439d80` is called (not read). In the zone (boost level 4), or with `cheat_granite_car`, the contact uses the car's second body (`car+0x758`) with a soft ERP of 1.0. Deduced: this is what the heavy second body is for, a car in the zone pushes the others aside.
+- The two sensor spheres have the categories `0x40` (it stores a nearby car in `+0x908`) and `0x80` (the slipstream, `0x004d7cd0`).
 
 ## The physics tick
 
@@ -211,7 +228,7 @@ Read (`0x004fe6d0`, a method of the world object, vtable `0x005ea650`). For a ti
 2. `0x0043a3d0`: collision. The rays are tested against the road, which is a custom geom (`SRTrackSplineGeom`), and fill each wheel's hit distance, ground normal and position across the road.
 3. For every car, `0x004bd190` → `0x004e23f0`: the handling update described below. It also receives a tick counter.
 4. `0x0043a390` → `0x0033a510`: the ODE world step. Deduced to be QuickStep, from its shape and from the QuickStep parameters set at start-up.
-5. For every car, `0x004bac80` and `0x004bce70` → `0x004e1350`: after the step (not read yet).
+5. For every car, `0x004bac80` and `0x004bce70` → `0x004e1350`: after the step ([After the step](#after-the-step-0x004e1350)).
 
 ### The tick length
 
@@ -239,14 +256,21 @@ Read from `0x004dc500`, which refreshes these from the body at the start of each
 - The driver object is at `car+0x750`. It holds the inputs: throttle `+0x440` (−1 to 1), steering `+0x444` (−1 to 1, positive turns left), strafe `+0x448`, a car-fu jump command `+0x450`, button flags in `+0x4b1` (bit `0x08` asks for boost, bit `0x80` forces a slide) and a state `+0x1a8`. The human player's inputs are written by `0x0042cf40`.
 - Other state flags: sliding `+0x48e`, drifting `+0x48f`, reversing `+0x493`, guided jump `+0x494`, hyperspin `+0x4a1`, torpedo `+0x4a3`.
 
+### The player's inputs (`0x0042cf40`)
+
+Read in part: the first of its control schemes. The steering is the larger in size of two input values (actions `0xc` and `0xd` of the input lookup `0x001537d0`), scaled to −1…1 by `0x00430690`, negated and clamped. **Nothing in this function filters or ramps it**: the stick's value is the steering. The throttle is all or nothing: +1 while either of two inputs (actions 0 and 1) is past its threshold, otherwise −1 while either of two others (actions `0xa` and `0xb`) is. A flag (not identified) negates the steering and the strafe. The pad layer under the lookup isn't read, so a dead zone or a response curve there can't be ruled out.
+
 ## Wheel rays (`0x004e1a70`, `0x004db7e0`)
 
 Read.
 
-- Each ray starts at the wheel's anchor, local (±w, −`wheel_offset_h` − `suspension_offset`, ±l), points along the car's down axis and is `suspension_length` + `wheel_rays_extra_length` long. Without a hit the distance stays at the largest float and the normal at (0, 1, 0).
+- Each ray starts at the wheel's anchor, local (±w, −`wheel_offset_h` − `suspension_offset`, ±l), points along the car's down axis and is `suspension_length` + `wheel_rays_extra_length` long. Without a hit the distance stays at the ray's default, 1,000,000, and the normal at (0, 1, 0).
 - A wheel is **on the ground** when 0 < distance < `suspension_length`.
 - The position across the road, `u`, runs from 0 at one edge to 2 at the other; the code folds it to the distance from the nearer edge (`u` > 1 becomes 2 − `u`). A wheel with `grind_u_min` < `u` < `grind_u_max` is in the grind strip. A wheel with `u` < `grind_u_min` doesn't count as on the ground. `u` < 0.15 raises an off-road flag (`+0x4ab`); 0.4 s of it changes the driver's state.
-- From the wheels on the ground the function keeps the average ground normal (`+0x280`, normalised), the average contact point (`+0x28c`) and the average unfolded `u` (`+0x2bc`; above 1 means the far half of the road).
+- The **ground normal** `+0x280` is never reset: each tick the normals of the wheels on the ground are added to the previous value and the sum is normalised. So it is a smoothed average, and in the air it keeps its last value.
+- From the wheels on the ground the function also keeps the average contact point (`+0x28c`) and the average unfolded `u` (`+0x2bc`; above 1 means the far half of the road).
+- "Grounded on the previous tick", used by the side friction and the slide state, is the grounded test with the wheels' flags of the tick before.
+- `0x004e1a70` starts by clearing the tick's flags: the body contact `+0x4aa`, the off-road flag `+0x4ab`, `+0x4ac`, the boost-started flag `+0x4a5` and the slipstream factor `+0x42c`.
 
 ## Track frame (`0x004dc220`, `0x004dac50`, `0x004dbbf0`)
 
@@ -255,8 +279,10 @@ Read in outline. The driver has a track follower (`driver+0x19c`) that knows the
 - the **track point** under the car `+0x1e8`, the **track direction** `+0x1dc` and the **track up** `+0x1f4`;
 - the **track side** `+0x2a4` = up × direction (it points left);
 - the track direction **at the car's position across the road** `+0x2b0`, which follows the road's cross-section between two key frames, and from it the side vector used by the slide forces, `+0x298` = normalise(`+0x2b0` × average ground normal). Deduced from the order of the products: `+0x2a4` points left and `+0x298` points right;
-- a **target** further along the track, by the distance covered in `trackalign_seconds_ahead_to_look` at the current speed along the track: point `+0x3dc`, direction `+0x3d0`. Only while the squared distance from the car to the track point is below `trackalign_max_distance`;
+- a **target** further along the track, by the distance covered in `trackalign_seconds_ahead_to_look` at the current speed along the track: point `+0x3dc`, direction `+0x3d0`. It is refreshed only while the car moves forward along the track;
 - the track frame **one tick ahead**: its up `+0x3f8` and its forward `+0x3ec`. From them, the track's pitch over one tick, `+0x2dc` = asin(track up now · track forward next).
+
+The target and the frame one tick ahead come from `0x004dbbf0`, which does nothing while the squared distance from the car to the track point is above `trackalign_max_distance` (the setting is compared with a squared distance): the values then stay as they were.
 
 The road surface itself is a set of cross-section profiles swept along the spline (functions around `0x0046xxxx`). They aren't described here.
 
@@ -291,7 +317,7 @@ Read. In order:
 
 Read. Gravity points along a blend of the world's down and the track's down, by a factor `a` (`+0x478`) from 0 to 1:
 
-- `a` = 0 when the car is further from the track than `downforce_gravity_max_distance`, or in the air after a jump.
+- `a` is first set to 0 when the car is further from the track than `downforce_gravity_max_distance`, or in the air after a jump. The grounded rule below still runs after it.
 - Grounded: `a` = 1 in driver state 6; `a` = 0 when the car is more than 2 below the track surface; otherwise `a` = clamp((speed − max) / (max − min), 0, 1), with `downforce_gravity_max_speed` and `_min_speed`. Note the form: it is 0 up to `max` and reaches 1 at 2·`max` − `min`.
 - In the air `a` keeps its last value.
 
@@ -319,7 +345,7 @@ Read. Grounded, and the throttle opposes the motion: below −0.5 going forward,
 
 ### Linear friction (`0x004de030`)
 
-Read. Below a speed of 0.2 with no throttle, the linear velocity is set to zero. Otherwise the force is −a · (1 − 2·s) · m along the motion, with a = min(m · speed / dt, max(`friction_linear_friction_factor`, 0)) and s the slipstream factor (`+0x42c`, 0 to 1). The factor comes from `0x004d7cd0`: behind another car that moves at 25 or more, by how well the car is lined up behind it and how close it is (full within 20, none beyond 40). At s = 1 the friction becomes a push of the same size.
+Read. Below a speed of 0.2 with the throttle at 0 or below, the linear velocity is set to zero. (So a standing car only starts to reverse when one tick of the engine's push takes it past 0.2.) Otherwise the force is −a · (1 − 2·s) · m along the motion, with a = min(m · speed / dt, max(`friction_linear_friction_factor`, 0)) and s the slipstream factor (`+0x42c`, 0 to 1). The factor comes from `0x004d7cd0`: behind another car that moves at 25 or more, by how well the car is lined up behind it and how close it is (full within 20, none beyond 40). At s = 1 the friction becomes a push of the same size.
 
 ### Steering (`0x004dff60`)
 
@@ -327,8 +353,8 @@ Read. **Steering sets the yaw rate; it isn't a torque.**
 
 - f = clamp(speed / 5, 0, 1). (The code overwrites `steering_min_speed` with 0 first. While a wheel is in the grind strip, 0.25 is added before the clamp.)
 - s = authority · f · steering, negated when reversing. The authority (`+0x320`) rises to 1 at 1/3 per second (`0x004da120`); `0x004dca00` sets it to 0.
-- yaw rate = s · `steering_turning_circle`, a quarter of that when not grounded. The body's angular velocity is replaced by itself minus its component about the car's up, plus yaw rate · up.
-- Below a speed of 5 with the throttle at 0, the throttle is set to half the steering's size, so a standing car can turn.
+- yaw rate = s · `steering_turning_circle`, a quarter of that when not grounded. The body's angular velocity is replaced by the one copied at the start of the tick, minus its component about the car's up, plus yaw rate · up.
+- Below a speed of 5 with the throttle at 0, the driver's throttle value itself is overwritten with half the steering's size, so a standing car can turn: the traction, which runs next, uses it.
 - When grounded: a force of m · `steering_slowdown_factor` · |s| along the motion (the factor is negative: turning slows the car); a roll torque of −`steering_roll_amount` · s · roll inertia about the car's Z; a side force of −m · `steering_strafe_amount` · s along the track side `+0x298`.
 
 ### Traction (`0x004dee40`)
@@ -341,7 +367,7 @@ Read (inside `0x004e23f0`). With both front wheels on the ground, a speed above 
 
 ### Angular damping (`0x004ddee0`)
 
-Read. For each car axis whose angular rate is above 0.2: a torque of −inertia · rate · `friction_angular_dampening` / C, with C = 318.75 for pitch, 340.33 for yaw and 59.08 for roll.
+Read. For each car axis whose angular rate (as copied at the start of the tick) is above 0.2: a torque of −inertia · rate · `friction_angular_dampening` / C, with C = 318.75 for pitch, 340.33 for yaw and 59.08 for roll. Deduced: on the yaw axis it acts on top of the rate the steering has just set, so the car turns slower than the steering asks by the share `friction_angular_dampening` · dt / 340.33 of the rate at the start of the tick.
 
 ### Side friction (`0x004de120`)
 
@@ -415,20 +441,42 @@ The gear ratio **doesn't multiply the force**. It only moves the rpm, and so the
 
 The driver's state sets the clutch and the engine (`0x004b9630`): state 0 stops the engine; 1 and 5 are neutral with the engine running; 2, 6 and 7 are in gear.
 
+## State update (`0x004da120`)
+
+Read. In order:
+
+1. Not grounded: no drift and no slide. Grounded at boost level 4: sliding, with the slide timer held at 0. A sliding car isn't drifting.
+2. The boost bar's fill from speed ([Boost](#boost)).
+3. The guided-jump set-up (`0x004d98f0`), timers and some car-fu flags (not read).
+4. The road-edge state (`0x004d9cd0`, not read) and the [slide state](#slide-state-0x004d9130).
+5. The boost's thrust direction `+0x410`: not sliding, the car's forward (nothing when forward · track direction < 0); sliding, the direction of motion (nothing at rest).
+6. Reversing = grounded, velocity · forward < −0.01, and not sliding.
+7. The [engine](#engine-and-gears)'s rpm and gear changes.
+8. The drift amount is cleared unless the car is drifting.
+9. The thrust's speed limit ([Boost](#boost)).
+10. The slide timer `+0x550` (seconds sliding).
+11. The hyperspin (`0x004d7f20`, not read), then the [boost](#boost) requests and timer (`0x004d9ed0`).
+12. 0.4 s with a wheel off the road's edge puts the driver in state 0.
+13. The steering authority `+0x320` rises by dt / 3, up to 1.
+
 ## Slide state (`0x004d9130`)
 
-Read. A slide **starts**:
+Read. It runs every tick from `0x004da120`, in this order:
 
-- when the side friction saturates while the car wasn't grounded on the previous tick, or a drift grows into a slide ([Drift](#drift-0x004e0e90));
-- on landing with forward · track direction < 0.7;
-- when the driver had released the throttle and presses it again, and the steering changed by more than 0.1 within the last half second;
-- on the driver's forced-slide flag, on braking above 150, at boost level 4 and during an edge lock.
+1. The driver's forced-slide flag starts a slide.
+2. **Landing**: grounded on this tick but not on the previous one, with forward · track direction < 0.7, starts a slide.
+3. Two cones around the track direction, turned about the car's up: a narrow one of ±0.30 rad and a wide one of ±0.75 rad. The wide one only is opened further on the side of the look-ahead target, up to the direction of that target (projected onto the car's plane).
+4. **Steering memory**: change = |steering − previous steering| (the previous value, `+0x558`, is stored after the physics step). When it exceeds the stored maximum, it becomes the maximum and a timer is set to 0.5 s. The timer runs down, and below 0 the maximum is cleared.
+5. Not sliding: the lined-up timer is cleared. If the driver had released the throttle and it is now above 0, the "released" flag is cleared and a slide starts if the stored steering change is above 0.1.
+6. Sliding, with forward · track direction > 0:
+   - forward inside the wide cone: the car is **lined up** (`+0x49e`, which also allows a boost). If the driver had released the throttle and it is now above 0, the slide ends and the engine drops one gear at once, without the gear-change time;
+   - forward inside the narrow cone: a timer (`+0x544`) runs, and after 0.3 s the slide ends. Outside the narrow cone the timer is cleared.
+7. The "released" flag (`+0x496`) is set when |throttle| < 1e-6.
+8. Below `slide_min_speed` the slide always ends.
 
-Two cones around the track direction, turned about the car's up, decide when it **ends**: a narrow one of ±0.30 rad and a wide one of ±0.75 rad. On the side of the target point each cone is widened to the direction of that point.
+A slide also starts when the side friction saturates on a car that wasn't grounded on the previous tick, when a drift grows into one ([Drift](#drift-0x004e0e90)), on braking above 150, at boost level 4 while grounded (`0x004da120`) and during an edge lock.
 
-- With the car's forward inside the wide cone, releasing and pressing the throttle ends the slide and shifts down a gear. So does a boost.
-- Inside the narrow cone, the slide ends by itself after 0.3 s.
-- Below `slide_min_speed` it always ends.
+**A boost doesn't end a slide.** `0x004d85a0` sets a flag (`+0x4a5`) that this function tests to end one, but the flag is set after this function has run and `0x004e1a70` clears it at the start of the next tick, so the test never sees it.
 
 ## Boost
 
@@ -436,10 +484,45 @@ Read (`0x004d9ed0`, `0x004d85a0`, `0x004df2f0`, and the speed-up block of `0x004
 
 - The boost level (`+0x41c`) goes from 0 to 4. A boost request raises it by one when a charge is available and the car moves along the track at more than 10 (or is slower than 10 and faces along it); not during a slide unless the car is lined up, and not at level 4.
 - Each level lasts `boost_duration_<level>`; at the end the level returns to 0. Level 4 is the zone: it uses the `zone_trackalign_*` pair, keeps the car in the slide state while grounded, and ends early if the speed along the track falls below 20.
-- Raising the level ends a slide and, below level 4, gives a 0.2 s kick of 20 · m along the thrust direction.
+- Raising the level gives, below level 4, a 0.2 s kick of 20 · m along the thrust direction, and multiplies the second body's mass. It doesn't end a slide ([Slide state](#slide-state-0x004d9130)).
+- **The bar** (`0x004e4e50`, read in part): an amount is added to the bar's fill, kept between 0 and 1; a full bar becomes one more boost and empties, while there are fewer than `boostbar_max_boosts`. A boost request spends one. Grounded, not locked to an edge and faster than 55, `0x004da120` adds `boostbar_speed_increase_effect` · dt · min(speed − 55, 10) every tick. The other sources (car-fu and the rest) and the bar's loader (`0x004e5210`) aren't read.
 - The **thrust direction** (`+0x410`, set in `0x004da120`): the car's forward while gripping, or nothing when it faces against the track; the direction of motion while sliding.
-- The speed limit of the thrust (`+0x424`) is `boost_max_speed_<class>_<level>` · 0.75 (level 1's at level 0), plus `speedup_extra_max_speed` while a speed-up pad is active.
+- The speed limit of the thrust (`+0x424`) is `boost_max_speed_<class>_<level>` · 0.75 (level 1's at level 0), plus `speedup_extra_max_speed` while a speed-up pad is active. While sliding, below level 4, the limit is level 1's plus a tenth of the difference.
 - Thrust, while slower than the limit: level · m · `boost_acceleration_force` · f along the thrust direction, with f = clamp(1 − (speed − v0) / (limit − v0), 0, 1) and v0 = level 1's limit − 10. A speed-up pad adds m · `speedup_square_acceleration` · f in the same way.
+
+## After the step (`0x004e1350`)
+
+Read, except where marked. The driver's after-step function (`0x004bce70`) calls it right after the ODE step, then places the model (below).
+
+1. If a component of the body's position fails one of two checks (`0x003af3d0`, `0x003af2a0`, not read; deduced: a check for a valid number), the body is put at the origin.
+2. The body's position is copied to `+0x164`, and the car's scene node (`+0x77c`) is moved there.
+3. A callback list runs with `0x004e1a30` (not read).
+4. The steering is stored as the previous steering (`+0x558`, used by the [state update](#state-update-0x004da120)).
+5. f = clamp(speed / `max_speed_<class>`, 0, 1).
+6. For each contact the body had in the step (count `+0x158`, points `+0x98 + 12i`, normals `+0xf8 + 12i`), with vn = velocity · normal: when fewer than two wheels are on the ground, or |vn| > 5, a spark effect starts at the contact point (`0x004f7a40`, strength 1), moved by dt times the velocity along the surface. For the player's car (bit 6 of the driver's `+0x4b0`) with |vn| > 6.5, an event is also sent (`0x0044a8b0`, strength 0.5; deduced: rumble or a sound).
+7. The visible wheels' heights (below). A wheel on the ground inside the grind strip also starts sparks at its contact point (strength f) and passes dt · f to operation 4 of the object at the driver's `+0x1a4` (`0x004e4a50`; deduced: grinding fills the boost bar, still to be matched with `0x004e4e50`).
+
+### The visible wheels' height (`0x004db7e0`, `0x004e1350`)
+
+For wheel i, with a = −`wheel_offset_h` − `suspension_offset` (the ray's start in the car's axes) and s the car's `magical_scale`, the height `+0x780 + 4i` is in the model's units:
+
+1. Before the step, the ray sets it to (a − hit distance) / s for a wheel on the ground, or (a − `suspension_length`) / s for one that isn't: where the ray met the road.
+2. After the step it moves by −(up · w) · dt / s, with w the velocity of the wheel's mount point (−`wheel_offset_h` high, at the wheel's length and width; linear plus angular velocity). The wheel stays on the road while the body moves.
+3. It's then kept between (a − `suspension_length`) / s, the suspension fully out, and (a − `wheel_radius`) / s, the wheel's top at its anchor. With `cheat_monsta_trucks` (player only) the upper limit is −2.
+
+### The model (`0x004bb850`)
+
+- The model's root has the body's rotation, sits at the body's position plus (0, −0.6 · s, 0) in the body's axes, and is scaled by s (the driver's `+0x48`, the car's `magical_scale`). The offset is a global vector (`0x005ffab8`…`0x005ffac0`) that `0x005d7590` sets at start-up to (0, −0.6, 0) from `0x005ebe08`.
+- When the body touches the road or a wheel is on the ground, the function also stores a ground plane: the ground normal and the mean of the wheels' contact points (driver `+0xf4`…`+0x118`; deduced: for the shadow).
+
+### The visible wheels (`0x004bacd0`)
+
+- It runs every frame for the player's car (bit 6 of the driver's `+0x4b0`); for the others, every frame for the first 30 frames and then every third frame.
+- Each wheel has two nodes. Both move to their modelled position plus the wheel's height plus 0.6 (that is, 0.6 · 2.5 with `cheat_monsta_trucks`). Both turn to the wheel's heading. Only the first also turns on its axle.
+- **Heading.** A wheel on the ground points the way its node moved since the last update (projected on a plane, and only if it moved at least 0.001 and the car is faster than 0.5); otherwise, and in the air, the car's straight ahead. When the car goes backwards (not sliding, velocity · forward < −0.01 and speed > 1) the direction is reversed.
+- **Steering.** The front wheels (all four when both front wheels are in the air) are also turned by π/4 · (1 − min(speed, 5) / 5) · steering, with the speed taken as 0 when both front wheels are in the air. So the steering turns the wheels only below 5; at speed they point where they go.
+- The node turns from its last orientation towards the new one by min(10 · dt, 1) of the way; a wheel in the air by a fifth of that (except the front ones when both are in the air).
+- **Rolling.** Each wheel keeps a sum (`+0xb4 + 4i`) of dt · speed, negative when going backwards, used as the angle of the first node's turn (`0x0027dad0`, not read; deduced: about the axle).
 
 ## Settings that are loaded but never used
 
@@ -451,13 +534,17 @@ Read: only the loader touches these fields.
 
 The local model annotated these functions before the review. Most of its names for the force functions were right. These were wrong: the wheel-ray results (`0x004db7e0`, named as suspension forces), the brake (`0x004def70`, named as slope drag), the guided-jump set-up (`0x004d98f0`, named as a wheel brake), the curvature following (`0x004e0ff0`, named as aerodynamic drag), and the engine's rpm update and gear changes (`0x004c50f0`, `0x004c4ff0`). It didn't recognise the ODE body functions, and it left `0x004e23f0` and `0x004da120` without a note (too long for it). Some helpers outside the car class carry a "Camera" prefix left over from the camera study (an input lookup `0x001537d0`, a position getter `0x004ba5a0`); the loop's prompt now warns the model when nothing ties a function to the subsystem.
 
+Corrected on 2026-12-06, when the code was read again to implement it: a wheel ray without a hit keeps a distance of 1,000,000, not the largest float; the ground normal is a smoothed average, not the tick's average; only the wide cone of the slide state opens towards the target; a boost doesn't end a slide; ending a slide with the throttle drops a gear without the gear-change time.
+
 ## Open questions
 
 - **The original's frame rate**, which sets the tick length (see [The tick length](#the-tick-length)).
 - The road edge: catching, impact and grinding (`0x004db200`, `0x004df420`, `0x004dd830`, `0x004d9cd0`, `0x004df0b0`).
 - Guided jumps (`0x004d98f0`, `0x004e0450`, `0x004e0230`, `0x004dfa80`) and the car-fu moves (jump, shunt, quickspin, hyperspin, torpedo).
 - The road's cross-section profiles and how the track follower advances (`0x004db5e0` and the `0x0046xxxx` functions).
-- The contact settings between the car's shapes and the road or other cars (`0x0043ae70`), and what the second body is for.
-- The player's input mapping (`0x0042cf40`): which buttons, and whether the stick is filtered.
+- The rest of the contact callback (`0x0043ae70`): which category bits the scenery carries, `0x00439c10` and `0x00439d80`.
+- The boost bar's loader and its other sources (`0x004e5210`), and the health bar.
+- The rest of the player's input mapping (`0x0042cf40`): the other control schemes, the car-fu and boost buttons, and the pad layer under it.
 - `0x004e1270`, `0x004dd3e0` and the state `+0x486`.
+- After the step: the callback list run with `0x004e1a30`, the driver's other after-step calls in `0x004bce70` (`0x004bd420`, `0x004bbf90`, `0x004e5c20`, `0x004d03b0`, `0x004e8110`), and the second operation table (`0x004e4a50`, 12 entries at `0x005c2330`).
 - Nothing is confirmed in PCSX2.

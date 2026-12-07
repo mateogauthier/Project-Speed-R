@@ -162,6 +162,15 @@ td button.listening {
   color: var(--muted);
 }
 
+#gear {
+  position: absolute;
+  right: 28px;
+  bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.7);
+}
+
 #grind {
   position: absolute;
   right: 28px;
