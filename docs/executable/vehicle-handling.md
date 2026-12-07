@@ -255,12 +255,12 @@ Read from `0x004dc500`, which refreshes these from the body at the start of each
 - Wheels are numbered 0 front-left, 1 front-right, 2 rear-left, 3 rear-right. Wheel `i` sits at local (±w, −`wheel_offset_h`, ±l), with w = `wheel_offset_w` and l = `wheel_offset_l`.
 - Per wheel: hit distance `+0x4 + 4i`, position across the road `+0x14 + 4i`, ground normal `+0x34 + 16i`, on-the-ground flag `+0x7a4 + i` (previous tick: `+0x7a8 + i`), in-the-grind-strip flag `+0x7a0 + i`.
 - **Grounded**, tested by almost every function: the body touches the road (`+0x4aa`, set in the collision callback `0x0045cc00`), or the car is locked to an edge (`+0x48b`), or any wheel is on the ground.
-- The driver object is at `car+0x750`. It holds the inputs: throttle `+0x440` (−1 to 1), steering `+0x444` (−1 to 1, positive turns left), strafe `+0x448`, a car-fu jump command `+0x450`, button flags in `+0x4b1` (bit `0x08` asks for boost, bit `0x80` forces a slide) and a state `+0x1a8`. The human player's inputs are written by `0x0042cf40`.
+- The driver object is at `car+0x750`. It holds the inputs: throttle `+0x440` (−1 to 1), steering `+0x444` (−1 to 1, positive turns left), strafe `+0x448`, a car-fu jack-jump command `+0x450`, button flags in `+0x4b1` (bit `0x08` asks for boost, bit `0x80` forces a slide) and a state `+0x1a8`. The human player's inputs are written by `0x0042cf40` ([player-input.md](player-input.md) lists every field it writes).
 - Other state flags: sliding `+0x48e`, drifting `+0x48f`, reversing `+0x493`, guided jump `+0x494`, hyperspin `+0x4a1`, torpedo `+0x4a3`.
 
 ### The player's inputs (`0x0042cf40`)
 
-Read in part: the first of its control schemes. The steering is the larger in size of two input values (actions `0xc` and `0xd` of the input lookup `0x001537d0`), scaled to −1…1 by `0x00430690`, negated and clamped. **Nothing in this function filters or ramps it**: the stick's value is the steering. The throttle is all or nothing: +1 while either of two inputs (actions 0 and 1) is past its threshold, otherwise −1 while either of two others (actions `0xa` and `0xb`) is. A flag (not identified) negates the steering and the strafe. The pad layer under the lookup isn't read, so a dead zone or a response curve there can't be ruled out.
+Read; the whole mapping, the pad layer and the action map are in [player-input.md](player-input.md). The steering is the left stick's value (actions `SR_STEER_ANALOG`/`_ALT`, scaled to −1…1 by `0x00430690`), negated and clamped. **Nothing filters or ramps it**, and the pad layer's dead zone (a quarter of the travel) isn't rescaled. The throttle is all or nothing: +1 while accelerate is held, otherwise −1 while brake is. The strafe comes from the d-pad (the actions named digital steering). While the right stick selects a car-fu jack jump, the throttle, steering and strafe are 0. The mirror flag negates the steering and the strafe.
 
 ## Wheel rays (`0x004e1a70`, `0x004db7e0`)
 
@@ -546,7 +546,7 @@ Corrected on 2026-12-06, when the code was read again to implement it: a wheel r
 - How the track follower picks its piece (`0x003ec9c0`, `0x003ecc90`). (Where the track up comes from is answered in [track-frame.md](track-frame.md).)
 - In the contact callback (`0x0043ae70`): `0x00439c10` and `0x00439d80`.
 - The boost bar's loader and its other sources (`0x004e5210`), and the health bar.
-- The rest of the player's input mapping (`0x0042cf40`): the other control schemes, the car-fu and boost buttons, and the pad layer under it.
+- The player's input mapping is answered in [player-input.md](player-input.md); its own open questions are listed there.
 - `0x004e1270`, `0x004dd3e0` and the state `+0x486`.
 - After the step: the callback list run with `0x004e1a30`, the driver's other after-step calls in `0x004bce70` (`0x004bd420`, `0x004bbf90`, `0x004e5c20`, `0x004d03b0`, `0x004e8110`), and the second operation table (`0x004e4a50`, 12 entries at `0x005c2330`).
 - Nothing is confirmed in PCSX2.

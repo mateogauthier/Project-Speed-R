@@ -10,6 +10,7 @@ export * from "./vehicle.ts";
 export * from "./simulation.ts";
 export * from "./autopilot.ts";
 export * from "./ai/index.ts";
+export * from "./player.ts";
 export * from "./catalogue.ts";
 export * from "./circuit.ts";
 export * from "./race.ts";

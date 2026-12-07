@@ -139,6 +139,19 @@ describe("Vehicle", () => {
     expect(car.state.wheelsOnGround).toBe(4);
   });
 
+  it("passes a driver's strafe to the handling, clamped, and 0 for pedal controls", () => {
+    const { car, sim } = setup();
+    const driver = { driver: true, throttle: 0, steering: 0, boost: false, slide: false } as const;
+    sim.step(() => ({ ...driver, strafe: 2 }));
+    expect(car.handling.input.strafe).toBe(1);
+    sim.step(() => ({ ...driver, strafe: -0.5 }));
+    expect(car.handling.input.strafe).toBe(-0.5);
+    sim.step(() => driver);
+    expect(car.handling.input.strafe).toBe(0);
+    sim.step(() => idle);
+    expect(car.handling.input.strafe).toBe(0);
+  });
+
   it("is wrecked after falling off the track, and put back on the driving line 1.8 s later", () => {
     const world = createTrackWorld(rapier, [plate(20)]);
     const car = new Vehicle(rapier, world, settings, straightGuide(), { startIndex: 10 });

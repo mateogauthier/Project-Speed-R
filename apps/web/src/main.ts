@@ -24,11 +24,12 @@ import {
   glyphLabel,
   HttpAssetSource,
   InputManager,
+  mergeBindings,
+  pairLabel,
   type Action,
   type AssetSource,
   type Bindings,
   type ControllerFamily,
-  type InputFrame,
 } from "@speed-r/engine";
 import {
   parseGameSettings,
@@ -47,12 +48,15 @@ import {
   findCarModel,
   formatRaceTime,
   gridSlot,
+  HumanDriver,
+  humanDriverControls,
   loadRapier,
   parseAiSettings,
   physicsFromJson,
   Race,
   type Racer,
   sceneryFromResources,
+  playerActions,
   seasonForms,
   seededRandom,
   Simulation,
@@ -77,7 +81,8 @@ const controlsMenu = $("controls");
 const resultsMenu = $("results");
 const hud = $("hud");
 
-const BINDINGS_KEY = "speed-r.bindings";
+// Version 2: the original's action set and pad defaults (2026-12-07); older saves are dropped.
+const BINDINGS_KEY = "speed-r.bindings.v2";
 
 // --- Rendering --------------------------------------------------------------------------------
 
@@ -520,7 +525,7 @@ function syncCar(car: Car, alpha: number): void {
 function loadBindings(): Bindings {
   try {
     const saved = localStorage.getItem(BINDINGS_KEY);
-    if (saved) return { ...defaultBindings(), ...(JSON.parse(saved) as Bindings) };
+    if (saved) return mergeBindings(JSON.parse(saved));
   } catch {
     // Ignore unreadable saved bindings.
   }
@@ -529,13 +534,28 @@ function loadBindings(): Bindings {
 
 const input = new InputManager(window, () => navigator.getGamepads(), loadBindings());
 const saveBindings = () => localStorage.setItem(BINDINGS_KEY, JSON.stringify(input.bindings));
+const human = new HumanDriver();
 
+/** Car-fu moves: read from the pad like the original, but the handling has no car-fu yet. */
+const NOT_YET = " (car-fu, not in the game yet)";
 const ACTION_NAMES: Record<Action, string> = {
   accelerate: "Accelerate",
   brake: "Brake / reverse",
   steerLeft: "Steer left",
   steerRight: "Steer right",
+  strafeLeft: "Strafe left (while sliding)",
+  strafeRight: "Strafe right (while sliding)",
   boost: "Boost",
+  shuntLeft: "Shunt left" + NOT_YET,
+  shuntRight: "Shunt right" + NOT_YET,
+  spin: "Spin" + NOT_YET,
+  handBrake: "Hand brake (no effect found yet)",
+  jackForward: "Jack jump forward" + NOT_YET,
+  jackBack: "Jack jump back" + NOT_YET,
+  jackLeft: "Jack jump left" + NOT_YET,
+  jackRight: "Jack jump right" + NOT_YET,
+  jumpJack: "Jump jack" + NOT_YET,
+  lifeSupport: "Life support" + NOT_YET,
   camera: "Change camera",
   reset: "Back on track",
   pause: "Pause",
@@ -566,14 +586,14 @@ function renderPrompts(family: ControllerFamily): void {
     el.append(label);
     return el;
   };
-  const steer =
-    family === "keyboard"
-      ? [glyph("steerLeft", family), glyph("steerRight", family)]
-      : [glyph("steerLeft", family).replace(/ ←$/, "")];
+  const bound = deviceBindings(family);
+  const pair = (negative: Action, positive: Action) =>
+    pairLabel(bound[negative][0], bound[positive][0], family);
   $("prompts").replaceChildren(
     prompt([glyph("accelerate", family)], "Accelerate"),
     prompt([glyph("brake", family)], "Brake"),
-    prompt(steer, "Steer"),
+    prompt(pair("steerLeft", "steerRight"), "Steer"),
+    prompt(pair("strafeLeft", "strafeRight"), "Strafe (sliding)"),
     prompt([glyph("boost", family)], "Boost"),
     prompt([glyph("camera", family)], "Camera"),
     prompt([glyph("reset", family)], "Reset"),
@@ -616,15 +636,6 @@ function renderBindings(): void {
   $("bindings")
     .querySelector("tbody")!
     .replaceChildren(...rows);
-}
-
-function controls(frame: InputFrame): VehicleControls {
-  return {
-    throttle: frame.values.accelerate,
-    brake: frame.values.brake,
-    steer: frame.steer,
-    boost: frame.values.boost >= 0.5,
-  };
 }
 
 // --- Menus --------------------------------------------------------------------------------------
@@ -715,13 +726,23 @@ function frameUpdate(now: number): void {
         session.cameraIndex = (session.cameraIndex + 1) % cameraConfigs.length;
         session.chase.config = cameraConfigs[session.cameraIndex]!;
       }
-      const c = demo
-        ? { throttle: 1, brake: 0, steer: autopilotSteer(vehicle), boost: false }
-        : controls(frame);
+      const demoControls: VehicleControls = {
+        throttle: 1,
+        brake: 0,
+        steer: autopilotSteer(vehicle),
+        boost: false,
+      };
+      if (!demo) human.setActions(playerActions(frame));
       const ais = new Map(session.cars.flatMap((car) => (car.ai ? [[car.vehicle, car.ai]] : [])));
       const drive = (v: Vehicle): VehicleControls | DriverControls => {
+        if (v === vehicle && !demo) {
+          // Every tick reads the player (`0x0042cf40`), so a press made while the car can't
+          // drive is used up there and not kept for later. Ours: no input while held on the
+          // grid (the original's state 1 allows all but the boost).
+          return humanDriverControls(human.tick({ enabled: race.canDrive(v) }));
+        }
         if (!race.canDrive(v)) return NO_INPUT;
-        return ais.get(v)?.controls(STEP, race) ?? c;
+        return ais.get(v)?.controls(STEP, race) ?? demoControls;
       };
       const respawns = vehicle.state.respawns;
       const { notes } = session;

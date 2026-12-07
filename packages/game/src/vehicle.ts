@@ -61,11 +61,11 @@ export interface VehicleControls {
 
 /**
  * The handling's own inputs, as the original's driver fields hold them (`car+0x750`: throttle
- * `+0x440`, steering `+0x444`, the boost and slide bits of `+0x4b1`): what the AI writes
- * (`ai/arbitrator.ts`). Unlike `VehicleControls` the throttle has no upper clamp (the AI's can
- * exceed 1, and the engine's output scales with it), the steering is positive to the left, and
- * the boost is a request on this tick, not a button (the AI asks for a chain of boosts on
- * consecutive ticks).
+ * `+0x440`, steering `+0x444`, strafe `+0x448`, the boost and slide bits of `+0x4b1`): what the
+ * AI writes (`ai/arbitrator.ts`) and the human driver writes (`player.ts`). Unlike
+ * `VehicleControls` the throttle has no upper clamp (the AI's can exceed 1, and the engine's
+ * output scales with it), the steering is positive to the left, and the boost is a request on
+ * this tick, not a button (the AI asks for a chain of boosts on consecutive ticks).
  */
 export interface DriverControls {
   driver: true;
@@ -73,6 +73,8 @@ export interface DriverControls {
   throttle: number;
   /** −1..1, positive turns left. */
   steering: number;
+  /** −1..1, positive pushes left; acts only while sliding. The AI never writes it (0). */
+  strafe?: number;
   boost: boolean;
   /** Forced slide. */
   slide: boolean;
@@ -490,7 +492,7 @@ export class Vehicle {
         ? {
             throttle: Math.max(-1, controls.throttle),
             steering: this.steering,
-            strafe: 0,
+            strafe: Math.max(-1, Math.min(1, controls.strafe ?? 0)),
             boost: controls.boost,
             slide: controls.slide,
           }
