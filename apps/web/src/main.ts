@@ -691,6 +691,8 @@ const progress = $("progress");
 const speedValue = $("speed-value");
 const grind = $("grind");
 const gearValue = $("gear");
+const boostBar = $("boost-bar");
+const healthBar = $("health-bar");
 let last = performance.now();
 
 let loopError: string | undefined;
@@ -739,7 +741,10 @@ function frameUpdate(now: number): void {
           // Every tick reads the player (`0x0042cf40`), so a press made while the car can't
           // drive is used up there and not kept for later. Ours: no input while held on the
           // grid (the original's state 1 allows all but the boost).
-          return humanDriverControls(human.tick({ enabled: race.canDrive(v) }));
+          const stateFour = v.state.destroyed;
+          return humanDriverControls(
+            human.tick({ enabled: race.canDrive(v) && !stateFour, stateFour }),
+          );
         }
         if (!race.canDrive(v)) return NO_INPUT;
         return ais.get(v)?.controls(STEP, race) ?? demoControls;
@@ -764,6 +769,13 @@ function frameUpdate(now: number): void {
       grind.textContent = state.grinding ? "GRIND" : state.sliding ? "SLIDE" : "DRIFT";
       grind.hidden = !(state.grinding || state.sliding || state.drifting);
       gearValue.textContent = `gear ${state.gear} · boosts ${state.boosts}`;
+      // As the original's HUD: the bar's fill over its maximum, the health over its maximum.
+      const s = vehicle.settings;
+      const fill = Math.min(1, state.boostFill / s.boostbarMaxLevel);
+      boostBar.firstElementChild!.setAttribute("style", `width: ${(100 * fill).toFixed(1)}%`);
+      const health = Math.min(1, state.health / s.healthbarMaxLevel);
+      healthBar.firstElementChild!.setAttribute("style", `width: ${(100 * health).toFixed(1)}%`);
+      healthBar.classList.toggle("low", state.lowHealth);
       updateRaceHud(race);
     }
   }

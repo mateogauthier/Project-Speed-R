@@ -103,7 +103,7 @@ export interface HandlingSettings {
   edgeImpactDecceleration: number;
   /** `boostbar_max_grinding_damage`: boost fill lost per second per wheel in the grind strip. */
   boostbarMaxGrindingDamage: number;
-  /** `strength_damage_multiply`: scales the health an edge lock costs. */
+  /** `strength_damage_multiply`: scales every loss of health (the car's toughness). */
   strengthDamageMultiply: number;
 
   /** `boost_acceleration_force` × scale. */
@@ -114,12 +114,46 @@ export interface HandlingSettings {
   boostMaxSpeed: [number, number, number, number];
   /** `boostbar_speed_increase_effect`: how fast driving quickly fills the boost bar. */
   boostbarSpeedIncreaseEffect: number;
-  /**
-   * `boostbar_max_boosts` and `boostbar_starting_num_boosts`. Taken by their names: the loader
-   * that reads them (`0x004e5210`) isn't read yet.
-   */
+  /** `boostbar_max_boosts` and `boostbar_starting_num_boosts` (`0x004e5210`). */
   boostbarMaxBoosts: number;
   boostbarStartingBoosts: number;
+  /** The bars (`0x004e5210`, bars.ts): `boostbar_start_level`, `_max_level`, `_new_lap_level`. */
+  boostbarStartLevel: number;
+  boostbarMaxLevel: number;
+  boostbarNewLapLevel: number;
+  /** `boosts_required_for_hyper_spin`, `boosts_required_for_torpedo`: boosts a move needs in hand. */
+  boostsRequiredForHyperSpin: number;
+  boostsRequiredForTorpedo: number;
+  /** `healthbar_start_level`, `_max_level`, `_new_lap_level`. */
+  healthbarStartLevel: number;
+  healthbarMaxLevel: number;
+  healthbarNewLapLevel: number;
+  /** `healthbar_respawn_damage`, `healthbar_max_obstacle_damage`: health lost to a respawn or an obstacle. */
+  healthbarRespawnDamage: number;
+  healthbarMaxObstacleDamage: number;
+  /** `healthbar_boost_to_health`: health one full bar buys with life support. */
+  healthbarBoostToHealth: number;
+
+  /** Car-fu (docs/executable/boost-and-car-fu.md): `carfu_strafe_force` × scale, the shunt's push. */
+  carfuStrafeForce: number;
+  /** `carfu_shunt_duration`: seconds the shunt pushes. */
+  carfuShuntDuration: number;
+  /** `carfu_jumpjack_acc`: speed a jack jump gives each wheel it kicks. */
+  carfuJumpjackAcc: number;
+  /** `carfu_jackjump_backslide_roll`: roll acceleration after a jack jump while sliding backwards. */
+  carfuJackjumpBackslideRoll: number;
+  /** `hyperspin_acceleration`, `_max_speed`, `_slow_down_time`, `_damping`. */
+  hyperspinAcceleration: number;
+  hyperspinMaxSpeed: number;
+  hyperspinSlowDownTime: number;
+  hyperspinDamping: number;
+  /** `torpedo_spin_acc`, `torpedo_spin_max_speed`: the torpedo's roll. */
+  torpedoSpinAcc: number;
+  torpedoSpinMaxSpeed: number;
+  /** `quickspin_acc`, `_max_speed`, `_damping`: the 180 and 360 spins. */
+  quickspinAcc: number;
+  quickspinMaxSpeed: number;
+  quickspinDamping: number;
 
   /**
    * `jumps_time_pad` (not scaled, `+0x620`): a guided jump stops correcting the car's height this
@@ -251,6 +285,30 @@ export function handlingSettings(s: GameSettings, speedClass: SpeedClass = 1): H
     boostbarSpeedIncreaseEffect: n("boostbar_speed_increase_effect", 0.001),
     boostbarMaxBoosts: n("boostbar_max_boosts", 4),
     boostbarStartingBoosts: n("boostbar_starting_num_boosts", 0),
+    boostbarStartLevel: n("boostbar_start_level", 0),
+    boostbarMaxLevel: n("boostbar_max_level", 1),
+    boostbarNewLapLevel: n("boostbar_new_lap_level", 0),
+    boostsRequiredForHyperSpin: n("boosts_required_for_hyper_spin", 1),
+    boostsRequiredForTorpedo: n("boosts_required_for_torpedo", 1),
+    healthbarStartLevel: n("healthbar_start_level", 1),
+    healthbarMaxLevel: n("healthbar_max_level", 1),
+    healthbarNewLapLevel: n("healthbar_new_lap_level", 0),
+    healthbarRespawnDamage: n("healthbar_respawn_damage", 0),
+    healthbarMaxObstacleDamage: n("healthbar_max_obstacle_damage", 0),
+    healthbarBoostToHealth: n("healthbar_boost_to_health", 0),
+    carfuStrafeForce: scaled("carfu_strafe_force", 0),
+    carfuShuntDuration: n("carfu_shunt_duration", 0),
+    carfuJumpjackAcc: n("carfu_jumpjack_acc", 0),
+    carfuJackjumpBackslideRoll: n("carfu_jackjump_backslide_roll", 0),
+    hyperspinAcceleration: n("hyperspin_acceleration", 0),
+    hyperspinMaxSpeed: n("hyperspin_max_speed", 0),
+    hyperspinSlowDownTime: n("hyperspin_slow_down_time", 0),
+    hyperspinDamping: n("hyperspin_damping", 0),
+    torpedoSpinAcc: n("torpedo_spin_acc", 0),
+    torpedoSpinMaxSpeed: n("torpedo_spin_max_speed", 0),
+    quickspinAcc: n("quickspin_acc", 0),
+    quickspinMaxSpeed: n("quickspin_max_speed", 0),
+    quickspinDamping: n("quickspin_damping", 0),
     jumpsTimePad: n("jumps_time_pad", 0),
     engine: {
       maxSpeed,

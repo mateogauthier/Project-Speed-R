@@ -53,7 +53,7 @@ With `car+0x494` set, the handling update (`0x004e23f0`) runs `0x004e0450`, `0x0
 | Off the edge    | `0x004da120`                           | a wheel at u < 0.15 (the road's cross-section, 0 to 2) for more than 0.4 s (`0x005ebf18`)                                                                                                                   |
 | Scenery         | contact callback `0x0043ae70`          | touching scenery of category `0x40000000`: plain props and terrain ([vehicle-handling.md](vehicle-handling.md#contacts-0x0043ae70), [formats/physics.md](../formats/physics.md#how-the-original-uses-them)) |
 | Road-edge catch | `0x004df420`                           | crossing the edge line by more than 10 (not read in detail)                                                                                                                                                 |
-| Destroyed       | `0x004e4f10` (health), through state 4 | no health left: state 4 waits half the countdown, then state 0                                                                                                                                              |
+| Destroyed       | `0x004e4f10` (health), through state 4 | no health left: state 4 waits half the countdown, then state 0 ([boost-and-car-fu.md](boost-and-car-fu.md#setting-the-fill-and-the-health))                                                                 |
 
 The first four don't apply in driver states 10 and 11 (not identified).
 

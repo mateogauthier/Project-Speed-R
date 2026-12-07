@@ -55,18 +55,18 @@ Read (`0x004f1f20`; constructor `0x004f20a0`).
 
 Read (`0x004f1c10`). The slots are written to the driver:
 
-| Channel | Driver field        | How                                                                    | Meaning                                                                                 |
-| ------- | ------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 0       | `+0x440` throttle   | lower clamp −1, **no upper clamp**; a positive value is scaled (below) | throttle / brake                                                                        |
-| 1       | `+0x444` steering   | clamp to [−1, 1]                                                       | steering, positive left                                                                 |
-| 2       | `+0x4b1` bit `0x08` | slot > 1e-6 (`0x005ebdf4`)                                             | boost request                                                                           |
-| 3       | `+0x4b1` bit `0x80` | slot > 0.5                                                             | forced slide                                                                            |
-| 4       | `+0x49c`            | sign, 1e-6 dead zone                                                   | shunt (side bash), from the debug string `%s shunt %f`                                  |
-| 5       | `+0x4b1` bit `0x40` | slot ≠ 0                                                               | not identified (alliance emits it after a side jack jump)                               |
-| 6       | `+0x4a0`            | raw                                                                    | hyper spin (debug string)                                                               |
-| 7       | `+0x4a4`            | raw                                                                    | 180 spin (debug string)                                                                 |
-| 8       | `+0x4ac`            | raw                                                                    | 360 spin (debug string)                                                                 |
-| 9       | `+0x450`            | the winner's value if its priority ≠ 0, else 0                         | jack jump: 1 front, 2 back, 3 left, 4 right, 5 all (debug string table in `0x003c9a60`) |
+| Channel | Driver field        | How                                                                    | Meaning                                                                                                                                                                                                  |
+| ------- | ------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0       | `+0x440` throttle   | lower clamp −1, **no upper clamp**; a positive value is scaled (below) | throttle / brake                                                                                                                                                                                         |
+| 1       | `+0x444` steering   | clamp to [−1, 1]                                                       | steering, positive left                                                                                                                                                                                  |
+| 2       | `+0x4b1` bit `0x08` | slot > 1e-6 (`0x005ebdf4`)                                             | boost request                                                                                                                                                                                            |
+| 3       | `+0x4b1` bit `0x80` | slot > 0.5                                                             | forced slide                                                                                                                                                                                             |
+| 4       | `+0x49c`            | sign, 1e-6 dead zone                                                   | shunt (side bash), from the debug string `%s shunt %f`                                                                                                                                                   |
+| 5       | `+0x4b1` bit `0x40` | slot ≠ 0                                                               | the torpedo request (`0x004d8000`, [boost-and-car-fu.md](boost-and-car-fu.md#torpedo-0x004d8000-0x004dcd20-0x004e0860)); alliance emits it after a side jack jump, which starts the roll a torpedo needs |
+| 6       | `+0x4a0`            | raw                                                                    | hyper spin (debug string)                                                                                                                                                                                |
+| 7       | `+0x4a4`            | raw                                                                    | 180 spin (debug string)                                                                                                                                                                                  |
+| 8       | `+0x4ac`            | raw                                                                    | 360 spin (debug string)                                                                                                                                                                                  |
+| 9       | `+0x450`            | the winner's value if its priority ≠ 0, else 0                         | jack jump: 1 front, 2 back, 3 left, 4 right, 5 all (debug string table in `0x003c9a60`)                                                                                                                  |
 
 The meanings of channels 4 and 6–9 come from the format strings the alliance behaviour prints when it emits them (read); channel 0–3 meanings from the human writer `0x0042cf40` and [vehicle-handling.md](vehicle-handling.md) (read). The AI never writes the strafe `+0x448` or bits `0x10`/`0x20` of `+0x4b1` (read).
 
@@ -190,16 +190,17 @@ Earlier:
 
 `packages/game/src/ai/` mirrors the original's objects, each a pure function of a context (`context.ts`) so the tests run without physics; [../gameplay/ai.md](../gameplay/ai.md) says how the prototype uses it and what is ours.
 
-| Original                                       | Ours                                                                                      |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Settings loaders (table above)                 | `settings.ts`: `parseAiSettings`, `aiSettingsPath` (`0x0040bdc0`), `AI_CODE_DEFAULTS`     |
-| Records, arbitrator `0x004f1f20`, `0x004f1c10` | `records.ts`, `arbitrator.ts`: `arbitrate`, `driverInputs`, `throttleScale`               |
-| Drive forwards `0x003f80a0`                    | `drive-forwards.ts` (the start boost's push isn't applied: there is no speed-up push yet) |
-| Follow spline `0x00400720`, `0x004015a0`       | `follow-spline.ts`                                                                        |
-| Avoidance `0x003db890`                         | `avoidance.ts`, cars only                                                                 |
-| AI update `0x003c8350`                         | `driver.ts`: `AiDriver` (both run flags every tick)                                       |
-| Season `0x0040acc0`, `0x0040ed70`              | `season.ts`: `seasonForms`, `formAfterRace`                                               |
-| Track position `driver+0x80` (writer not read) | `sense.ts`: ours, from our guide and the road profiles (one width/room pair for both)     |
+| Original                                       | Ours                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Settings loaders (table above)                 | `settings.ts`: `parseAiSettings`, `aiSettingsPath` (`0x0040bdc0`), `AI_CODE_DEFAULTS`      |
+| Records, arbitrator `0x004f1f20`, `0x004f1c10` | `records.ts`, `arbitrator.ts`: `arbitrate`, `driverInputs`, `throttleScale`                |
+| Drive forwards `0x003f80a0`                    | `drive-forwards.ts` (the start boost's push isn't applied: there is no speed-up push yet)  |
+| Follow spline `0x00400720`, `0x004015a0`       | `follow-spline.ts`                                                                         |
+| Avoidance `0x003db890`                         | `avoidance.ts`, cars only                                                                  |
+| AI update `0x003c8350`                         | `driver.ts`: `AiDriver` (both run flags every tick)                                        |
+| Season `0x0040acc0`, `0x0040ed70`              | `season.ts`: `seasonForms`, `formAfterRace`                                                |
+| Track position `driver+0x80` (writer not read) | `sense.ts`: ours, from our guide and the road profiles (one width/room pair for both)      |
+| Car-fu channels 4–9                            | `sense.ts` passes them to the handling (`DriverControls.carfu`); nothing asks for them yet |
 
 ## Open questions
 

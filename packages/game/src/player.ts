@@ -4,9 +4,9 @@
 /*
  * The human driver (`SRHumanDriver`, per-tick update `0x0042cf40`;
  * docs/executable/player-input.md): turns the player's actions into the driver's inputs, the same
- * fields the AI's arbitrator writes (`ai/arbitrator.ts`). Throttle, steering, strafe and the
- * boost request reach the handling; the car-fu fields are worked out as the original does but
- * nothing reads them yet (the handling has no car-fu).
+ * fields the AI's arbitrator writes (`ai/arbitrator.ts`). Throttle, steering, strafe, the boost
+ * request and the car-fu fields reach the handling (docs/executable/boost-and-car-fu.md); the hand
+ * brake has no reader, in the original or here.
  */
 
 import type { DriverControls } from "./vehicle.ts";
@@ -135,7 +135,10 @@ export interface HumanDriverContext {
   mirror?: boolean;
   /** The driver object's own `+0x1c` (not traced who sets it): full throttle, no hand brake. */
   forceThrottle?: boolean;
-  /** Driver state 4 (not identified): life support is read even without the controls bit. */
+  /**
+   * Driver state 4, destroyed (out of health, about to be wrecked): life support is read even
+   * without the controls bit.
+   */
   stateFour?: boolean;
 }
 
@@ -252,6 +255,17 @@ export function humanDriverControls(i: HumanDriverInputs): DriverControls {
     boost: i.boost,
     // The human driver never sets the forced-slide bit (`0x80`); only the AI does.
     slide: false,
+    // The 360 spin and the hyperspin are never asked for: the player's hyperspin is a spin with
+    // a boost press (`0x004d7f20`). The hand brake has no reader.
+    carfu: {
+      jack: i.jack,
+      shunt: i.shunt,
+      spin: i.spin,
+      spinHeld: i.spinHeld,
+      torpedo: i.torpedo,
+      lifeSupport: i.lifeSupport,
+      roll: i.roll,
+    },
   };
 }
 

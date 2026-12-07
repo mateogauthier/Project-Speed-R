@@ -98,4 +98,61 @@ describe("Recovery", () => {
     while (!recovery.update(falling)) wait++;
     expect((wait + 1) / 60).toBeCloseTo(1.8, 1);
   });
+
+  /** Ticks on the road until `done` (at most 10 s); returns the seconds taken. */
+  function until(recovery: Recovery, done: () => boolean): number {
+    let ticks = 0;
+    while (!done() && ticks < 600) {
+      recovery.update(onRoad(100));
+      ticks++;
+    }
+    return ticks / 60;
+  }
+
+  it("is destroyed when the health runs out: half a countdown in state 4, then the wreck", () => {
+    const recovery = new Recovery(straightGuide(), {
+      falloutDuration: 1,
+      resetDistance: 100,
+      carLength: 5,
+    });
+    recovery.destroy();
+    expect(recovery.destroyed).toBe(true);
+    expect(recovery.wrecked).toBe(false);
+    expect(until(recovery, () => recovery.wrecked)).toBeCloseTo(0.9, 1);
+    expect(recovery.destroyed).toBe(false);
+    expect(recovery.cause).toBe("health");
+    expect(recovery.wreckTime).toBeCloseTo(1.8, 5);
+  });
+
+  it("shortens this driver's wrecks after a crushing hit until the grid reset", () => {
+    const recovery = new Recovery(straightGuide(), {
+      falloutDuration: 1,
+      resetDistance: 100,
+      carLength: 5,
+    });
+    recovery.destroy(0.5);
+    expect(until(recovery, () => recovery.wrecked)).toBeCloseTo(0.25, 1);
+    expect(recovery.wreckTime).toBeCloseTo(0.5, 5);
+    // A respawn keeps the short countdown, for any cause.
+    recovery.reset(false);
+    recovery.wreck("scenery");
+    expect(recovery.wreckTime).toBeCloseTo(0.5, 5);
+    // The grid placement restores it.
+    recovery.reset();
+    recovery.wreck("scenery");
+    expect(recovery.wreckTime).toBeCloseTo(1.8, 5);
+  });
+
+  it("goes back to racing when revived in state 4", () => {
+    const recovery = new Recovery(straightGuide(), {
+      falloutDuration: 1,
+      resetDistance: 100,
+      carLength: 5,
+    });
+    recovery.destroy();
+    until(recovery, () => recovery.destroyTime < 0.5);
+    recovery.revive();
+    expect(recovery.destroyed).toBe(false);
+    expect(until(recovery, () => recovery.wrecked)).toBe(10);
+  });
 });

@@ -13,6 +13,7 @@
  */
 
 import * as THREE from "three";
+import { changeHealth } from "./bars.ts";
 import type { Handling } from "./handling.ts";
 import type { RoadContact, WheelHit } from "./state.ts";
 
@@ -155,8 +156,8 @@ export function readEdges(h: Handling, backwards: boolean): void {
 
 /**
  * Starts the hit state (`0x004d8930`): no boost, and a car in the strip or locked is unlocked and
- * its edges disarmed; while the hit state lasts, the strip forces a lock. Its callers in the
- * original (race events, `0x003e6660`…) aren't identified, so nothing calls it yet.
+ * its edges disarmed; while the hit state lasts, the strip forces a lock. The car-fu hits start it
+ * on their victim (`0x003e6660`…, carfu-hits.ts).
  */
 export function startHitState(h: Handling, player: boolean): void {
   const st = h.state;
@@ -189,7 +190,8 @@ export function hitStateAndArming(h: Handling, player: boolean): void {
 /** Starting and ending the edge lock, and the cooldown after it (`0x004d9cd0`). */
 export function lockState(h: Handling): void {
   const { state: st, body, dt } = h;
-  // Car-fu (`+0x490`) and the torpedo (`+0x4a3`) end a lock: neither exists here yet.
+  // The car-fu state (`+0x490`) and the torpedo (`+0x4a3`) end a lock, without the cooldown.
+  if (st.carfu.active || st.carfu.torpedo) st.edgeLock = false;
   if (!st.lockCooldown && st.inStrip && !h.wasGroundedBefore()) st.edgeLock = true;
   if (st.lockCooldown) {
     st.sliding = false;
@@ -372,8 +374,7 @@ export function lockSpring(h: Handling): void {
     0,
     kl * roll + 4 * Math.sqrt(kl / inertia.roll) * spin.dot(body.forward),
   );
-  // Driver states 10 and 11 (not modelled) take no damage.
-  st.health -= LOCK_HEALTH_LOSS * h.dt * s.strengthDamageMultiply;
+  changeHealth(h, -LOCK_HEALTH_LOSS * h.dt);
 }
 
 /**

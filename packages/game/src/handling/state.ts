@@ -102,11 +102,152 @@ export interface HandlingInput {
   steering: number;
   /** −1 to 1: sideways shift while sliding. */
   strafe: number;
-  /** A boost is asked for on this tick (on the button's press, not while held). */
+  /** A boost is asked for on this tick (on the button's press, not while held; `+0x4b1` bit `0x08`). */
   boost: boolean;
   /** The driver's forced-slide flag. */
   slide: boolean;
+  /** Car-fu requests (player.ts, the AI's arbitrator); absent means none. */
+  carfu?: CarfuInput;
 }
+
+/** The driver's car-fu fields (`car+0x750`), as the human driver and the AI write them. */
+export interface CarfuInput {
+  /** `+0x450`: jack jump, 1 front, 2 back, 3 left, 4 right, 5 all; 0 none. */
+  jack?: number;
+  /** `+0x49c`: shunt, 1 left, −1 right, on the press. */
+  shunt?: number;
+  /** `+0x4a4`: 180 spin, ±1 (positive turns left), on the press; `+0x4a8` while held. */
+  spin?: number;
+  spinHeld?: number;
+  /** `+0x4ac`: 360 spin, ±1 (only the AI asks for it). */
+  spin360?: number;
+  /** `+0x4a0`: hyperspin, ±1 (only the AI asks for it; the player's comes from a spin and a boost). */
+  hyperspin?: number;
+  /** `+0x4b1` bit `0x40`: the boost press in any driver state; starts a torpedo in the air. */
+  torpedo?: boolean;
+  /** `+0x4b1` bit `0x10`: life support, on the press. */
+  lifeSupport?: boolean;
+  /** `+0x4b1` bit `0x20`: roll held (a stiffer self-righting). */
+  roll?: boolean;
+}
+
+/** Another car, as the car-fu moves aim at it. */
+export interface OtherCar {
+  /** The caller's identifier for the car (the vehicle layer's index). */
+  id: number;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+}
+
+/**
+ * The other cars the car-fu moves aim at, refreshed by the caller each tick (`0x004dbfc0` and the
+ * car sensor `+0x908`): the car one place ahead (`+0x43c`, if it is ahead within 45° of the
+ * track's direction and closer than 100), the nearest racing cars on the right (`+0x440`) and
+ * on the left (`+0x444`) within 100, and the car touching the near sensor (`+0x908`).
+ */
+export interface CarfuTargets {
+  ahead: OtherCar | null;
+  right: OtherCar | null;
+  left: OtherCar | null;
+  near: OtherCar | null;
+  /** Every other racing car, so a locked target can be followed. */
+  all: OtherCar[];
+}
+
+export const NO_TARGETS: Readonly<CarfuTargets> = {
+  ahead: null,
+  right: null,
+  left: null,
+  near: null,
+  all: [],
+};
+
+/** The car-fu moves' state (docs/executable/boost-and-car-fu.md). Offsets are the car's fields. */
+export interface CarfuState {
+  /** The car-fu state (`+0x490`): set by a jack jump, it switches off the driving forces for 0.1 s. */
+  active: boolean;
+  /** Seconds since the last jack jump (`+0x4dc`): another needs more than 1. */
+  time: number;
+  /** In the air after a jack jump (`+0x491`): landing fills the bar, and a torpedo may start. */
+  airborne: boolean;
+  /** The last jack jump was with all four wheels (`+0x4ae`): its landing gives nothing. */
+  noLandingBonus: boolean;
+  /** The jack jump fired this tick (`+0x924`), 0 if none. */
+  jack: number;
+  /** Seconds left of the shunt's push (`+0x538`) and until the next shunt (`+0x53c`). */
+  shuntTime: number;
+  shuntCooldown: number;
+  /** The shunt pushes to the left (`+0x49a`). */
+  shuntLeft: boolean;
+  /** A 180 or 360 spin (`+0x4a4`): the angle to turn (`+0x45c`), its side (`+0x464`, +1 left), the angle turned (`+0x460`), its time (`+0x468`) and the spins chained (`+0x4d8`). */
+  spinning: boolean;
+  spinTarget: number;
+  spinSide: number;
+  spinTurned: number;
+  spinTime: number;
+  spinCount: number;
+  /** The hyperspin (`+0x4a1`), its seconds left (`+0x4d0`) and its side (`+0x4d4`). */
+  hyperspin: boolean;
+  hyperspinTime: number;
+  hyperspinSide: number;
+  /** The torpedo (`+0x4a3`), its time (`+0x44c`), its roll's side (`+0x684`), the car it locked on (`+0x448`) and the last distance to its aim (`+0x450`). */
+  torpedo: boolean;
+  torpedoTime: number;
+  torpedoRoll: number;
+  torpedoTarget: OtherCar | null;
+  torpedoDistance: number;
+  /** Righting the car about its forward axis (`+0x4a6`), and the roof timer that starts it (`+0x47c`). */
+  righting: boolean;
+  rightingTime: number;
+  /** Seconds left of the roll after a jack jump while sliding backwards (`+0x56c`). */
+  backslideTime: number;
+  /** Driving against the track's direction (`+0x4ad`): a car-fu hit then scores double. */
+  backwards: boolean;
+  /** Seconds since this car's last car-fu hit, given or taken (`+0x4cc`); a hit needs 0.5. */
+  sinceHit: number;
+  /**
+   * Seconds since the boost began (`+0x534`): it runs while a boost lasts and is cleared when the
+   * boost ends (`0x004d9ed0`); a level rise (`0x004d85a0`) doesn't clear it.
+   */
+  boostElapsed: number;
+  /** A tail toss: the front jack jump kicked the car touching the near sensor (`0x004de370`). */
+  tailToss: OtherCar | null;
+}
+
+/** Seconds of the long wait before the first car-fu hit is allowed: ready at once (ours). */
+const READY = 1e9;
+
+export const createCarfuState = (): CarfuState => ({
+  active: false,
+  time: READY,
+  airborne: false,
+  noLandingBonus: false,
+  jack: 0,
+  shuntTime: 0,
+  shuntCooldown: 0,
+  shuntLeft: false,
+  spinning: false,
+  spinTarget: 0,
+  spinSide: 0,
+  spinTurned: 0,
+  spinTime: 0,
+  spinCount: 0,
+  hyperspin: false,
+  hyperspinTime: 0,
+  hyperspinSide: 0,
+  torpedo: false,
+  torpedoTime: 0,
+  torpedoRoll: 0,
+  torpedoTarget: null,
+  torpedoDistance: 0,
+  righting: false,
+  rightingTime: 0,
+  backslideTime: 0,
+  backwards: false,
+  sinceHit: READY,
+  boostElapsed: 0,
+  tailToss: null,
+});
 
 export interface WheelState {
   distance: number;
@@ -172,8 +313,20 @@ export interface HandlingState {
   /** An edge impact this tick (`+0x928`), and its sideways speed (`+0x92c`). */
   impact: boolean;
   impactSpeed: number;
-  /** The car's health, from 1 (ours: the original's health bar isn't read); the lock wears it. */
+  /**
+   * The health bar (bars.ts, the driver's bar object `+0x64`): from `healthbar_start_level`; at 0
+   * the driver is wrecked. `lowHealth` (`+0x61`) is set below 0.301.
+   */
   health: number;
+  lowHealth: boolean;
+  /**
+   * The health bar destroyed the driver on this tick (`0x004e4f10`, the driver's event 0):
+   * "empty" when it ran out, "crushed" when a hit took it below −0.3 of the maximum (quicker
+   * wrecks from then on).
+   */
+  healthWreck: "none" | "empty" | "crushed";
+  /** A destroyed driver got health back on this tick: it is racing again (`0x004e4f10`). */
+  healthRevived: boolean;
   /** Gravity's up (`+0x46c`): the world's up blended towards the track's. */
   gravityUp: THREE.Vector3;
 
@@ -224,9 +377,16 @@ export interface HandlingState {
   speedLimit: number;
   /** Direction of the boost's push (`+0x410`); zero when there is none. */
   thrust: THREE.Vector3;
-  /** Boosts available, and the bar's fill towards the next one (0 to 1). */
+  /**
+   * Boosts in hand (`+0x58`) and the bar's fill towards the next one (`+0x30`, 0 to
+   * `boostbar_max_level`): the driver's bar object, bars.ts. `boostFull` (`+0x60`): the bar last
+   * turned into a boost.
+   */
   boosts: number;
   boostFill: number;
+  boostFull: boolean;
+  /** The car-fu moves. */
+  carfu: CarfuState;
 
   /** The guided jump (`+0x340`…`+0x3b4`). */
   jump: JumpState;
@@ -319,7 +479,10 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     edgeWreck: false,
     impact: false,
     impactSpeed: 0,
-    health: 1,
+    health: s.healthbarStartLevel,
+    lowHealth: false,
+    healthWreck: "none",
+    healthRevived: false,
     gravityUp: new THREE.Vector3(0, 1, 0),
     trackPoint: new THREE.Vector3(),
     trackForward: new THREE.Vector3(0, 0, -1),
@@ -351,7 +514,9 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     speedLimit: s.boostMaxSpeed[0],
     thrust: new THREE.Vector3(),
     boosts: s.boostbarStartingBoosts,
-    boostFill: 0,
+    boostFill: s.boostbarStartLevel,
+    boostFull: false,
+    carfu: createCarfuState(),
     jump: createJumpState(),
     jumpRefused: false,
     wrecked: false,

@@ -7,13 +7,25 @@
  * produces the forces for one tick. The physics engine is the caller's (see vehicle.ts).
  *
  * Covered: the normal driving path (gravity, suspension, downforce, engine, steering, friction,
- * drift and slide, track following, boost), guided jumps (jump.ts) and the road edge with its
- * grinding (edge.ts). Not covered, because the original's code for them isn't read yet: car-fu
- * moves, speed-up pads and the slipstream.
+ * drift and slide, track following, boost), guided jumps (jump.ts), the road edge with its
+ * grinding (edge.ts), the bars (bars.ts) and the car-fu moves (carfu.ts). Not covered: speed-up
+ * pads and the slipstream.
  */
 
 import * as THREE from "three";
+import { changeHealth, fillBoostBar, HEALTH_REGAIN, lifeSupport } from "./bars.ts";
 import { boxInertia, HandlingBody, type Inertia } from "./body.ts";
+import {
+  backslideRoll,
+  carfuStarts,
+  carfuStateUpdate,
+  hyperspinForces,
+  jackJump,
+  quickspin,
+  rollSpring,
+  shunt,
+  torpedoForces,
+} from "./carfu.ts";
 import {
   edgeBlock,
   exitPush,
@@ -50,7 +62,9 @@ import {
 import { jumpForces, jumpProgress, jumpStartOrEnd } from "./jump.ts";
 import type { HandlingSettings } from "./settings.ts";
 import {
+  type CarfuTargets,
   createHandlingState,
+  NO_TARGETS,
   type HandlingInput,
   type HandlingState,
   type RoadContact,
@@ -101,6 +115,15 @@ export class Handling {
   private readonly alongDirection = new THREE.Vector3();
   /** The human player's car: its hit state ends as soon as the strip locks it (`0x004da120`). */
   player = true;
+  /**
+   * The driver is racing (driver state 2): the bars' rules that need it (grinding's cost, the
+   * health's regain, a wreck when the health runs out). Ours: the caller says not wrecked.
+   */
+  racing = true;
+  /** The driver is destroyed (driver state 4): health regained puts it back to racing. */
+  destroyed = false;
+  /** The other cars the car-fu moves aim at, refreshed by the caller before each tick. */
+  targets: CarfuTargets = { ...NO_TARGETS, all: [] };
 
   constructor(readonly settings: HandlingSettings) {
     this.inertia = boxInertia(settings);
@@ -168,6 +191,8 @@ export class Handling {
 
     // A wrecked car (`+0x498`) brakes to a halt on the ground.
     if (st.wrecked && st.grounded) body.addForce(body.velocity, -this.settings.mass);
+    const c = st.carfu;
+    if (c.righting) rollSpring(this);
     // In a guided jump the car is carried along the path, and nothing else applies.
     if (st.jump.active && jumpForces(this)) {
       body.clearIfNotFinite();
@@ -176,9 +201,30 @@ export class Handling {
     }
 
     if (!st.jumpRefused) curvatureFollowing(this);
+    // A torpedo flies by its own forces alone, without gravity.
+    if (c.torpedo) {
+      torpedoForces(this);
+      body.clearIfNotFinite();
+      st.previousSteering = input.steering;
+      return;
+    }
+    quickspin(this);
     gravity(this);
+    jackJump(this);
+    backslideRoll(this);
+    // The car-fu state, just after a jack jump, has none of the driving forces.
+    if (!c.active) this.drive();
+    body.clearIfNotFinite();
+
+    st.previousSteering = input.steering;
+  }
+
+  /** The driving forces, which the car-fu state switches off (step 9 of `0x004e23f0`). */
+  private drive(): void {
+    const { state: st, body } = this;
+    const c = st.carfu;
     boostThrust(this);
-    suspension(this);
+    if (!c.righting) suspension(this);
     downforce(this);
     if (st.hitState) {
       body.addForce(body.direction, -Math.min(body.speed, HIT_BRAKE_MAX) * this.settings.mass);
@@ -188,7 +234,8 @@ export class Handling {
       if (st.sliding) {
         alignForce(this, 1, true);
         slideDrag(this);
-        slideSteering(this);
+        if (c.hyperspin) hyperspinForces(this);
+        else if (!c.spinning) slideSteering(this);
       } else {
         linearFriction(this);
         steering(this);
@@ -202,12 +249,13 @@ export class Handling {
         } else st.sliding = true;
       }
       strafe(this);
-      sideKick(this);
+      // A spin skips the whole of `0x004ddab0`: the shunt and the side kick.
+      if (!c.spinning) {
+        shunt(this);
+        sideKick(this);
+      }
     }
     edgeBlock(this);
-    body.clearIfNotFinite();
-
-    st.previousSteering = input.steering;
   }
 
   /** The track's frame at the car (`0x004dc220`), and the road's cross-section there. */
@@ -280,6 +328,7 @@ export class Handling {
     }
 
     hitStateAndArming(this, this.player);
+    carfuStateUpdate(this);
     lockState(this);
     this.refreshGrounded();
     this.updateSlideState();
@@ -293,6 +342,7 @@ export class Handling {
     st.reversing = st.grounded && body.velocity.dot(body.forward) < REVERSING_SPEED && !st.sliding;
     updateEngineSpeed(this.engine, s.engine, dt, body.speed, this.throttle);
     updateGears(this.engine, s.engine, dt, st.reversing);
+    if (this.input.carfu?.lifeSupport) lifeSupport(this);
 
     if (!st.drifting) st.driftAmount = 0;
     const first = s.boostMaxSpeed[0];
@@ -300,11 +350,14 @@ export class Handling {
     if (st.sliding && st.boostLevel !== 4) {
       st.speedLimit = first + SLIDE_SPEED_LIMIT_SHARE * (st.speedLimit - first);
     }
+    if (st.carfu.hyperspin) st.sliding = true;
     st.slideTime = st.sliding ? st.slideTime + dt : 0;
 
+    carfuStarts(this);
     this.updateBoost();
 
     st.offRoadTime = st.offRoad ? st.offRoadTime + dt : 0;
+    if (this.racing) changeHealth(this, HEALTH_REGAIN * dt);
     st.steeringAuthority = Math.min(1, st.steeringAuthority + dt / STEERING_AUTHORITY_SECONDS);
   }
 
@@ -395,8 +448,11 @@ export class Handling {
   /** Boost requests and the boost's timer (`0x004d9ed0`, `0x004d85a0`). */
   private updateBoost(): void {
     const { settings: s, state: st, body, dt } = this;
+    const c = st.carfu;
     const along = body.velocity.dot(st.trackForward);
-    if (this.input.boost && st.boostLevel !== 4 && (!st.sliding || st.aligned)) {
+    // No boost is asked for in a torpedo, a spin or a hyperspin (`0x004d9ed0`).
+    const free = !c.torpedo && !c.spinning && !c.hyperspin;
+    if (free && this.input.boost && st.boostLevel !== 4 && (!st.sliding || st.aligned)) {
       const moving =
         body.speed < BOOST_MIN_SPEED
           ? body.forward.dot(st.trackForward) > BOOST_STANDING_ALIGNMENT
@@ -411,16 +467,15 @@ export class Handling {
     if (st.boostLevel === 0) return;
     if (st.boostLevel === 4 && along < ZONE_MIN_SPEED) st.boostTime = 0;
     st.boostTime -= dt;
-    if (st.boostTime <= 0) st.boostLevel = 0;
+    c.boostElapsed += dt;
+    if (st.boostTime <= 0) {
+      st.boostLevel = 0;
+      c.boostElapsed = 0;
+    }
   }
 
-  /** Adds to the boost bar; a full bar becomes one more boost (`0x004e4e50`). */
+  /** Adds to the boost bar; a full bar becomes one more boost (`0x004e4e50`, bars.ts). */
   fillBoostBar(amount: number): void {
-    const { settings: s, state: st } = this;
-    st.boostFill = Math.max(0, Math.min(1, st.boostFill + amount));
-    if (st.boostFill >= 1 && st.boosts < s.boostbarMaxBoosts) {
-      st.boosts++;
-      st.boostFill = 0;
-    }
+    fillBoostBar(this, amount);
   }
 }

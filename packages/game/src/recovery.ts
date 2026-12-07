@@ -110,17 +110,32 @@ export type RoadFrameAt = (distance: number) => { forward: Vec3; up: Vec3 };
 /**
  * Why a car was wrecked: it fell out of the track (`0x004bbf90`), kept a wheel past the road's
  * edge (`0x004da120`), was caught by the road's edge further than the catch's limit
- * (`0x004df420`) or touched scenery that wrecks (`0x0043ae70`).
+ * (`0x004df420`), touched scenery that wrecks (`0x0043ae70`) or ran out of health (`0x004e4f10`).
  */
-export type WreckCause = "fallout" | "edge" | "edge-catch" | "scenery";
+export type WreckCause = "fallout" | "edge" | "edge-catch" | "scenery" | "health";
 
-/** The driver's side of a car: racing, or wrecked and waiting to be put back. */
+/**
+ * The driver's side of a car: racing; destroyed (driver state 4), out of health and about to be
+ * wrecked; or wrecked (state 0) and waiting to be put back.
+ */
 export class Recovery {
   wrecked = false;
   /** Why the car was last wrecked, while it is. */
   cause: WreckCause | null = null;
   /** Seconds left before a wrecked car is put back (`driver+0x47c`). */
   wreckTime = 0;
+  /**
+   * Out of health and not yet wrecked (driver state 4, entered on the driver's event 0): the
+   * driver has no controls but life support, and health regained puts it back to racing.
+   */
+  destroyed = false;
+  /** Seconds left before a destroyed driver is wrecked (`driver+0x46c`). */
+  destroyTime = 0;
+  /**
+   * The wreck's countdown (`driver+0x470`): 1.8 s from the constructor and the race-start reset
+   * (`0x004be770`), 0.5 s from a crushing hit on (`0x004e4f10`), for every later wreck too.
+   */
+  wreckSeconds = WRECK_SECONDS;
   /** The fallout test's timer (`driver+0x18c`) and the driver's tick counter (`+0x15c`). */
   private falloutTime = 0;
   private ticks = 0;
@@ -138,11 +153,18 @@ export class Recovery {
     private readonly frameAt: RoadFrameAt = (d) => guide.at(d),
   ) {}
 
-  /** Forgets the stored point and the timers: for a car placed on the grid. */
-  reset(): void {
+  /**
+   * Forgets the stored point and the timers: for a car placed on the grid, and for one put back
+   * after a wreck. Only the grid (`raceStart`, the race-start reset `0x004be770`) restores the
+   * wreck's countdown; a respawn (`0x004bdd00`) keeps a crushing hit's.
+   */
+  reset(raceStart = true): void {
     this.wrecked = false;
     this.cause = null;
     this.wreckTime = 0;
+    this.destroyed = false;
+    this.destroyTime = 0;
+    if (raceStart) this.wreckSeconds = WRECK_SECONDS;
     this.falloutTime = 0;
     this.stored = null;
   }
@@ -155,18 +177,48 @@ export class Recovery {
       return this.wreckTime < 0;
     }
     this.store(c.distance);
+    if (this.destroyed) {
+      // State 4: no fallout test (states 2 and 6 only); its time out is event 1, state 0.
+      this.destroyTime -= c.dt;
+      if (this.destroyTime < 0) this.wreck("health");
+      else if (c.offEdgeTime > OFF_EDGE_SECONDS) this.wreck("edge");
+      return false;
+    }
     if (this.ticks % FALLOUT_TICKS === 0 && this.fallout(c)) this.wreck("fallout");
     else if (c.offEdgeTime > OFF_EDGE_SECONDS) this.wreck("edge");
     return false;
   }
 
-  /** The car is wrecked (`0x004b9630`, driver state 0); a wrecked car stays as it is. */
+  /**
+   * The car is wrecked (`0x004b9630`, driver state 0), with the countdown `wreckSeconds`; a
+   * wrecked car stays as it is.
+   */
   wreck(cause: WreckCause): void {
     if (this.wrecked) return;
     this.wrecked = true;
+    this.destroyed = false;
     this.cause = cause;
-    this.wreckTime = WRECK_SECONDS;
+    this.wreckTime = this.wreckSeconds;
     this.falloutTime = 0;
+  }
+
+  /**
+   * The health ran out (`0x004e4f10`): the driver's event 0 (`0x004b8db0`, case `0x004b8e14`)
+   * puts it in state 4 for half the wreck's countdown. A crushing hit first sets the countdown to
+   * `crushedSeconds`. Ours: nothing for a wrecked driver (the original would put it in state 4
+   * again; our wrecked cars take no hits).
+   */
+  destroy(crushedSeconds?: number): void {
+    if (crushedSeconds !== undefined) this.wreckSeconds = crushedSeconds;
+    if (this.wrecked || this.destroyed) return;
+    this.destroyed = true;
+    this.destroyTime = this.wreckSeconds * 0.5;
+    this.falloutTime = 0;
+  }
+
+  /** Health regained in state 4 puts the driver back to racing, state 2 (`0x004e4f10`). */
+  revive(): void {
+    this.destroyed = false;
   }
 
   /** Keeps the car's point if a car may be put back there (`0x004bc280`). */

@@ -6,9 +6,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Vec3 } from "@speed-r/formats";
 import {
   createTrackWorld,
+  type DriverControls,
+  HIT,
   loadRapier,
   MODEL_DROP,
   RESPAWN_HEIGHT,
+  setHealth,
   Simulation,
   TrackGuide,
   Vehicle,
@@ -172,6 +175,90 @@ describe("Vehicle", () => {
     expect(Math.abs(car.state.position.x)).toBeLessThan(1);
     expect(car.body.translation().y).toBeCloseTo(RESPAWN_HEIGHT, 1);
     expect(car.state.velocity.length()).toBeLessThan(1);
+  });
+});
+
+describe("Vehicle out of health", () => {
+  const still: DriverControls = {
+    driver: true,
+    throttle: 1,
+    steering: 0,
+    strafe: 0,
+    boost: false,
+    slide: false,
+  };
+
+  it("is destroyed with no controls for 0.9 s, then wrecked, then put back", () => {
+    const { car, sim } = setup();
+    for (let i = 0; i < 30; i++) sim.step(() => idle);
+    setHealth(car.handling, 0);
+    sim.step(() => still);
+    expect(car.state.destroyed).toBe(true);
+    expect(car.state.wrecked).toBe(false);
+    // From the next tick the driver has no controls.
+    sim.step(() => still);
+    expect(car.handling.input.throttle).toBe(0);
+    let ticks = 2;
+    for (; ticks < 600 && !car.state.wrecked; ticks++) sim.step(() => still);
+    expect(ticks / 60).toBeCloseTo(0.9, 1);
+    expect(car.state.wreckCause).toBe("health");
+    for (; ticks < 600 && car.state.respawns === 0; ticks++) sim.step(() => still);
+    expect(car.state.respawns).toBe(1);
+    expect(car.state.destroyed).toBe(false);
+    expect(car.state.health).toBe(car.settings.healthbarStartLevel);
+  });
+
+  it("is saved by life support while destroyed", () => {
+    const world = createTrackWorld(rapier, [plate()]);
+    // An invented rate: a full bar buys 0.4 of health.
+    const tuned = { ...settings, healthbar_boost_to_health: 0.4 };
+    const car = new Vehicle(rapier, world, tuned, straightGuide(), { startIndex: 10 });
+    const sim = new Simulation(world, [car]);
+    for (let i = 0; i < 30; i++) sim.step(() => idle);
+    setHealth(car.handling, 0);
+    sim.step(() => still);
+    expect(car.state.destroyed).toBe(true);
+    car.handling.state.boostFill = 0.5;
+    sim.step(() => ({ ...still, carfu: { lifeSupport: true } }));
+    expect(car.state.health).toBeGreaterThan(0);
+    expect(car.state.destroyed).toBe(false);
+    expect(car.state.wrecked).toBe(false);
+    sim.step(() => still);
+    expect(car.handling.input.throttle).toBe(1);
+    world.free();
+  });
+});
+
+describe("Vehicle car-to-car contacts", () => {
+  /** Car A at the origin, car B 10 m ahead of it at rest; A is sent into B at `speed`. */
+  function crash(speed: number) {
+    const world = createTrackWorld(rapier, [plate()]);
+    const a = new Vehicle(rapier, world, settings, straightGuide(), { startIndex: 10 });
+    const b = new Vehicle(rapier, world, settings, straightGuide(), { startIndex: 11 });
+    const sim = new Simulation(world, [a, b]);
+    for (let i = 0; i < 30; i++) sim.step(() => idle);
+    a.body.setLinvel({ x: 0, y: 0, z: -speed }, true);
+    for (let i = 0; i < 60 && !a.state.lastHit && b.state.health === a.state.health; i++) {
+      sim.step(() => idle);
+    }
+    return { a, b, world };
+  }
+
+  it("knocks the car that closed less when no move scores (0x004d8410)", () => {
+    const { a, b, world } = crash(20);
+    expect(a.state.lastHit).toBeNull();
+    expect(a.state.health).toBe(a.settings.healthbarMaxLevel);
+    expect(b.state.health).toBeLessThan(b.settings.healthbarMaxLevel);
+    world.free();
+  });
+
+  it("scores a hard hit above a closing speed of 50: the victim is stunned and hurt", () => {
+    const { a, b, world } = crash(70);
+    expect(a.state.lastHit).toEqual({ kind: HIT.hardHit, attacker: true });
+    expect(b.state.lastHit).toEqual({ kind: HIT.hardHit, attacker: false });
+    expect(b.handling.state.hitState).toBe(true);
+    expect(b.state.health).toBeLessThan(b.settings.healthbarMaxLevel - 0.2);
+    world.free();
   });
 });
 

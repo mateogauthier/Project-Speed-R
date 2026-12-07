@@ -4,7 +4,7 @@ How the original game drives the cars, read from `SLUS_218.12`. Settings: `vehic
 
 ## Status
 
-Read statically on 2026-12-06. The local-model loop annotated the functions; a reviewer then read the ones listed below against the code and wrote the behaviour sections. The normal driving path is covered: gravity, suspension, downforce, steering, engine, friction, drift and slide, track following and boost. The road edge, jumps and car-fu aren't ([Open questions](#open-questions)). The normal driving path is implemented from this page in `packages/game/src/handling/`; writing it meant reading the code again, which corrected five statements ([Review notes](#review-notes)). **Nothing here is confirmed in PCSX2 yet.** Statements are marked **read** (seen in the function cited) or **deduced**.
+Read statically on 2026-12-06. The local-model loop annotated the functions; a reviewer then read the ones listed below against the code and wrote the behaviour sections. The normal driving path is covered: gravity, suspension, downforce, steering, engine, friction, drift and slide, track following and boost. The road edge, the jumps and car-fu have their own pages ([road-edges.md](road-edges.md), [jumps-and-respawn.md](jumps-and-respawn.md), [boost-and-car-fu.md](boost-and-car-fu.md)). The normal driving path is implemented from this page in `packages/game/src/handling/`; writing it meant reading the code again, which corrected five statements ([Review notes](#review-notes)). **Nothing here is confirmed in PCSX2 yet.** Statements are marked **read** (seen in the function cited) or **deduced**.
 
 ## How the code was found
 
@@ -219,7 +219,7 @@ Read in part. This is the collision callback: it makes up to 3 contact joints fo
 
 - The road's shape is created with category `0x20000` (`0x0045cc10`), and its callback (`0x0045cc00`) sets the car's body-contact flag `+0x4aa`. Deduced: **a car's shapes slide on the road without friction**, and everything that grips or slows the car is a force from the handling code.
 - The scenery's shapes get their category from their resource name in the track's `physics_resources.xml` (`0x003fb6c0`, which loads every shape of an environment physics file, heightfields included): a name that starts with `WATER` → `0x10000000`, else with `CONCRETE` → `0x20000000`, else with `NOHURT` → `0x80000000`, any other → `0x40000000` (the test is a case-sensitive substring search, `0x003baab0`, that must find the word at the name's start). Their collide bits are 2: the cars' scenery spheres. So the water of Fuji (`t03_phx_splash.xds`) isn't solid, `props_nokill` (`CONCRETE`) and `props_nodmg` (`NOHURT`) are solid without wrecking the car, and **a scenery sphere touching any other scenery, plain props or the terrain heightfields, wrecks the car** (see [docs/formats/physics.md](../formats/physics.md#how-the-original-uses-them)).
-- Car against car: the two contact normals are averaged and `0x00439d80` is called (not read). In the zone (boost level 4), or with `cheat_granite_car`, the contact uses the car's second body (`car+0x758`) with a soft ERP of 1.0. Deduced: this is what the heavy second body is for, a car in the zone pushes the others aside.
+- Car against car: the two contact normals are averaged and `0x00439d80` is called: the car-fu hits and knocks ([boost-and-car-fu.md](boost-and-car-fu.md#hits)). In the zone (boost level 4), or with `cheat_granite_car`, the contact uses the car's second body (`car+0x758`) with a soft ERP of 1.0. Deduced: this is what the heavy second body is for, a car in the zone pushes the others aside.
 - The two sensor spheres have the categories `0x40` (it stores a nearby car in `+0x908`) and `0x80` (the slipstream, `0x004d7cd0`).
 
 ## The physics tick
@@ -298,18 +298,18 @@ Read. In order:
 4. With the flag `+0x498` (set when the car is wrecked, [jumps-and-respawn.md](jumps-and-respawn.md#wrecks)) and the car grounded: a force of −m · velocity.
 5. In a guided jump (`+0x494`): `0x004e0450`, `0x004e0230` and `0x004dfa80` drive the car along the jump's path and nothing below runs; see [jumps-and-respawn.md](jumps-and-respawn.md#guided-jumps). While a jump is refused or aborted (`+0x49d`), curvature following (step 6) is skipped.
 6. `0x004e1270` (not read: it adds a force when the car moves at more than 30 towards a stored point), then [curvature following](#curvature-following-0x004e0ff0).
-7. In a torpedo (`+0x4a3`): `0x004dcd20` and `0x004e0860`, and nothing below.
-8. Quickspin (`0x004df140`), [gravity](#gravity-0x004e0a70), the car-fu jump (`0x004de370`).
-9. Unless a car-fu state (`+0x490`) is on:
+7. In a torpedo (`+0x4a3`): `0x004dcd20` and `0x004e0860`, and nothing below ([boost-and-car-fu.md](boost-and-car-fu.md#torpedo-0x004d8000-0x004dcd20-0x004e0860)).
+8. The spin's turn (`0x004df140`), [gravity](#gravity-0x004e0a70), the jack jump (`0x004de370`) and its backslide roll ([boost-and-car-fu.md](boost-and-car-fu.md#jack-jump-0x004de370)).
+9. Unless the car-fu state (`+0x490`, the 0.1 s after a jack jump) is on:
    1. the boost's opening kick, the [suspension](#suspension-0x004debc0), the [downforce](#downforce-0x004df890), the [boost and speed-up thrust](#boost);
-   2. in the state `+0x486` (not identified): a force of −m·min(speed, 20) against the motion, and nothing else of this step;
+   2. in the hit state `+0x486` (a car-fu victim's stun, [boost-and-car-fu.md](boost-and-car-fu.md#the-hit-0x003e6e70-and-the-moves-method)): a force of −m·min(speed, 20) against the motion, and nothing else of this step;
    3. otherwise the [brake](#brake-0x004def70), the grind-lock exit (`0x004df0b0`), then either the **grip branch** or the **slide branch**, then the [strafe](#strafe-0x004e0cf0) and the shunt (`0x004ddab0`, whose tail is the road edge's [side kick](road-edges.md#side-kick-0x004ddab0));
    4. the road edge: catching (`0x004df420`), impact (`0x004dd830`) and the grind-lock spring; see [road-edges.md](road-edges.md).
 10. If the accumulated force or torque isn't a finite number, both are cleared.
 
 **Grip branch** (not sliding): [linear friction](#linear-friction-0x004de030), [steering](#steering-0x004dff60), [traction](#traction-0x004dee40), [nose alignment](#nose-alignment), [angular damping](#angular-damping-0x004ddee0), [side friction](#side-friction-0x004de120). If the side friction saturated, the car becomes a drifting car when it was grounded on the previous tick (and `0x004e0e90` runs), or a sliding car otherwise.
 
-**Slide branch**: the [align force](#align-force-0x004e0660) at full weight, the [slide drag](#slide-drag-0x004e05b0) and, unless in a hyperspin, three yaw torques (each times the yaw inertia):
+**Slide branch**: the [align force](#align-force-0x004e0660) at full weight, the [slide drag](#slide-drag-0x004e05b0) and, in a hyperspin, its own yaw torque; otherwise, unless a spin is running, three yaw torques (each times the yaw inertia):
 
 - `slide_steering_acceleration` · steering, doubled while a wheel is in the grind strip;
 - `slide_realignment_damping` · (angular velocity · up);
@@ -457,7 +457,7 @@ Read. In order:
 8. The drift amount is cleared unless the car is drifting.
 9. The thrust's speed limit ([Boost](#boost)).
 10. The slide timer `+0x550` (seconds sliding).
-11. The hyperspin (`0x004d7f20`, not read), then the [boost](#boost) requests and timer (`0x004d9ed0`).
+11. The car-fu starts (hyperspin `0x004d7f20`, torpedo `0x004d8000`, spins `0x004d8390`; [boost-and-car-fu.md](boost-and-car-fu.md#where-they-run)), then the [boost](#boost) requests and timer (`0x004d9ed0`), skipped during a torpedo, a spin or a hyperspin.
 12. 0.4 s with a wheel off the road's edge puts the driver in state 0.
 13. The steering authority `+0x320` rises by dt / 3, up to 1.
 
@@ -487,7 +487,7 @@ Read (`0x004d9ed0`, `0x004d85a0`, `0x004df2f0`, and the speed-up block of `0x004
 - The boost level (`+0x41c`) goes from 0 to 4. A boost request raises it by one when a charge is available and the car moves along the track at more than 10 (or is slower than 10 and faces along it); not during a slide unless the car is lined up, and not at level 4.
 - Each level lasts `boost_duration_<level>`; at the end the level returns to 0. Level 4 is the zone: it uses the `zone_trackalign_*` pair, keeps the car in the slide state while grounded, and ends early if the speed along the track falls below 20.
 - Raising the level gives, below level 4, a 0.2 s kick of 20 · m along the thrust direction, and multiplies the second body's mass. It doesn't end a slide ([Slide state](#slide-state-0x004d9130)).
-- **The bar** (`0x004e4e50`, read in part): an amount is added to the bar's fill, kept between 0 and 1; a full bar becomes one more boost and empties, while there are fewer than `boostbar_max_boosts`. A boost request spends one. Grounded, not locked to an edge and faster than 55, `0x004da120` adds `boostbar_speed_increase_effect` · dt · min(speed − 55, 10) every tick. The other sources (car-fu and the rest) and the bar's loader (`0x004e5210`) aren't read.
+- **The bar** (`0x004e4e50`): an amount is added to the bar's fill, kept between 0 and `boostbar_max_level`; a fill of 1 becomes one more boost and empties, while there are fewer than `boostbar_max_boosts`. A boost request spends one. Grounded, not locked to an edge and faster than 55, `0x004da120` adds `boostbar_speed_increase_effect` · dt · min(speed − 55, 10) every tick. The bar's loader, its other sources and the health are in [boost-and-car-fu.md](boost-and-car-fu.md#the-bars).
 - The **thrust direction** (`+0x410`, set in `0x004da120`): the car's forward while gripping, or nothing when it faces against the track; the direction of motion while sliding.
 - The speed limit of the thrust (`+0x424`) is `boost_max_speed_<class>_<level>` · 0.75 (level 1's at level 0), plus `speedup_extra_max_speed` while a speed-up pad is active. While sliding, below level 4, the limit is level 1's plus a tenth of the difference.
 - Thrust, while slower than the limit: level · m · `boost_acceleration_force` · f along the thrust direction, with f = clamp(1 − (speed − v0) / (limit − v0), 0, 1) and v0 = level 1's limit − 10. A speed-up pad adds m · `speedup_square_acceleration` · f in the same way.
@@ -502,7 +502,7 @@ Read, except where marked. The driver's after-step function (`0x004bce70`) calls
 4. The steering is stored as the previous steering (`+0x558`, used by the [state update](#state-update-0x004da120)).
 5. f = clamp(speed / `max_speed_<class>`, 0, 1).
 6. For each contact the body had in the step (count `+0x158`, points `+0x98 + 12i`, normals `+0xf8 + 12i`), with vn = velocity · normal: when fewer than two wheels are on the ground, or |vn| > 5, a spark effect starts at the contact point (`0x004f7a40`, strength 1), moved by dt times the velocity along the surface. For the player's car (bit 6 of the driver's `+0x4b0`) with |vn| > 6.5, an event is also sent (`0x0044a8b0`, strength 0.5; deduced: rumble or a sound).
-7. The visible wheels' heights (below). A wheel on the ground inside the grind strip also starts sparks at its contact point (strength f) and passes dt · f to operation 4 of the object at the driver's `+0x1a4` (`0x004e4a50`; deduced: grinding fills the boost bar, still to be matched with `0x004e4e50`).
+7. The visible wheels' heights (below). A wheel on the ground inside the grind strip also starts sparks at its contact point (strength f) and passes dt · f to operation 4 of the object at the driver's `+0x1a4` (`0x004e4a50`): in driver state 2 it takes dt · f · `boostbar_max_grinding_damage` from the bar ([boost-and-car-fu.md](boost-and-car-fu.md#the-operations-0x004e4a50)).
 
 ### The visible wheels' height (`0x004db7e0`, `0x004e1350`)
 
@@ -542,11 +542,9 @@ Corrected on 2026-12-06, when the code was read again to implement it: a wheel r
 
 - **The original's frame rate**, which sets the tick length (see [The tick length](#the-tick-length)).
 - The road edge: see the open questions of [road-edges.md](road-edges.md#open-questions).
-- The car-fu moves (jump, shunt, quickspin, hyperspin, torpedo). Guided jumps are read: [jumps-and-respawn.md](jumps-and-respawn.md).
 - How the track follower picks its piece (`0x003ec9c0`, `0x003ecc90`). (Where the track up comes from is answered in [track-frame.md](track-frame.md).)
-- In the contact callback (`0x0043ae70`): `0x00439c10` and `0x00439d80`.
-- The boost bar's loader and its other sources (`0x004e5210`), and the health bar.
+- In the contact callback (`0x0043ae70`): `0x00439c10` (concrete scenery's damage) and `0x00439d80` (car against car) are read in [boost-and-car-fu.md](boost-and-car-fu.md).
 - The player's input mapping is answered in [player-input.md](player-input.md); its own open questions are listed there.
-- `0x004e1270`, `0x004dd3e0` and the state `+0x486`.
-- After the step: the callback list run with `0x004e1a30`, the driver's other after-step calls in `0x004bce70` (`0x004bd420`, `0x004bbf90`, `0x004e5c20`, `0x004d03b0`, `0x004e8110`), and the second operation table (`0x004e4a50`, 12 entries at `0x005c2330`).
+- `0x004e1270`. (`0x004dd3e0`, the roll spring, and the hit state `+0x486` are in [boost-and-car-fu.md](boost-and-car-fu.md).)
+- After the step: the callback list run with `0x004e1a30`, the driver's other after-step calls in `0x004bce70` (`0x004bd420`, `0x004bbf90`, `0x004e5c20`, `0x004d03b0`, `0x004e8110`). (The operation table `0x004e4a50` is the bars', [boost-and-car-fu.md](boost-and-car-fu.md#the-operations-0x004e4a50).)
 - Nothing is confirmed in PCSX2.

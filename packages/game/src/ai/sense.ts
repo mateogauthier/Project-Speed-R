@@ -167,6 +167,15 @@ export class VehicleAi {
       steering: inputs.steering,
       boost: inputs.boost,
       slide: inputs.slide,
+      // The car-fu channels; nothing in our AI asks for them yet (the alliance behaviour).
+      carfu: {
+        jack: inputs.jackJump,
+        shunt: inputs.shunt,
+        spin: inputs.spin180,
+        spin360: inputs.spin360,
+        hyperspin: inputs.hyperSpin,
+        torpedo: inputs.torpedo,
+      },
     };
   }
 }

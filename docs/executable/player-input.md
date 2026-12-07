@@ -71,7 +71,7 @@ Read. Once per tick, for the player's car:
    - the jump jack (26 or 27) is pressed: **5**;
    - otherwise 0.
 
-   The AI's debug strings name these 1 front, 2 back, 3 left, 4 right, 5 all ([ai.md](ai.md#controls)): pushing the stick up gives "back", and right gives "left" (deduced: the name is the end or side of the car that is lifted or kicked; the jack-jump force `0x004de370` isn't read). These readings test only the sign, but the right stick's values are already 0 inside its half-travel dead zone.
+   The AI's debug strings name these 1 front, 2 back, 3 left, 4 right, 5 all ([ai.md](ai.md#controls)): pushing the stick up gives "back", and right gives "left". The name is the end or side of the car whose wheels are kicked up (read in `0x004de370`, [boost-and-car-fu.md](boost-and-car-fu.md#jack-jump-0x004de370)): the left jump lifts the left wheels and throws the car to the right. These readings test only the sign, but the right stick's values are already 0 inside its half-travel dead zone.
 
 4. **Only when the jack jump is 0**:
    - **throttle** `+0x440` = +1 if accelerate (0 or 1) is held, else −1 if brake (10 or 11) is held, else 0. All or nothing: the trigger's pressure doesn't matter;
@@ -86,14 +86,14 @@ Read. Once per tick, for the player's car:
    - **boost** bit `0x08` = boost (21 or 22) pressed, in any driver state but 1 (so no boost before the start); bit `0x40` = boost pressed, in any state. Bit `0x40` is what starts a **torpedo** (`0x004d8000`: no wheel or body on the ground, spinning about the car's forward axis faster than 6 (angular velocity `+0x1b0` · forward `+0x190`), the flag `+0x491` set, and enough bar), so the same button boosts on the ground and torpedoes during an airborne roll (deduced from the two readers).
 6. **Mirror** (a global flag, `0x005ed460` → `+0x30` → `+0x148`; deduced: mirrored tracks): the steering, the strafe, the shunt and both spin fields change sign, and left and right jack jumps swap. The throttle doesn't change.
 7. The human driver's own byte `+0x1c` (who sets it isn't traced) forces the throttle to 1 and the hand brake to 0.
-8. Two flags are written even without the controls bit: **life support** bit `0x10` = life support (24) pressed, but only in driver state 4 or with the controls bit; and **roll** bit `0x20` = roll (25) held. The roll action is the left stick's X on the PS2, so steering past the dead zone also sets it; while it is set, the roll spring in `0x004dd3e0` (a critically damped torque about the car's forward axis; deduced: towards the track's up) has a stiffness of 1500 instead of 500, and a timer in `0x004da120` counts in real time instead of a hundred times faster (both read, not followed further).
+8. Two flags are written even without the controls bit: **life support** bit `0x10` = life support (24) pressed, but only in driver state 4 (destroyed: out of health, about to be wrecked, [boost-and-car-fu.md](boost-and-car-fu.md#setting-the-fill-and-the-health)) or with the controls bit; and **roll** bit `0x20` = roll (25) held. The roll action is the left stick's X on the PS2, so steering past the dead zone also sets it; while it is set, the roll spring in `0x004dd3e0` (a critically damped torque about the car's forward axis; deduced: towards the track's up) has a stiffness of 1500 instead of 500, and a timer in `0x004da120` counts in real time instead of a hundred times faster (both read, not followed further).
 
 The human driver never sets the **forced slide** bit `0x80`; only the AI's arbitrator does.
 
 ### What this means for play (deduced)
 
 - On a pad, steering is the left stick only and the d-pad is a sideways shift that acts while the car slides ([strafe](vehicle-handling.md#strafe-0x004e0cf0); not while it is held at the road edge).
-- The right stick is car-fu: each direction past half travel selects a jack jump, and **while it is held the throttle and the steering are 0**. The "turning while grinding" remembered from the original is most likely the jack jumps (they push the car at its wheels, `carfu_jumpjack_acc` with the wheel offsets, `0x004de370`, not read) or the spins; neither is the steering.
+- The right stick is car-fu: each direction past half travel selects a jack jump, and **while it is held the throttle and the steering are 0**. The "turning while grinding" remembered from the original is most likely the jack jumps (they kick the car up at its wheels, and at the road's edge all four wheels count as usable; [boost-and-car-fu.md](boost-and-car-fu.md#jack-jump-0x004de370)) or the spins; neither is the steering.
 - Accelerate and brake are on/off: a light touch of R2 is full throttle.
 
 ## Implementation
@@ -110,12 +110,12 @@ Ours, not the original's:
 | Reset                             | The original respawns by itself; we keep a reset action (keyboard R, d-pad down).                                                                                                                                                                    |
 | The jack directions' strafe       | Not added (they cancel on the PS2 pad, see step 5).                                                                                                                                                                                                  |
 | Before the start                  | Our race gives the player no input until green; the original's state 1 allows everything but the boost.                                                                                                                                              |
-| Mirror, force-throttle, state 4   | Supported by `humanDriverInputs` but never set: we have no mirrored tracks, and their writers aren't traced.                                                                                                                                         |
+| Mirror, force-throttle, state 4   | Supported by `humanDriverInputs`. The web app passes state 4 (`Vehicle.state.destroyed`); mirror and force-throttle are never set: we have no mirrored tracks, and their writers aren't traced.                                                      |
 | Held threshold                    | A tenth of the travel, not the original's 1/4000: its buttons read 0 or 4000 unless pressure mode is on (not traced), and a browser's analog triggers can drift a little above 0, which would hold the throttle or press boost.                      |
 | Pads without the standard mapping | On a wheel or an unmapped pad the default bindings on axes other than 0 are skipped unless the player rebinds the action: those axes are often pedals or triggers resting at ±1, which would hold a jack jump and so zero the throttle and steering. |
 | Pressure                          | The browser reports trigger pressure on R2/L2 only, and none on face buttons; only the hand brake would use it.                                                                                                                                      |
 
-The car-fu fields (jack jump, shunt, spins, torpedo, life support, roll, hand brake) are worked out but **nothing reads them yet**: the handling has no car-fu ([README.md](README.md#order-of-work), step 8). Holding the right stick already cuts the throttle and steering as in the original.
+`humanDriverControls` also passes the car-fu fields (jack jump, shunt, the spin's press and hold, the torpedo bit, life support and roll) as `DriverControls.carfu`, which the handling reads as the original does ([boost-and-car-fu.md](boost-and-car-fu.md)). The hand brake has no reader, in the original or here. Holding the right stick cuts the throttle and steering as in the original.
 
 ## Review notes
 
@@ -124,7 +124,7 @@ The local model's draft (`player.md` in the loop) took the action lookup `0x0015
 ## Open questions
 
 - Whether pressure mode is switched on (`0x00510980`, `0x001571c0`), and so whether R2 and triangle report pressure or just 0/4000.
-- Who sets the human driver's force-throttle byte `+0x1c` and enabled byte `+0x14`, and what driver state 4 is.
-- The jack jump (`0x004de370`), the shunt (`0x004ddab0`), the spins (`0x004d8300`, `0x004d8390`, `0x004df140`), the torpedo (`0x004d8000`, `0x004e0860`) and life support (the event `9` sent by `0x004da120`): the car-fu step.
+- Who sets the human driver's force-throttle byte `+0x1c` and enabled byte `+0x14`.
+- The car-fu moves the fields ask for are read in [boost-and-car-fu.md](boost-and-car-fu.md).
 - The Wii's map (`sr_default_action_map_wii.xds`): the Wii was the version the original was designed around (two controllers), and its bindings may explain the actions' names.
 - All of it in PCSX2: a memory watch on the driver's `+0x440`…`+0x4b1` while pressing each button.

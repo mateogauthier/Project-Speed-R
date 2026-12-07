@@ -113,9 +113,11 @@ describe("HumanDriver", () => {
     expect(h.tick(ON).shunt).toBe(0);
   });
 
-  it("feeds throttle, steering, strafe and boost to the handling", () => {
+  it("feeds throttle, steering, strafe, boost and the car-fu fields to the handling", () => {
     const h = new HumanDriver();
-    h.setActions(act({ brake: true, steer: 0.25, strafeRight: true, boost: true }));
+    h.setActions(
+      act({ brake: true, steer: 0.25, strafeRight: true, boost: true, shuntLeft: true }),
+    );
     expect(humanDriverControls(h.tick(ON))).toEqual({
       driver: true,
       throttle: -1,
@@ -123,6 +125,15 @@ describe("HumanDriver", () => {
       strafe: -1,
       boost: true,
       slide: false,
+      carfu: {
+        jack: JACK.none,
+        shunt: 1,
+        spin: 0,
+        spinHeld: 0,
+        torpedo: true,
+        lifeSupport: false,
+        roll: false,
+      },
     });
   });
 });

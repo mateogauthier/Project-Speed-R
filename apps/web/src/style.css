@@ -171,6 +171,42 @@ td button.listening {
   text-shadow: 0 1px 3px rgb(0 0 0 / 0.7);
 }
 
+/* The bars the original's HUD shows (`0x0042b540`): the boost bar's fill and the health. */
+#bars {
+  position: absolute;
+  right: 28px;
+  bottom: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 160px;
+}
+
+.bar {
+  height: 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.5);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+}
+
+#boost-bar span {
+  background: rgb(80 180 255);
+}
+
+#health-bar span {
+  background: rgb(90 220 120);
+}
+
+#health-bar.low span {
+  background: rgb(240 70 60);
+}
+
 #grind {
   position: absolute;
   right: 28px;

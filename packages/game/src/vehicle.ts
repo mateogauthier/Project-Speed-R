@@ -14,12 +14,17 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import type { GameSettings, Vec3 } from "@speed-r/formats";
+import { carContact, type HitCar, type HitKind, tailToss } from "./carfu-hits.ts";
+import { HEALTH_CRUSHED_WRECK_SECONDS } from "./handling/bars.ts";
 import { ROOF_CONTACT_RADII } from "./handling/edge.ts";
 import { wheelAnchor } from "./handling/forces.ts";
 import { Handling } from "./handling/handling.ts";
 import { handlingSettings, type HandlingSettings, type SpeedClass } from "./handling/settings.ts";
 import {
+  type CarfuInput,
+  type CarfuTargets,
   NO_HIT,
+  type OtherCar,
   type RoadContact,
   type TrackFrame,
   type TrackSample,
@@ -78,6 +83,8 @@ export interface DriverControls {
   boost: boolean;
   /** Forced slide. */
   slide: boolean;
+  /** Car-fu requests: jack jump, shunt, spins, torpedo, life support, roll. */
+  carfu?: CarfuInput;
 }
 
 export interface VehicleOptions {
@@ -106,9 +113,30 @@ const SPAWN_CLEARANCE = 0.1;
  * reports contacts a little before the shapes meet.
  */
 const TOUCH_DISTANCE = 0.01;
+/** The car-fu targets are looked for within this distance (`0x004dbfc0`). */
+const TARGET_RANGE = 100;
+/** The car ahead is a target within this angle of the track's direction (rad, `0x005ebf98`). */
+const TARGET_AHEAD_CONE = Math.PI / 4;
 /** What a car's capsules collide with: the road and other cars (`0x0043a3d0`). */
 const CAPSULE_FILTER = GROUP_ROAD | GROUP_CAR;
 const NO_CONTROLS: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
+
+/**
+ * A destroyed driver's controls (driver state 4, which clears the controls bit, `0x004b9630`):
+ * only life support goes through (`0x0042cf40`). Ours: the AI's are cut the same way.
+ */
+function destroyedControls(input: VehicleControls | DriverControls): DriverControls {
+  const lifeSupport = "driver" in input && (input.carfu?.lifeSupport ?? false);
+  return {
+    driver: true,
+    throttle: 0,
+    steering: 0,
+    strafe: 0,
+    boost: false,
+    slide: false,
+    ...(lifeSupport && { carfu: { lifeSupport } }),
+  };
+}
 /**
  * The respawn's slots across the road, in the order tried (`0x005bfbf0`): profile points 4 (the
  * centre), 3, 5, 2 and 6.
@@ -165,6 +193,12 @@ export interface VehicleState {
   boostLevel: number;
   boosts: number;
   boostFill: number;
+  /** The health bar (0 to `healthbar_max_level`, normally 1) and its low flag (below 0.301). */
+  health: number;
+  lowHealth: boolean;
+  /** The latest car-fu hit this car gave or took, for the HUD, and the seconds since it. */
+  lastHit: { kind: HitKind; attacker: boolean } | null;
+  sinceHit: number;
   sliding: boolean;
   drifting: boolean;
   /** Current gear (from 1) and engine speed. */
@@ -175,6 +209,11 @@ export interface VehicleState {
   respawns: number;
   /** Wrecked, and waiting to be put back on the track. */
   wrecked: boolean;
+  /**
+   * Out of health and about to be wrecked (driver state 4): no controls but life support, which
+   * can still save the car.
+   */
+  destroyed: boolean;
   /** Why, while wrecked. */
   wreckCause: WreckCause | null;
   /** In a guided jump. */
@@ -285,6 +324,10 @@ export class Vehicle {
       boostLevel: 0,
       boosts: 0,
       boostFill: 0,
+      health: s.healthbarStartLevel,
+      lowHealth: false,
+      lastHit: null,
+      sinceHit: 0,
       sliding: false,
       drifting: false,
       gear: 1,
@@ -292,6 +335,7 @@ export class Vehicle {
       guide: guide.nearest([0, 0, 0], 0),
       respawns: 0,
       wrecked: false,
+      destroyed: false,
       wreckCause: null,
       jumping: false,
       grinding: false,
@@ -360,7 +404,7 @@ export class Vehicle {
   respawn(): void {
     const distance = this.recovery.respawnDistance(this.state.guide.distance);
     this.placeOn(this.respawnSlot(distance), this.guide.indexAt(distance), 0, RESPAWN_HEIGHT);
-    this.recovery.reset();
+    this.recovery.reset(false);
     this.handling.state.steeringAuthority = 0;
     this.setGhost(GHOST_SECONDS);
   }
@@ -471,7 +515,8 @@ export class Vehicle {
     this.previousQuaternion.copy(this.state.quaternion);
     const { body, handling } = this;
     // A wrecked driver doesn't drive, and the engine is off.
-    const controls = this.recovery.wrecked ? NO_CONTROLS : input;
+    const { wrecked, destroyed } = this.recovery;
+    const controls = wrecked ? NO_CONTROLS : destroyed ? destroyedControls(input) : input;
     handling.state.wrecked = this.recovery.wrecked;
     if (this.ghostTime > 0) {
       this.ghostTime -= dt;
@@ -486,6 +531,9 @@ export class Vehicle {
     this.steering = Math.max(-1, Math.min(1, driver ? controls.steering : -controls.steer));
 
     const frame = this.trackFrame(guide);
+    handling.racing = !wrecked && !destroyed;
+    handling.destroyed = destroyed;
+    handling.targets = this.carfuTargets(frame);
     handling.update(
       dt,
       driver
@@ -495,6 +543,7 @@ export class Vehicle {
             strafe: Math.max(-1, Math.min(1, controls.strafe ?? 0)),
             boost: controls.boost,
             slide: controls.slide,
+            ...(controls.carfu && { carfu: controls.carfu }),
           }
         : {
             throttle: Math.max(-1, Math.min(1, controls.throttle - controls.brake)),
@@ -508,6 +557,10 @@ export class Vehicle {
       frame,
     );
     this.boostHeld = controls.boost;
+    const toss = handling.state.carfu.tailToss;
+    handling.state.carfu.tailToss = null;
+    const tossed = toss && this.peers[toss.id];
+    if (tossed) this.noteHit(tailToss(this.hitCar, tossed.hitCar));
     this.setTerrainContact(!handling.state.wheels.some((w) => w.grounded));
 
     // As in ODE: velocities, the orientation and the position the handling set take effect at
@@ -532,10 +585,18 @@ export class Vehicle {
     s.boost = hs.boostLevel > 0 ? 1 : 0;
     s.boosts = hs.boosts;
     s.boostFill = hs.boostFill;
+    s.health = hs.health;
+    s.lowHealth = hs.lowHealth;
+    s.sinceHit += dt;
     s.sliding = hs.sliding;
     s.drifting = hs.drifting;
     s.gear = handling.engine.gear + 1;
     s.rpm = handling.engine.rpm;
+  }
+
+  /** The driver is racing (driver state 2): neither destroyed nor wrecked. */
+  private get racing(): boolean {
+    return !this.recovery.wrecked && !this.recovery.destroyed;
   }
 
   /** Reads back the body after `world.step()` and respawns lost cars. */
@@ -545,8 +606,23 @@ export class Vehicle {
     this.updateWheels(this.lastDt);
 
     const hs = this.handling.state;
-    // Grinding wears the boost bar (`0x004e1350`); a wrecked driver isn't racing (ours).
-    this.handling.afterStep(!this.recovery.wrecked);
+    // Grinding wears the boost bar (`0x004e1350`) only while racing (state 2).
+    this.handling.afterStep(this.racing);
+    this.carContacts();
+    // Life support saved a destroyed driver (`0x004e4f10`): racing again.
+    if (hs.healthRevived) {
+      hs.healthRevived = false;
+      this.recovery.revive();
+    }
+    // The health ran out (`0x004e4f10`): the driver is destroyed (state 4) and wrecked half a
+    // countdown later; a crushing hit shortens this driver's wrecks from then on.
+    if (hs.healthWreck !== "none") {
+      const crushed = hs.healthWreck === "crushed";
+      hs.healthWreck = "none";
+      this.recovery.destroy(crushed ? HEALTH_CRUSHED_WRECK_SECONDS : undefined);
+    }
+    s.health = hs.health;
+    s.lowHealth = hs.lowHealth;
     // An edge catch that moved the car too far put the driver in state 0 (`0x004df420`).
     if (!this.recovery.wrecked && hs.edgeWreck) this.recovery.wreck("edge-catch");
     // Touching scenery that wrecks puts the driver in state 0 during the step (`0x0043ae70`).
@@ -565,14 +641,151 @@ export class Vehicle {
       roofContact: () => this.roofContact(),
     });
     s.wrecked = this.recovery.wrecked;
+    s.destroyed = this.recovery.destroyed;
     s.wreckCause = this.recovery.cause;
     // A body that blew up (not finite) is put back at once (ours).
     if (respawn || !s.position.toArray().every(Number.isFinite)) {
       this.respawn();
       s.respawns++;
       s.wrecked = false;
+      s.destroyed = false;
       s.wreckCause = null;
+      // The respawn gave the handling a fresh state: the starting health.
+      s.health = this.handling.state.health;
+      s.lowHealth = this.handling.state.lowHealth;
     }
+  }
+
+  /**
+   * The car as the car-fu hits see it (carfu-hits.ts). Its pushes act on the body's next step,
+   * as impulses over the latest step's length.
+   */
+  get hitCar(): HitCar {
+    return (this.hitCarObject ??= this.createHitCar());
+  }
+
+  private hitCarObject?: HitCar;
+
+  private createHitCar(): HitCar {
+    return {
+      handling: this.handling,
+      racing: true,
+      player: true,
+      addForceAt: (direction, magnitude, x, y, z) => {
+        const f = direction.clone().multiplyScalar(magnitude * this.lastDt);
+        const rotation = tmpQ.copy(this.body.rotation());
+        const arm = new THREE.Vector3(x, y, z).applyQuaternion(rotation);
+        this.body.applyImpulse(f, true);
+        this.body.applyTorqueImpulse(arm.cross(f), true);
+      },
+      addLocalTorque: (x, y, z) => {
+        const t = new THREE.Vector3(x, y, z).applyQuaternion(tmpQ.copy(this.body.rotation()));
+        this.body.applyTorqueImpulse(t.multiplyScalar(this.lastDt), true);
+      },
+    };
+  }
+
+  /**
+   * The other cars the car-fu moves aim at (`0x004dbfc0`, the near sensor `+0x908`). Ours: the
+   * car ahead by lap distance stands in for the car one place ahead in the standings, and the
+   * near sensor (a sphere whose place isn't read) for the nearest car within a car's length.
+   */
+  private carfuTargets(frame: TrackFrame): CarfuTargets {
+    const targets: CarfuTargets = { ahead: null, right: null, left: null, near: null, all: [] };
+    const me = this.handling.body.position;
+    const forward = frame.here.forward;
+    const right = this.handling.state.trackRight;
+    const mine = this.state.guide.distance;
+    const length = this.guide.length;
+    let aheadGap = Infinity;
+    let rightDistance = TARGET_RANGE;
+    let leftDistance = TARGET_RANGE;
+    let nearDistance = this.settings.box.length;
+    this.peers.forEach((car, id) => {
+      if (car === this || car.recovery.wrecked) return;
+      const position = car.handling.body.position;
+      const to = position.clone().sub(me);
+      const distance = to.length();
+      const other: OtherCar = {
+        id,
+        position: position.clone(),
+        velocity: car.state.velocity.clone(),
+      };
+      targets.all.push(other);
+      let gap = (car.state.guide.distance - mine) % length;
+      if (gap < 0) gap += length;
+      if (gap > 0 && gap < aheadGap) {
+        aheadGap = gap;
+        const aligned = distance > 0 && to.dot(forward) / distance > Math.cos(TARGET_AHEAD_CONE);
+        targets.ahead = aligned && distance < TARGET_RANGE ? other : null;
+      }
+      if (to.dot(right) > 0) {
+        if (distance < rightDistance) {
+          rightDistance = distance;
+          targets.right = other;
+        }
+      } else if (distance < leftDistance) {
+        leftDistance = distance;
+        targets.left = other;
+      }
+      if (distance < nearDistance) {
+        nearDistance = distance;
+        targets.near = other;
+      }
+    });
+    return targets;
+  }
+
+  /**
+   * Car-to-car contacts of the latest step (`0x00439d80`): each pair is judged once, by the car
+   * that comes first among the peers.
+   */
+  private carContacts(): void {
+    const mine = this.peers.indexOf(this);
+    if (mine < 0) return;
+    for (let j = mine + 1; j < this.peers.length; j++) {
+      const other = this.peers[j]!;
+      const normal = this.contactNormal(other);
+      if (!normal) continue;
+      this.hitCar.racing = this.racing;
+      this.hitCar.player = this.handling.player;
+      other.hitCar.racing = other.racing;
+      other.hitCar.player = other.handling.player;
+      const hit = carContact(this.hitCar, other.hitCar, normal);
+      this.noteHit(hit);
+      other.noteHit(hit);
+    }
+  }
+
+  /** The contact normal from this car to `other` if their capsules touched in the step, else null. */
+  private contactNormal(other: Vehicle): THREE.Vector3 | null {
+    for (const a of this.colliders) {
+      for (const b of other.colliders) {
+        let normal: THREE.Vector3 | null = null;
+        this.world.contactPair(a, b, (manifold, flipped) => {
+          if (normal || manifold.numContacts() === 0) return;
+          let touching = false;
+          for (let i = 0; i < manifold.numContacts(); i++)
+            if (manifold.contactDist(i) <= TOUCH_DISTANCE) touching = true;
+          if (!touching) return;
+          // The manifold's normal points out of its first collider: `a` unless flipped.
+          const n = manifold.normal();
+          normal = new THREE.Vector3(n.x, n.y, n.z).normalize();
+          if (flipped) normal.negate();
+        });
+        if (normal) return normal;
+      }
+    }
+    return null;
+  }
+
+  /** Keeps the latest hit this car took part in, for the HUD. */
+  private noteHit(hit: ReturnType<typeof carContact>): void {
+    if (!hit) return;
+    const attacker = hit.attacker === this.hitCar;
+    if (!attacker && hit.victim !== this.hitCar) return;
+    this.state.lastHit = { kind: hit.kind, attacker };
+    this.state.sinceHit = 0;
   }
 
   /** Lets the car pass through other cars (`seconds` > 0) or not. */

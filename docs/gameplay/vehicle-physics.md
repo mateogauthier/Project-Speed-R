@@ -40,9 +40,9 @@ What to expect when driving, all of it from the original's rules and the game's 
 - The top speed isn't a setting. The car stops accelerating where the engine's pull falls to the friction, a little above the class's `max_speed_N`.
 - The steering sets how fast the car turns, whatever its speed. The tyres hold a fixed sideways force, so at high speed a full turn asks for more than they have: the car **drifts**, and a drift that grows too wide becomes a **slide**.
 - In a slide the car keeps going along the road whichever way it points, at a reduced speed, and turns slowly back in line. It ends when the nose is back in line, or when the car slows below `slide_min_speed`. The HUD shows `DRIFT` and `SLIDE`.
-- Boosts come from a bar that fills slowly at speed (the original's other sources, the car-fu moves, don't exist yet). The HUD shows how many are in hand.
+- Boosts come from a bar that fills at speed and from car-fu (below). The HUD shows how many are in hand.
 
-Not there yet: car-fu, speed-up pads (so a 270° trick in a jump earns nothing), the slipstream, contacts between cars (and the second body), damage (the edge lock wears a `health` value nothing reads).
+Not there yet: speed-up pads (so a 270° trick in a jump earns nothing), the slipstream, the second body, and damage from scenery and obstacles. Car-fu, contacts between cars and the health are in [Boost, health and car-fu](#boost-health-and-car-fu).
 
 Constants that aren't from the game are named where they are used: the spawn and wheel constants at the top of `vehicle.ts`, the terrain rule in `Vehicle.setTerrainContact`, and the fallbacks for missing keys in `handling/settings.ts`. Constants in `forces.ts` and `handling.ts` are the original's, from the executable.
 
@@ -66,6 +66,16 @@ The edge code reads the road's cross-section from the profiles (`profile-section
 - **Where the car is across the road (u).** The profile's u at a wheel hit or contact: the point in the section's axes, then the nearest segment of the profile's outline (lerped between the two keys' profiles when they differ, ours). It runs 0 to 2 around the profile, 1 on the driving line. It equals 2 − the road texture's U on every layout (median difference 0.001); `RoadSurface` (`road-u.ts`) keeps the texture's U as a fallback for guides without profiles and as a cross-check in the data tests.
 
 The off-road rule is on: a wheel or contact below u 0.15 for 0.4 s wrecks the car. Over a jump's gap (the guided jump) the edge code doesn't run. With the autopilot the edge code rarely acts (it keeps to the line); on the 18 layouts it wrecks five cars in all (once on t01 long, four times on t05's banked bends).
+
+## Boost, health and car-fu
+
+The original's bars and car-fu are described in [executable/boost-and-car-fu.md](../executable/boost-and-car-fu.md) and implemented in `handling/bars.ts`, `handling/carfu.ts` and `carfu-hits.ts`:
+
+- **Bars.** The boost bar fills from speed (above 55), a shunt (0.1), the landing after a jack jump (0.1) and car-fu hits given; a fill of 1 becomes a boost, up to `boostbar_max_boosts`. Grinding drains it. The health starts at `healthbar_start_level`, regains 0.005 a second while racing, loses to hits, knocks between cars and the edge lock (each loss × the car's `strength_damage_multiply`), and at 0 the driver is destroyed: no controls but life support for half a wreck's countdown (0.9 s), then wrecked (cause `"health"`, 1.8 s). After a crushing hit both are shorter (0.25 s and 0.5 s), for that car's later wrecks too until the race restarts. Life support (L1) turns the bar's fill, or a boost, into health, and saves a destroyed car. A respawn restores the health.
+- **Moves.** The shunt (square and circle) dashes sideways; the jack jumps (the right stick and R3) kick the car up at two or four wheels, the side ones also throw it sideways, and for 0.1 s after a jump there are no driving forces; the spin (cross) turns the car through half a turn; a boost press during a spin makes a hyperspin (a boost spent, 3 s of spinning); a boost press while rolling in the air after a jack jump makes a torpedo (a boost spent, a rolling flight 4 above the track that homes on the car ahead).
+- **Hits.** When two cars touch, the moves they're making are scored against each other and the best one hits: the victim loses health and is stunned (no driving forces, braked, for 1 s or 3 s), spun or thrown; the attacker's bar fills. A car in the zone can't be hit. Without a hit, the car that closed less loses a little health.
+
+Ours: the roof doesn't start the self-righting (our roof contacts also come from walls beside upright cars, and it left cars stuck), the righting aims at the road's normal instead of the track's up, and the targets come from lap distances. The AI passes its car-fu channels but doesn't ask for car-fu yet. The two-car races are unchanged by all this (the 18 layouts give the same results as before).
 
 ## Scenery
 
@@ -104,5 +114,5 @@ None of this says the car feels like the original: that needs the comparison in 
 1. Compare with the original in PCSX2: the frame rate, top speeds, how a drift and a slide start and end.
 2. Confirm the road edge and the track frame in PCSX2; the along-track direction at the car's u (`+0x2b0`) with its roll correction.
 3. The terrain across the road at Fuji and Skorost.
-4. Car-fu, speed-up pads and the rest of the boost bar.
-5. Collisions between cars, and damage.
+4. Speed-up pads and obstacles; the AI's car-fu (the alliance behaviour).
+5. Confirm the car-fu moves and hits in PCSX2.

@@ -60,8 +60,8 @@ export interface AiInputs {
   slide: boolean;
   /** `+0x49c`: shunt direction, −1, 0 or 1. */
   shunt: number;
-  /** `+0x4b1` bit `0x40`: not identified. */
-  channel5: boolean;
+  /** `+0x4b1` bit `0x40`: the torpedo request (`0x004d8000`). */
+  torpedo: boolean;
   /** `+0x4a0`, `+0x4a4`, `+0x4ac`: hyper spin, 180 spin, 360 spin. */
   hyperSpin: number;
   spin180: number;
@@ -127,7 +127,7 @@ export function driverInputs(
     boost: value(Channel.Boost) > EPSILON,
     slide: value(Channel.Slide) > 0.5,
     shunt: Math.abs(shunt) > EPSILON ? Math.sign(shunt) : 0,
-    channel5: value(Channel.Unknown5) !== 0,
+    torpedo: value(Channel.Torpedo) !== 0,
     hyperSpin: value(Channel.HyperSpin),
     spin180: value(Channel.Spin180),
     spin360: value(Channel.Spin360),

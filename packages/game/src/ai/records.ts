@@ -12,7 +12,7 @@ export enum Channel {
   Boost = 2,
   Slide = 3,
   Shunt = 4,
-  Unknown5 = 5,
+  Torpedo = 5,
   HyperSpin = 6,
   Spin180 = 7,
   Spin360 = 8,
