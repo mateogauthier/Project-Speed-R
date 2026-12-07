@@ -121,6 +121,27 @@ export const SUBSYSTEMS: Subsystem[] = [
     page: "docs/executable/hud.md",
   },
   {
+    id: "player",
+    title: "The human driver (player input to controls)",
+    classes: ["SRHumanDriver"],
+    settingsFiles: [],
+    page: "docs/executable/player-input.md",
+  },
+  {
+    id: "career",
+    title: "Championships, unlocks and the player profile",
+    classes: [
+      "SRChampionshipStructure",
+      "SRChampionshipVehicle",
+      "SRActionUnlockStructure",
+      "SRPlayerProfile",
+      "SRGameSettings",
+    ],
+    classPatterns: [/^SRUnlockable\w*$/],
+    settingsFiles: [],
+    page: "docs/executable/career.md",
+  },
+  {
     id: "edges",
     title: "Road edges and grinding",
     classes: [],
