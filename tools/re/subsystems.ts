@@ -142,6 +142,14 @@ export const SUBSYSTEMS: Subsystem[] = [
     page: "docs/executable/career.md",
   },
   {
+    id: "ui",
+    title: "Menus and front-end UI",
+    classes: [],
+    classPatterns: [/^SRUI\w*$/, /^SRWindow\w*$/],
+    settingsFiles: [],
+    page: "docs/executable/menus.md",
+  },
+  {
     id: "edges",
     title: "Road edges and grinding",
     classes: [],
