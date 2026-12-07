@@ -94,6 +94,14 @@ export const SUBSYSTEMS: Subsystem[] = [
     page: "docs/executable/ai.md",
   },
   {
+    id: "track",
+    title: "Track pieces, splines and the track follower",
+    classes: ["MabNURBSSpline"],
+    classPatterns: [/^SRTrack\w*$/],
+    settingsFiles: [],
+    page: "docs/executable/track.md",
+  },
+  {
     id: "edges",
     title: "Road edges and grinding",
     classes: [],
