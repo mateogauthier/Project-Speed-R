@@ -27,7 +27,7 @@ Decide once the vehicle code has been read (step 3 in [executable/README.md](exe
 
 - Answers PLAN open question 2: the target is the original's behaviour, not "inspired by".
 - [executable/](executable/README.md) records the findings, one page per subsystem; the code is written from those pages.
-- The current gameplay code (`vehicle.ts`, `edge-grind.ts` (replaced on 2026-12-07 by `handling/edge.ts`), `road-edges.ts` (removed on 2026-12-07: the edges come from the decoded profiles), `chase-camera.ts`, `race.ts`) is a placeholder. It's replaced one subsystem at a time, keeping its tests where they still apply.
+- The current gameplay code (`vehicle.ts`, `edge-grind.ts` (replaced on 2026-12-07 by `handling/edge.ts`), `road-edges.ts` (removed on 2026-12-07: the edges come from the decoded profiles), `chase-camera.ts`, `race.ts` (rewritten on 2026-12-07 from the original's race rules)) is a placeholder. It's replaced one subsystem at a time, keeping its tests where they still apply.
 - Order: tooling, then the camera as the pilot, vehicle handling, grinding, race rules, AI, then boost, health and car-fu.
 
 ## 2026-12-06: Decompiled code stays out of the repository

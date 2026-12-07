@@ -176,7 +176,7 @@ Each phase ends with a demo you can check.
 - [x] Add an input layer: keyboard plus Gamepad API, controller detection (Xbox, PlayStation, Switch, generic), button prompts and rebinding saved in the browser. Prompts are text labels for now; CC0 icon glyphs can replace them.
 - [x] Car colours: they're in each car's own textures (no runtime tint; the Mach 6 is white). Fixed along the way: all 24 car models are selectable (the Mach 7 has no PS2 model), PS2 texture alpha is decoded in the PS2 range for every texture, and additive glows render as glows.
 - [x] Car decals and reflections: number roundels (decal slot, UV set 1) and the sphere-mapped environment map on the body and windscreen. See [formats/nif.md](formats/nif.md).
-- [x] Start line and grid positions: the line is at the start of each layout's first piece, where the painted grid ends. See [race-flow.md](gameplay/race-flow.md).
+- [x] Start line and grid positions: the painted grid ends at the start of each layout's first piece; since replaced by the original's line (t = 0.9 of the start piece) and grid ([executable/race-rules.md](executable/race-rules.md)). See [race-flow.md](gameplay/race-flow.md).
 - [x] Road edges: cars are caught at the edge and grind along it (or hit it, if steep), from the `grind_*` settings. Since replaced by the original's edge code on the road profiles ([executable/road-edges.md](executable/road-edges.md), [formats/track-profiles.md](formats/track-profiles.md)); the first version measured the edges on the road mesh. See [vehicle-physics.md](gameplay/vehicle-physics.md#road-edges).
 - [ ] Remaining: test with physical controllers. (Sliding and drifting move to Phase 2.5.)
 - **Demo:** drive any car around any track in the browser, with correct prompts on an Xbox, PlayStation or Switch controller. ✅ Playable with `pnpm web` (handling still approximate; controller prompts not yet tested on hardware).
@@ -189,13 +189,13 @@ Rebuild the gameplay from the original's logic, read with Ghidra and checked in 
 - [ ] Camera (pilot): `SRVehicleCameraUpdater` and its config against `cameras.xml`. Replaces `ChaseCamera`'s model. Follow, focus offset, ground clearance and field of view done from [executable/camera.md](executable/camera.md); still to do: the live ideal pose (unread helpers), look back, shake, events, and confirming in PCSX2.
 - [ ] Vehicle handling: the code behind the `vehicle_settings` keys (suspension, gravity, drive, steering, sliding and drifting, air control, track alignment), and how it uses ODE. Then decide ODE or Rapier (see [decisions.md](decisions.md#ode-or-rapier-for-the-car-physics)).
 - [x] Road edges and grinding: the `grind_*` and `edge_impact_*` logic, and how the game defines the edge ([executable/road-edges.md](executable/road-edges.md)); the road profiles are still to decode.
-- [ ] Race rules: laps, checkpoints, grid, countdown, respawns.
+- [x] Race rules: the circuit, the lap counter and its eighths, lap times, phases and start lights, the end of the race, the grid, standings and wrong way ([executable/race-rules.md](executable/race-rules.md)). Open: backward entries, reversed racing, lap bookkeeping across a respawn.
 - [ ] A way to compare against the original: per-frame recordings of the car's state in PCSX2, replayed in our engine.
 - **Demo:** the same input in PCSX2 and in our engine gives closely matching driving, and the camera and grinding look the same side by side.
 
 ### Phase 3 — The game
 
-- [x] Race flow: grid start, countdown, laps and timing, wrong-way warning, finish and results; cars stranded off the road are put back. Our own rules where the original's are unknown; see [race-flow.md](gameplay/race-flow.md).
+- [x] Race flow: grid start, start lights, laps and timing, wrong-way warning, finish and results; cars stranded off the road are put back. The original's rules since 2026-12-07; see [race-flow.md](gameplay/race-flow.md). Known gap: a car resting off the road on one wheel can stay there for good (race-flow.md, known problems).
 - [ ] Reverse layouts and mirror mode (race rules themselves come from Phase 2.5).
 - [ ] Boost bar, health bar, and the car-fu moves (spins, side attacks, torpedo), from the executable and the settings XML.
 - [ ] AI opponents from the executable (`SRAIDriver`, its behaviours and arbitrator) and `ai_settings_*.xml`.

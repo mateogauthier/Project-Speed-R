@@ -282,9 +282,10 @@ export class TrackGuide {
     const next = this.pieces[piece + 1];
     if (next && d >= next.start) piece++;
     const { start, length } = this.pieces[piece]!;
-    // Ours: the guide's distance along a piece stands in for the original's track follower, whose
-    // own update (`0x003ec9c0`, `0x003ecc90`) isn't read; the share of the piece's length along
-    // the guide stands in for its arc fraction.
+    // Ours: the guide's distance along a piece stands in for the original's track follower
+    // (`0x003ec9c0`, `0x003ecc90`, docs/executable/race-rules.md), which projects the car onto
+    // each enabled lane of its piece; the share of the piece's length along the guide stands in
+    // for that lane's fraction.
     const t = length > 0 ? Math.max(0, Math.min(1, (d - start) / length)) : 0;
     return { piece, t };
   }

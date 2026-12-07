@@ -102,6 +102,33 @@ describe.skipIf(!hasData)("track guides from the PS2 data", () => {
   });
 });
 
+describe.skipIf(!hasData)("the layouts' circuits", () => {
+  it("chain every layout's entries in listed order under the original's append rule", () => {
+    const backward: string[] = [];
+    for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
+      const data = layout(track);
+      const joins = new Map(data.joins.map((j) => [j.name, j]));
+      for (const l of data.layouts) {
+        // Entry k's piece-before must be entry k − 1's piece-after (`0x00462f10`), round the loop.
+        const sides = l.joins.map(({ join, forward }) => {
+          const j = joins.get(join)!;
+          return forward ? [j.from.piece, j.to.piece] : [j.to.piece, j.from.piece];
+        });
+        sides.forEach(([before], k) => {
+          expect(before, `${track} ${l.name} entry ${k}`).toBe(
+            sides[(k - 1 + sides.length) % sides.length]![1],
+          );
+        });
+        // Our guide's pieces are the entries' pieces-after, in order: the start piece is last.
+        const guide = TrackGuide.fromLayout(data, l.name);
+        expect(guide.pieces.map((p) => p.name)).toEqual(sides.map(([, after]) => after));
+        if (l.joins.some((e) => !e.forward)) backward.push(`${track} ${l.name}`);
+      }
+    }
+    expect(backward.sort()).toEqual(["t03 medium", "t04 medium", "t05 medium"]);
+  });
+});
+
 describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
   it("stays on the road at full throttle for 20 seconds with simple line following", async () => {
     const rapier = await loadRapier();
@@ -113,14 +140,18 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
     const car = new Vehicle(rapier, world, settings, guide);
     const sim = new Simulation(world, [car]);
     let grounded = 0;
+    let travelled = 0;
     const frames = 60 * 20;
     for (let i = 0; i < frames; i++) {
+      const before = car.state.guide.distance;
       sim.step(() => ({ throttle: 1, brake: 0, steer: autopilotSteer(car), boost: false }));
       if (car.state.wheelsOnGround > 0) grounded++;
+      const L = guide.length;
+      travelled += ((((car.state.guide.distance - before) % L) + 1.5 * L) % L) - L / 2;
     }
     expect(car.state.respawns).toBe(0);
     expect(grounded / frames).toBeGreaterThan(0.95);
-    expect(car.state.guide.distance + car.state.lap * guide.length).toBeGreaterThan(1100);
+    expect(travelled).toBeGreaterThan(1100);
   });
 
   it("completes a lap with the environment colliders (the tunnel used to be closed off)", async () => {
@@ -132,12 +163,15 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
     );
     const car = new Vehicle(rapier, world, settings, guide);
     const sim = new Simulation(world, [car]);
+    // From the start of the first piece, just past the line: the (untimed) lap to the line counts.
+    const race = new Race(guide, [car], { laps: 1, startRacing: true });
     let slowest = Infinity;
-    for (let i = 0; i < 60 * 70 && car.state.lap < 1; i++) {
+    for (let i = 0; i < 60 * 70 && !race.racers[0]!.finished; i++) {
       sim.step(() => ({ throttle: 1, brake: 0, steer: autopilotSteer(car), boost: false }));
+      race.step(STEP);
       if (i > 60 * 5) slowest = Math.min(slowest, car.state.speed);
     }
-    expect(car.state.lap).toBe(1);
+    expect(race.racers[0]!.finished).toBe(true);
     expect(car.state.respawns).toBe(0);
     expect(slowest).toBeGreaterThan(40); // never blocked
 
@@ -233,11 +267,13 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
   /**
    * Layouts not expected to finish yet: none since the original's road edge (2026-12-07). Onuris
    * medium used to fail when the track frame's up was the spline's, which doesn't turn with the
-   * corkscrew; the original's rolled frame does (docs/executable/track-frame.md).
+   * corkscrew; the original's rolled frame does (docs/executable/track-frame.md). This passes
+   * only for this exact start: one extra physics step before the cars are placed leaves t05
+   * medium's second car stopped off the road for good (docs/gameplay/race-flow.md#known-problems).
    */
   const KNOWN_UNFINISHED = new Set<string>();
 
-  it("races two cars from the grid to the finish on every layout", async () => {
+  it("races two cars from the original's grid to the finish on every layout", async () => {
     const rapier = await loadRapier();
     const settings = parseGameSettings(
       readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
@@ -253,25 +289,32 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
         const road = resolve(ROOT, `extracted/assets/tracks/${track}/geo/fwd_${variant}.glb`);
         const world = createTrackWorld(rapier, [glbTriangles(readFileSync(road))], scenery);
         const guide = TrackGuide.fromLayout(layout(track), variant, byName);
-        const cars = [0, 1].map((slot) => {
-          const { index, lateral } = gridSlot(guide, slot);
+        const count = 2;
+        const cars = Array.from({ length: count }, (_, i) => {
+          const { piece, t, lateral } = gridSlot(guide, i, count);
           return new Vehicle(rapier, world, settings, guide, {
-            startIndex: index,
+            startPiece: { piece, t },
             startLateral: lateral,
           });
         });
         const sim = new Simulation(world, cars);
         const pilots = new Map(cars.map((c) => [c, new Autopilot(c, stuck)]));
-        const race = new Race(guide, cars, { laps: 1 });
+        // Every car counted as human, with no time limit, so each has to finish on its own.
+        const race = new Race(guide, cars, { laps: 1, humans: count, timeLimit: Infinity });
         const idle = { throttle: 0, brake: 0, steer: 0, boost: false };
-        for (let i = 0; i < 60 * 480 && race.phase !== "finished"; i++) {
+        for (let i = 0; i < 60 * 480 && race.phase !== "over"; i++) {
           sim.step((car) => (race.canDrive(car) ? pilots.get(car)!.controls(STEP) : idle));
           race.step(STEP);
         }
         const label = `${track} ${variant}`;
         world.free();
         if (KNOWN_UNFINISHED.has(label)) continue;
-        expect(race.phase, label).toBe("finished");
+        expect(race.phase, label).toBe("over");
+        // Each car crossed from the grid, passed all seven eighths and crossed again.
+        for (const r of race.racers) {
+          expect(r.stats.project, label).toBe(false);
+          expect(r.lapTimes, label).toHaveLength(1);
+        }
         // The simple line follower still loses the road now and then (mostly short jump
         // landings, where the road edges don't apply); each time it's put back.
         const most = 12;

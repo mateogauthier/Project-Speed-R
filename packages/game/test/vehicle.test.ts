@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Project Speed-R contributors
 
+import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Vec3 } from "@speed-r/formats";
 import {
@@ -52,6 +53,21 @@ function setup() {
 const idle: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 
 describe("Vehicle", () => {
+  it("starts on a piece's frame facing along the track, a lateral offset to its right", () => {
+    const world = createTrackWorld(rapier, [plate()]);
+    const guide = straightGuide();
+    // The origin (sample 10, 100 m along), 6 m to the left: the original's grid slot 1.
+    const car = new Vehicle(rapier, world, settings, guide, {
+      startPiece: { piece: 0, t: 100 / guide.length },
+      startLateral: -6,
+    });
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(car.state.quaternion);
+    expect(forward.z).toBeCloseTo(-1, 6);
+    expect(car.state.position.x).toBeCloseTo(-6, 3);
+    expect(car.state.position.z).toBeCloseTo(0, 3);
+    world.free();
+  });
+
   it("settles on its suspension, with the model and its wheels where the original puts them", () => {
     const { car, sim } = setup();
     for (let i = 0; i < 180; i++) sim.step(() => idle);

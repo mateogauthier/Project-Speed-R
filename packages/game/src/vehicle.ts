@@ -67,6 +67,11 @@ export interface VehicleOptions {
   /** Sideways offset (m, + is right) from the driving line at the start, e.g. a grid slot. */
   startLateral?: number;
   /**
+   * Start on layout piece `piece` at driving fraction `t` (the track frame there), instead of at
+   * `startIndex`: a grid slot (`gridSlot`).
+   */
+  startPiece?: { piece: number; t: number };
+  /**
    * The human player's car: the original gives it two more collision capsules, across its front
    * and back. Defaults to true.
    */
@@ -145,7 +150,6 @@ export interface VehicleState {
   gear: number;
   rpm: number;
   guide: GuideQuery;
-  lap: number;
   /** How many times the car has been put back on the track. */
   respawns: number;
   /** Wrecked, and waiting to be put back on the track. */
@@ -265,7 +269,6 @@ export class Vehicle {
       gear: 1,
       rpm: 0,
       guide: guide.nearest([0, 0, 0], 0),
-      lap: 0,
       respawns: 0,
       wrecked: false,
       wreckCause: null,
@@ -277,9 +280,9 @@ export class Vehicle {
       wheelYaw: [0, 0, 0, 0],
       wheelRoll: 0,
     };
-    this.place(options.startIndex ?? 0, options.startLateral ?? 0);
-    // A car placed just behind the start of the guide is on lap 0 once it crosses it.
-    if (this.state.guide.distance > guide.length / 2) this.state.lap = -1;
+    if (options.startPiece) {
+      this.placeOnPiece(options.startPiece.piece, options.startPiece.t, options.startLateral ?? 0);
+    } else this.place(options.startIndex ?? 0, options.startLateral ?? 0);
   }
 
   /**
@@ -395,6 +398,19 @@ export class Vehicle {
     this.recovery.reset();
   }
 
+  /**
+   * Places the car on layout piece `piece` at driving fraction `t`, `lateral` metres to the right
+   * on the track frame there, at rest and facing along the track: a grid slot (`0x004fbc50`).
+   */
+  placeOnPiece(piece: number, t: number, lateral = 0): void {
+    const frame = this.guide.pieceFrameAt(piece, t);
+    const { start, length } = this.guide.pieces[piece]!;
+    const hint = this.guide.indexAt(start + t * length);
+    const index = this.guide.nearest(frame.position, hint).index;
+    this.placeOn(frame, index, lateral, this.bodyHeight + SPAWN_CLEARANCE);
+    this.recovery.reset();
+  }
+
   private placeOn(at: PathPoint, index: number, lateral: number, height: number): void {
     const up = new THREE.Vector3(...at.up);
     const forward = new THREE.Vector3(...at.forward);
@@ -492,16 +508,11 @@ export class Vehicle {
     s.rpm = handling.engine.rpm;
   }
 
-  /** Reads back the body after `world.step()`, tracks lap progress and respawns lost cars. */
+  /** Reads back the body after `world.step()` and respawns lost cars. */
   afterStep(): void {
     const s = this.state;
-    const before = s.guide.distance;
     this.readState();
     this.updateWheels(this.lastDt);
-    const after = s.guide.distance;
-    // Crossing the start of the guide forwards (or backwards) changes the lap count.
-    if (before > this.guide.length * 0.75 && after < this.guide.length * 0.25) s.lap++;
-    else if (after > this.guide.length * 0.75 && before < this.guide.length * 0.25) s.lap--;
 
     const hs = this.handling.state;
     // Grinding wears the boost bar (`0x004e1350`); a wrecked driver isn't racing (ours).

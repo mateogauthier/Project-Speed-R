@@ -55,7 +55,7 @@ The connector numbers are small integers. They **don't** say which branch or end
 
 `char[32]` name (`short` / `medium` / `long`) and an array of 33-byte entries `{char[32] join, bool forward}`.
 
-The joins are a **set**, not always in driving order. `forward = false` means the layout drives that join backwards (to → from). Oriented this way, every piece in the loop has exactly one join in and one join out.
+The joins are listed **in driving order**: each entry's piece-before (the join's from-piece if `forward`, else its to-piece) is the previous entry's piece-after, round the loop, on all 18 layouts. That is the original's append rule (`0x00462f10`, [../executable/race-rules.md](../executable/race-rules.md#building-it)), which drops an entry that doesn't chain; none is dropped. `forward = false` means the layout drives that join backwards (to → from); only the medium layouts of t03, t04 and t05 have such entries. Entry 0's piece-before is the original's start piece, with the start/finish line on it.
 
 ### Scenery item (204 bytes)
 
@@ -75,7 +75,7 @@ The joins are a **set**, not always in driving order. `forward = false` means th
 
 `layoutPath(track, "short")` returns the pieces in driving order, with the spline and direction of each:
 
-1. **Order from the joins.** Orient each listed join by its `forward` flag and follow them from piece to piece around the loop.
+1. **Order from the joins.** Orient each listed join by its `forward` flag and follow them from piece to piece around the loop, starting at entry 0's piece-after. Since the entries chain in listed order, step k is entry k's piece-after and the original's start piece is the last step (checked in `track-drive.test.ts`).
 2. **Spline and direction from the geometry.** A piece entered through a reversed join isn't necessarily driven backwards, and the connector numbers don't identify branches. So each piece's state (which spline, which direction) is chosen so that consecutive pieces meet end to end. A small cyclic dynamic programme minimises the total gap around the loop; each piece has at most 4 states.
 
 Medium layouts on three tracks drive 5–8 pieces backwards.
@@ -99,6 +99,6 @@ Each `geo/<dir>_<length>.nif` contains the **whole track network**, not just one
 
 - Meaning of the join connector numbers and the samples.
 - How the forward/reverse (`fwd_*` / `rev_*`) geo files relate to driving direction.
-- Where the grid positions are defined. The start/finish line is at the start of the layout's first piece: the painted start grid (from the `.trk` files) ends exactly there on every layout. See [../race-flow.md](../gameplay/race-flow.md).
+- (Answered 2026-12-07: the grid and the line are placed on the start piece by the executable, [../executable/race-rules.md](../executable/race-rules.md#start-grid). The painted start grid (from the `.trk` files) ends at the start of the layout's first piece; the line is 0.1 of the start piece before that.)
 - (Answered 2026-12-07: the keys' roll turns the spline's `up`; see [../executable/track-frame.md](../executable/track-frame.md).)
 - Scenery `offset`/`rotation`/`scale` semantics, and which model each scenery type uses.

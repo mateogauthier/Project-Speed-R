@@ -5,7 +5,9 @@
  * Prototype: pick a track, layout, car and lap count, then race from the start grid with keyboard
  * or gamepad. The setup is mirrored in the URL hash (`#t=t01&l=short&car=mach_6&class=1&laps=2&go`),
  * so a session can be reproduced or opened straight into the race (`go`). Debug options: `demo`
- * (the car drives itself) and `at=<metres>` (start that far along the lap, with no countdown).
+ * (the car drives itself) and `at=<metres>` (start that far along the lap, racing at once, with
+ * the lap counter seeded as if past the line). The race rules are the original's
+ * (docs/executable/race-rules.md); the HUD shows what the original's HUD (`0x0042b540`) shows.
  */
 
 import * as THREE from "three";
@@ -45,6 +47,7 @@ import {
   loadRapier,
   physicsFromJson,
   Race,
+  type Racer,
   sceneryFromResources,
   Simulation,
   STEP,
@@ -183,6 +186,8 @@ function wheelNodes(model: THREE.Object3D): WheelNode[][] {
 
 interface Session {
   setup: Setup;
+  /** Seconds left of the HUD's final-lap and best-lap notes, set by the stats' pulses. */
+  notes: { finalLap: number; best: number };
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
@@ -284,32 +289,37 @@ async function start(setup: Setup): Promise<void> {
     const physicsWorld = createTrackWorld(rapier, roadMeshes, scenery);
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
-    // From pole position on the grid, or (debugging) from `at` metres along the lap.
-    const start = startAt
-      ? {
-          index: Math.max(
-            0,
-            guide.samples.findIndex((sample) => sample.distance >= startAt % guide.length),
-          ),
-          lateral: 0,
-        }
-      : gridSlot(guide, 0);
+    // The original's grid slot of the only driver (the back of a one-car grid), or (debugging)
+    // `at` metres along the lap.
+    const slot = gridSlot(guide, 0, 1);
     const vehicle = new Vehicle(rapier, physicsWorld, parseGameSettings(settings), guide, {
       carClass: setup.carClass,
-      startIndex: start.index,
-      startLateral: start.lateral,
+      ...(startAt
+        ? {
+            startIndex: Math.max(
+              0,
+              guide.samples.findIndex((sample) => sample.distance >= startAt % guide.length),
+            ),
+          }
+        : { startPiece: { piece: slot.piece, t: slot.t }, startLateral: slot.lateral }),
     });
     // The original draws the model at the car's `magical_scale`.
     carModel.scale.setScalar(vehicle.modelScale);
     scene.add(carModel);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
+    // The track's environment id (`T01`…), for the fastest-time key.
+    const environmentId = track.id.toUpperCase();
     session = {
       setup,
+      notes: { finalLap: 0, best: 0 },
       sim: new Simulation(physicsWorld, [vehicle]),
       race: new Race(guide, [vehicle], {
         laps: setup.laps,
-        ...(startAt ? { countdown: 0 } : {}),
+        humans: 1,
+        startRacing: startAt !== 0,
+        record: (_racer, time) =>
+          fastestTimeCheck(fastestTimeKey(environmentId, setup), time, car.name),
       }),
       vehicle,
       carModel,
@@ -590,11 +600,18 @@ function frameUpdate(now: number): void {
         ? { throttle: 1, brake: 0, steer: autopilotSteer(vehicle), boost: false }
         : controls(frame);
       const respawns = vehicle.state.respawns;
-      // Held on the grid during the countdown, and coasting after the finish.
+      const { notes } = session;
+      // Held on the grid until green, and coasting after the finish (ours: the original's
+      // autopilot drives on). The stats' pulses last one step, so they're read after each.
       const alpha = session.sim.advance(
         dt,
         (v) => (race.canDrive(v) ? c : NO_INPUT),
-        () => race.step(STEP),
+        () => {
+          race.step(STEP);
+          const { stats } = race.racers[0]!;
+          notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
+          notes.best = stats.newBest ? BEST_LAP_SECONDS : Math.max(0, notes.best - STEP);
+        },
       );
       if (vehicle.state.respawns !== respawns) session.chase.snap();
       syncCar(alpha);
@@ -614,47 +631,53 @@ function frameUpdate(now: number): void {
 
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 const banner = $("banner");
-/** Seconds the "GO!" and "FINAL LAP" banners stay up. */
-const BANNER_SECONDS = 1.5;
+const lights = $("lights");
+/** The HUD's final-lap note after the final-lap pulse (s, `0x0042b540`). */
+const FINAL_LAP_SECONDS = 2.5;
+/** The HUD's best-lap note after the new-record pulse (s, `0x0042b540`). */
+const BEST_LAP_SECONDS = 5;
+/** Ours: how long the green light stays up after the start (s). */
+const GREEN_SECONDS = 1.5;
 
 function showBanner(text: string, kind: "" | "small" | "warning" = ""): void {
   if (banner.textContent !== text) banner.textContent = text;
   banner.className = kind;
 }
 
-/** Lap counter, timers, banners and, at the finish, the results panel. */
+/** Lap counter, place, timers, start lights, notes and, at the end, the results panel. */
 function updateRaceHud(race: Race): void {
   const racer = race.racers[0]!;
-  const lap = Math.min(racer.laps + 1, race.laps);
-  const best = Race.bestLap(racer);
-  const lapTime = racer.finishTime === undefined ? race.time - racer.lapStart : 0;
+  const { stats } = racer;
+  const lap = Math.max(stats.lap, 1);
   progress.textContent = [
-    `Lap ${lap}/${race.laps}`,
-    `Time ${formatRaceTime(racer.finishTime ?? race.time)}`,
-    `Lap time ${formatRaceTime(lapTime)}`,
-    ...(best !== undefined ? [`Best ${formatRaceTime(best)}`] : []),
+    race.laps >= 1 ? `Lap ${Math.min(lap, race.laps)}/${race.laps}` : `Lap ${lap}`,
+    `Pos ${racer.place > 0 ? racer.place : 1}/${race.racers.length}`,
+    `Time ${formatRaceTime(stats.total)}`,
+    `Lap time ${formatRaceTime(stats.current)}`,
+    ...(stats.best > 0 ? [`Best ${formatRaceTime(stats.best)}`] : []),
     cameraConfigs[session!.cameraIndex]?.name ?? "",
   ].join(" · ");
 
-  if (race.phase === "countdown") showBanner(String(Math.ceil(race.countdown)));
-  else if (racer.finishTime !== undefined) showBanner("");
+  // The start lights: red at 1 s, amber at 2 s, green at 3 s of phase 3.
+  const light = race.light === "green" && race.clock > GREEN_SECONDS ? "off" : race.light;
+  lights.dataset.light = light;
+  lights.hidden = light === "off" && race.phase !== "lights";
+
+  const notes = session!.notes;
+  if (racer.finished) showBanner(race.phase === "results" ? "" : "FINISH");
   else if (racer.wrongWay) showBanner("WRONG WAY", "warning");
-  else if (race.time < BANNER_SECONDS && racer.laps === 0) showBanner("GO!");
-  else if (
-    race.laps > 1 &&
-    racer.laps === race.laps - 1 &&
-    race.time - racer.lapStart < BANNER_SECONDS
-  )
-    showBanner("FINAL LAP", "small");
+  else if (notes.finalLap > 0) showBanner("FINAL LAP", "small");
+  else if (notes.best > 0) showBanner("LAP RECORD", "small");
   else showBanner("");
 
-  if (racer.finishTime !== undefined && resultsMenu.hidden) showResults(race);
+  if (race.phase === "results" && resultsMenu.hidden) showResults(race);
 }
 
 function showResults(race: Race): void {
   const racer = race.racers[0]!;
-  const best = Race.bestLap(racer);
-  $("results-title").textContent = `Finished · ${ordinal(racer.place ?? 1)}`;
+  const { stats } = racer;
+  const fastest = race.fastestLap();
+  $("results-title").textContent = `Finished · ${ordinal(racer.place > 0 ? racer.place : 1)}`;
   const row = (label: string, value: string, className = "") => {
     const tr = document.createElement("tr");
     tr.className = className;
@@ -668,12 +691,48 @@ function showResults(race: Race): void {
   $("lap-times")
     .querySelector("tbody")!
     .replaceChildren(
-      ...racer.lapTimes.map((t, i) =>
-        row(`Lap ${i + 1}${t === best && race.laps > 1 ? " (best)" : ""}`, formatRaceTime(t)),
-      ),
-      row("Total", formatRaceTime(racer.finishTime ?? race.time), "total"),
+      // After a debug start (`at=`) lap 1 is untimed, so the timed laps begin at lap 2.
+      ...racer.lapTimes.map((t, i) => {
+        const lap = i + (startAt ? 2 : 1);
+        return row(
+          `Lap ${lap}${lap === stats.bestLap && race.laps > 1 ? " (best)" : ""}`,
+          formatRaceTime(t),
+        );
+      }),
+      ...(stats.best > 0 ? [row("Best lap", formatRaceTime(stats.best))] : []),
+      row("Total", formatRaceTime(stats.total), "total"),
+      ...(fastest
+        ? [row(`Fastest lap (${racerName(race, fastest.racer)})`, formatRaceTime(fastest.time))]
+        : []),
     );
   resultsMenu.hidden = false;
+}
+
+function racerName(race: Race, racer: Racer): string {
+  return racer === race.racers[0] ? "you" : `car ${race.racers.indexOf(racer) + 1}`;
+}
+
+// --- Fastest times ------------------------------------------------------------------------------
+
+/**
+ * The original's fastest-time key (`0x003ff6e0`): environment, layout, direction ("Fowards",
+ * sic), class and "Racing" (or "TimeTrial"). Ours: stored in localStorage under a prefix.
+ */
+function fastestTimeKey(environment: string, setup: Setup): string {
+  return `speed-r.fastest.${environment}_${setup.layout}_Fowards_class${setup.carClass}_Racing`;
+}
+
+/** A new time replaces the stored one when it isn't slower (`0x003ff450`): ties count. */
+function fastestTimeCheck(key: string, time: number, car: string): boolean {
+  try {
+    const saved = localStorage.getItem(key);
+    const stored = saved ? (JSON.parse(saved) as { time: number }).time : Infinity;
+    if (time > stored) return false;
+    localStorage.setItem(key, JSON.stringify({ time, car }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function ordinal(n: number): string {
