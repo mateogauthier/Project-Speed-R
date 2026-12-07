@@ -113,6 +113,14 @@ export const SUBSYSTEMS: Subsystem[] = [
     page: "docs/executable/boost-and-car-fu.md",
   },
   {
+    id: "hud",
+    title: "HUD",
+    classes: [],
+    classPatterns: [/^SRHUD\w*$/],
+    settingsFiles: [],
+    page: "docs/executable/hud.md",
+  },
+  {
     id: "edges",
     title: "Road edges and grinding",
     classes: [],
