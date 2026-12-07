@@ -7,7 +7,7 @@
  * until a reviewer moves it into the repository.
  *
  *   pnpm re survey <subsystem>                     entry points and study size, no model calls
- *   pnpm re annotate <subsystem> [--max N] [--depth D] [--redo]
+ *   pnpm re annotate <subsystem> [--max N] [--depth D] [--redo] [--only a,b] [--tokens N]
  *   pnpm re page <subsystem>                       draft docs page from the notes
  *   pnpm re status
  *
@@ -154,6 +154,7 @@ async function annotateOne(
   addr: string,
   fields?: Map<number, string>,
   tables?: Map<string, { table: Vtable; slot: number }[]>,
+  retryTokens = ANNOTATE_RETRY_MAX_TOKENS,
 ): Promise<StoredNote> {
   const f = index.functions.get(addr)!;
   const code = decompiled(index, f) ?? "";
@@ -198,7 +199,7 @@ async function annotateOne(
     stored.tokens.completion += reply.completionTokens;
     if (reply.finish === "length") {
       stored.problems = [`ran out of tokens (${maxTokens}) before answering`];
-      maxTokens = ANNOTATE_RETRY_MAX_TOKENS;
+      maxTokens = retryTokens;
       effort = "high";
       continue;
     }
@@ -209,7 +210,7 @@ async function annotateOne(
       stored.note = note;
       delete stored.problems;
       if (!firstLowGuess) break;
-      maxTokens = ANNOTATE_RETRY_MAX_TOKENS;
+      maxTokens = retryTokens;
       effort = "high";
       continue;
     }
@@ -233,6 +234,8 @@ async function annotate(subsystemId: string, args: string[]): Promise<void> {
   const order = studyOrder(index, entries.functions, flag(args, "--depth", 2));
   const max = flag(args, "--max", Infinity);
   const redo = args.includes("--redo");
+  // --tokens N: the token limit of the second look (for functions that ran out at the default).
+  const retryTokens = flag(args, "--tokens", ANNOTATE_RETRY_MAX_TOKENS);
   // --redo-fields: annotate again the functions that use settings fields (notes made before the
   // field names were given to the model).
   const redoFields = args.includes("--redo-fields");
@@ -264,7 +267,7 @@ async function annotate(subsystemId: string, args: string[]): Promise<void> {
       if (done >= max) break;
       await checkpoint(LOOP_DIR, startedAt, log);
       const t0 = Date.now();
-      const r = await annotateOne(index, subsystem, addr, entries.fields, tables);
+      const r = await annotateOne(index, subsystem, addr, entries.fields, tables, retryTokens);
       done++;
       log(
         `${addr} ${r.status}${r.note ? ` "${r.note.name}" (${r.note.confidence})` : `: ${r.problems?.join("; ")}`} ` +
@@ -322,10 +325,49 @@ async function page(subsystemId: string): Promise<void> {
     sections.push(text);
   }
 
-  // 2. The page, from the sections only.
-  const prompt = pagePrompt(subsystem.title, sections, helpers);
-  if (estimateTokens(prompt) > MAX_PAGE_INPUT_TOKENS) {
-    throw new Error(`sections too long for one page prompt (${estimateTokens(prompt)} tokens)`);
+  // 2. If the sections don't fit one page prompt, merge consecutive ones (as many as fit one
+  // prompt) into one each, until they fit; stop if a round doesn't shrink them.
+  let prompt = pagePrompt(subsystem.title, sections, helpers);
+  for (let round = 1; estimateTokens(prompt) > MAX_PAGE_INPUT_TOKENS; round++) {
+    const before = estimateTokens(prompt);
+    const batches: string[][] = [[]];
+    let batchSize = 0;
+    for (const text of sections) {
+      if (batchSize + estimateTokens(text) > MAX_SECTION_INPUT_TOKENS && batches.at(-1)!.length) {
+        batches.push([]);
+        batchSize = 0;
+      }
+      batches.at(-1)!.push(text);
+      batchSize += estimateTokens(text);
+    }
+    if (batches.length === sections.length) {
+      throw new Error(`sections too long for one page prompt (${before} tokens), and none merge`);
+    }
+    const merged: string[] = [];
+    for (const [i, batch] of batches.entries()) {
+      await checkpoint(LOOP_DIR, startedAt, log);
+      const text =
+        batch.length === 1
+          ? batch[0]!
+          : await writeChecked(
+              `merge-${subsystem.id}-${round}-${i + 1}`,
+              SECTION_SYSTEM,
+              `These are consecutive draft sections of the page "${subsystem.title}". Merge them into ` +
+                `one shorter section. Keep every address, constant, setting name and stated fact; ` +
+                `drop repetition.\n\n${batch.join("\n\n---\n\n")}`,
+              SECTION_MAX_TOKENS,
+            );
+      writeFileSync(join(DRAFTS_DIR, `${subsystem.id}-merged-${round}-${i + 1}.md`), text);
+      merged.push(text);
+    }
+    sections.splice(0, sections.length, ...merged);
+    prompt = pagePrompt(subsystem.title, sections, helpers);
+    log(
+      `page ${subsystem.id}: merge round ${round}, ${before} -> ${estimateTokens(prompt)} tokens`,
+    );
+    if (estimateTokens(prompt) >= before) {
+      throw new Error(`merging didn't shrink the page prompt (${before} tokens)`);
+    }
   }
   await checkpoint(LOOP_DIR, startedAt, log);
   const pageText = await writeChecked(`page-${subsystem.id}`, PAGE_SYSTEM, prompt, PAGE_MAX_TOKENS);
