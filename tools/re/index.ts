@@ -114,6 +114,9 @@ export function entryPoints(
     for (const k of settingKeys(readFileSync(path, "utf8"))) keys.add(k);
   }
   for (const k of [...GENERIC_KEYS, ...(subsystem.ignoreKeys ?? [])]) keys.delete(k);
+  if (subsystem.keyPatterns) {
+    for (const k of keys) if (!subsystem.keyPatterns.some((p) => p.test(k))) keys.delete(k);
+  }
   const classes = new Set(subsystem.classes);
   const wanted = (v: string) =>
     keys.has(v) ||

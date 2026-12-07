@@ -19,6 +19,8 @@ export interface Subsystem {
   settingsFiles: string[];
   /** Setting keys shared with other subsystems and too generic to be an entry point. */
   ignoreKeys?: string[];
+  /** If given, only the settings keys matching one of these. */
+  keyPatterns?: RegExp[];
   /**
    * Also take as entry points the functions that read the fields the settings loader fills
    * (see `fieldReaders`). Useful when settings are many and stored at distinctive offsets; not for
@@ -90,6 +92,14 @@ export const SUBSYSTEMS: Subsystem[] = [
     ],
     settingsFiles: ["game/ai_settings_class1_class1.xml"],
     page: "docs/executable/ai.md",
+  },
+  {
+    id: "edges",
+    title: "Road edges and grinding",
+    classes: [],
+    settingsFiles: ["game/vehicle_settings_mach_6.xml"],
+    keyPatterns: [/^grind/, /^edge_impact_/],
+    page: "docs/executable/road-edges.md",
   },
 ];
 
