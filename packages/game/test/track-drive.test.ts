@@ -14,7 +14,9 @@ import {
 } from "@speed-r/formats";
 import * as THREE from "three";
 import {
+  Autopilot,
   autopilotSteer,
+  stuckSettings,
   createTrackWorld,
   gridSlot,
   Race,
@@ -165,16 +167,18 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
   /**
    * Layouts not expected to finish yet. Onuris medium: the track frame's up is the spline's, which
    * doesn't turn with the corkscrew, so cars fall off it, and one is put back into it again and
-   * again (docs/gameplay/vehicle-physics.md, "Track up"). Grand Prix medium: a car thrown off the
-   * crest of the drop lands facing back up it and the autopilot, which has no stuck recovery yet
-   * (the original AI's is read: docs/executable/jumps-and-respawn.md), drives into the slope.
+   * again (docs/gameplay/vehicle-physics.md, "Track up").
    */
-  const KNOWN_UNFINISHED = new Set(["t02 medium", "t05 medium"]);
+  const KNOWN_UNFINISHED = new Set(["t02 medium"]);
 
   it("races two cars from the grid to the finish on every layout", async () => {
     const rapier = await loadRapier();
     const settings = parseGameSettings(
       readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
+    );
+    // The original AI's stuck recovery, with the game's values.
+    const stuck = stuckSettings(
+      parseGameSettings(readFileSync(resolve(PS2, "game/ai_settings_class1_class1.xml"), "utf8")),
     );
     for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
       const scenery = trackScenery(track);
@@ -193,14 +197,11 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
           });
         });
         const sim = new Simulation(world, cars);
+        const pilots = new Map(cars.map((c) => [c, new Autopilot(c, stuck)]));
         const race = new Race(guide, cars, { laps: 1 });
         const idle = { throttle: 0, brake: 0, steer: 0, boost: false };
         for (let i = 0; i < 60 * 480 && race.phase !== "finished"; i++) {
-          sim.step((car) =>
-            race.canDrive(car)
-              ? { throttle: 1, brake: 0, steer: autopilotSteer(car), boost: false }
-              : idle,
-          );
+          sim.step((car) => (race.canDrive(car) ? pilots.get(car)!.controls(STEP) : idle));
           race.step(STEP);
         }
         const label = `${track} ${variant}`;
