@@ -4,10 +4,11 @@
 /*
  * A car in the Rapier world, driven by the original game's handling model (handling/). This file
  * is the adapter: it builds the rigid body and its collision shapes as the original does, casts
- * the wheel rays, gives the handling the track's frame, and applies the forces it returns.
+ * the wheel rays, gives the handling the track's frame (with a jump piece's path), applies the
+ * forces it returns, and puts a wrecked car back on the track (recovery.ts).
  *
  * Still ours, not the original's (see docs/gameplay/vehicle-physics.md): the road edge
- * (edge-grind.ts) and putting lost cars back on the track.
+ * (edge-grind.ts).
  */
 
 import type RAPIER from "@dimforge/rapier3d-compat";
@@ -18,9 +19,25 @@ import { wheelAnchor } from "./handling/forces.ts";
 import { Handling } from "./handling/handling.ts";
 import { handlingSettings, type HandlingSettings, type SpeedClass } from "./handling/settings.ts";
 import { NO_HIT, type TrackFrame, type TrackSample, type WheelHit } from "./handling/state.ts";
-import { GROUP_CAR, GROUP_ROAD, groups, type Rapier } from "./physics-world.ts";
+import {
+  GROUP_CAR,
+  GROUP_CAR_SCENERY,
+  GROUP_ENVIRONMENT,
+  GROUP_ROAD,
+  GROUP_TERRAIN,
+  GROUP_WRECKS,
+  groups,
+  type Rapier,
+} from "./physics-world.ts";
+import {
+  GHOST_SECONDS,
+  Recovery,
+  recoverySettings,
+  RESPAWN_HEIGHT,
+  type WreckCause,
+} from "./recovery.ts";
 import type { RoadEdges } from "./road-edges.ts";
-import type { GuideQuery, TrackGuide } from "./track-guide.ts";
+import type { GuideQuery, PathPoint, TrackGuide } from "./track-guide.ts";
 import { vehicleTuning, type VehicleTuning } from "./tuning.ts";
 
 export interface VehicleControls {
@@ -50,18 +67,18 @@ export interface VehicleOptions {
   player?: boolean;
 }
 
-/**
- * Seconds a car may lie still without a wheel on the road before it's put back on the track (it
- * may still be within the reset distance of the driving line, so it would otherwise be stranded).
- */
-const OFF_ROAD_RESET_SECONDS = 2;
-/** Below this speed (m/s), a car with no wheel on the road counts as stranded. Cars in the air
- * over a jump are much faster. */
-const STRANDED_SPEED = 3;
-/** How many guide samples ahead to look for road when putting a lost car back. */
-const ROAD_SEARCH_SAMPLES = 400;
-/** Height above its resting height at which a car is put on the track. */
+/** Height above its resting height at which a car is put on the grid (ours). */
 const SPAWN_CLEARANCE = 0.1;
+/** A contact this far above the capsules' axis, in capsule radii, is on the roof (`0x004db200`). */
+const ROOF_CONTACT_RADII = 0.8;
+/**
+ * A contact point at most this far from the scenery counts as touching it (m, ours): Rapier also
+ * reports contacts a little before the shapes meet.
+ */
+const TOUCH_DISTANCE = 0.01;
+/** What a car's capsules collide with: the road and other cars (`0x0043a3d0`). */
+const CAPSULE_FILTER = GROUP_ROAD | GROUP_CAR;
+const NO_CONTROLS: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 
 /**
  * The car model's origin is this far below the body's centre, in the model's units (so
@@ -118,8 +135,12 @@ export interface VehicleState {
   lap: number;
   /** How many times the car has been put back on the track. */
   respawns: number;
-  /** Seconds the car has been still with no wheel on the road. */
-  offRoad: number;
+  /** Wrecked, and waiting to be put back on the track. */
+  wrecked: boolean;
+  /** Why, while wrecked. */
+  wreckCause: WreckCause | null;
+  /** In a guided jump. */
+  jumping: boolean;
   /** Grinding along a road edge. */
   grinding: boolean;
   /** Outward speed (m/s) of an edge impact in the latest step, or 0. */
@@ -147,7 +168,16 @@ export class Vehicle {
   readonly rideHeight: number;
   /** Height of the body's origin above the road when the suspension is at rest. */
   readonly bodyHeight: number;
+  /** The driver's side: wrecks and respawns. */
+  readonly recovery: Recovery;
+  /** The capsules: they touch the road and other cars. */
   private readonly colliders: RAPIER.Collider[] = [];
+  /** The two spheres that touch the scenery (`car+0x774`, `+0x778`). */
+  private readonly sceneryColliders: RAPIER.Collider[] = [];
+  /** Whether the scenery spheres touch the terrain now (`setTerrainContact`). */
+  private terrainContact = true;
+  /** Seconds left without collisions with other cars, after a respawn. */
+  private ghostTime = 0;
   private readonly edges?: RoadEdges;
   private readonly rayLength: number;
   private readonly roadFilter = groups(0xffff, GROUP_ROAD);
@@ -180,6 +210,9 @@ export class Vehicle {
       s.wheelOffsetHeight + s.suspensionOffset + s.suspensionLength * (1 - compression);
     this.modelScale = s.scale;
     this.rideHeight = this.bodyHeight - MODEL_DROP * s.scale;
+    this.recovery = new Recovery(guide, recoverySettings(settings, s.box.length), (d) =>
+      this.roadFrame(d),
+    );
 
     const { roll, yaw, pitch } = this.handling.inertia;
     this.body = world.createRigidBody(
@@ -215,7 +248,9 @@ export class Vehicle {
       guide: guide.nearest([0, 0, 0], 0),
       lap: 0,
       respawns: 0,
-      offRoad: 0,
+      wrecked: false,
+      wreckCause: null,
+      jumping: false,
       grinding: false,
       edgeImpact: 0,
       wheelDrop: [0, 0, 0, 0],
@@ -228,9 +263,11 @@ export class Vehicle {
   }
 
   /**
-   * The original's collision shapes (`0x004d4280`): two capsules along the car and, for the
-   * player's car, two across its ends. They carry no mass (the body has the box's) and no
-   * friction: the original's contacts between cars and the road have none (`0x0043ae70`).
+   * The original's collision shapes (`0x004d44e0`): two capsules along the car and, for the
+   * player's car, two across its ends, which touch only the road and other cars; and two
+   * spheres of the capsules' radius on the car's centre line, a quarter of (length − width)
+   * ahead of and behind the body's origin, which touch only the scenery. None carries mass
+   * (the body has the box's) or friction: the original's contacts have none (`0x0043ae70`).
    */
   private createShapes(player: boolean): void {
     const s = this.settings;
@@ -245,7 +282,7 @@ export class Vehicle {
         .setFriction(0)
         .setFrictionCombineRule(this.rapier.CoefficientCombineRule.Min)
         .setRestitution(0)
-        .setCollisionGroups(groups(GROUP_CAR, 0xffff));
+        .setCollisionGroups(groups(GROUP_CAR, CAPSULE_FILTER));
       this.colliders.push(this.world.createCollider(desc, this.body));
     };
     const side = s.box.width / 2 - radius;
@@ -257,38 +294,87 @@ export class Vehicle {
       capsule(side, 0, -end, "x");
       capsule(side, 0, end, "x");
     }
+    const offset = (s.box.length - s.box.width) / 4;
+    for (const z of [offset, -offset]) {
+      const desc = this.rapier.ColliderDesc.ball(radius)
+        .setTranslation(0, 0, z)
+        .setDensity(0)
+        .setFriction(0)
+        .setFrictionCombineRule(this.rapier.CoefficientCombineRule.Min)
+        .setRestitution(0)
+        .setCollisionGroups(groups(GROUP_CAR_SCENERY, GROUP_ENVIRONMENT | GROUP_TERRAIN));
+      this.sceneryColliders.push(this.world.createCollider(desc, this.body));
+    }
   }
 
   /**
-   * Puts the car back on the track after it was lost: at the nearest point of the driving line
-   * with road under it, at or after the car's position (so a car lost over a jump is put down
-   * after the gap). As in the original, the steering then returns gradually.
+   * Puts the car back on the track (`0x004bdd00`), where the original's driver would
+   * (`Recovery.respawnDistance`): at rest, `RESPAWN_HEIGHT` above the driving line. The steering
+   * then returns gradually, and for `GHOST_SECONDS` the car passes through other cars.
    */
   respawn(): void {
-    this.place(this.roadAhead(this.guideIndex), 0);
+    const distance = this.recovery.respawnDistance(this.state.guide.distance);
+    this.placeOn(this.roadFrame(distance), this.guide.indexAt(distance), 0, RESPAWN_HEIGHT);
+    this.recovery.reset();
     this.handling.state.steeringAuthority = 0;
+    this.setGhost(GHOST_SECONDS);
+  }
+
+  /**
+   * The driving line at lap distance `distance` with the road's measured normal as its up, where
+   * the road under the line is measured (`RoadEdges.up`, interpolated between samples); the
+   * spline's frame elsewhere. Forward is kept along the line, square to that up.
+   */
+  roadFrame(distance: number): PathPoint {
+    const at = this.guide.at(distance);
+    const measured = this.edges?.up;
+    if (!measured) return at;
+    const n = this.guide.samples.length;
+    const i = this.guide.indexAt(distance);
+    const a = measured[i];
+    const b = measured[(i + 1) % n];
+    if (!a && !b) return at;
+    const up = new THREE.Vector3();
+    if (a && b) {
+      const s0 = this.guide.samples[i]!.distance;
+      const s1 = i + 1 < n ? this.guide.samples[i + 1]!.distance : this.guide.length;
+      const d = ((distance % this.guide.length) + this.guide.length) % this.guide.length;
+      const f = s1 > s0 ? Math.min(1, Math.max(0, (d - s0) / (s1 - s0))) : 0;
+      up.lerpVectors(a, b, f);
+    } else up.copy((a ?? b)!);
+    if (up.lengthSq() < 1e-12) return at;
+    up.normalize();
+    const forward = new THREE.Vector3(...at.forward);
+    forward.addScaledVector(up, -forward.dot(up));
+    if (forward.lengthSq() < 1e-12) return at;
+    forward.normalize();
+    return { position: at.position, forward: forward.toArray(), up: up.toArray() };
   }
 
   /**
    * Places the car at guide sample `index`, `lateral` metres to the right of the driving line, at
-   * rest and facing forward.
+   * rest and facing forward: on the grid.
    */
   place(index: number, lateral = 0): void {
-    const sample = this.guide.samples[index % this.guide.samples.length]!;
-    const up = new THREE.Vector3(...sample.up);
-    const forward = new THREE.Vector3(...sample.forward);
+    const i = index % this.guide.samples.length;
+    this.placeOn(this.guide.samples[i]!, i, lateral, this.bodyHeight + SPAWN_CLEARANCE);
+    this.recovery.reset();
+  }
+
+  private placeOn(at: PathPoint, index: number, lateral: number, height: number): void {
+    const up = new THREE.Vector3(...at.up);
+    const forward = new THREE.Vector3(...at.forward);
     const right = new THREE.Vector3().crossVectors(forward, up).normalize();
     const back = forward.clone().negate();
     tmpQ.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, back));
-    const p = new THREE.Vector3(...sample.position)
-      .addScaledVector(up, this.bodyHeight + SPAWN_CLEARANCE)
+    const p = new THREE.Vector3(...at.position)
+      .addScaledVector(up, height)
       .addScaledVector(right, lateral);
     this.body.setTranslation(p, true);
     this.body.setRotation(tmpQ, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.guideIndex = index;
-    this.state.offRoad = 0;
     this.edgeContact = false;
     this.readState();
     const frame = this.trackFrame(this.state.guide);
@@ -310,10 +396,17 @@ export class Vehicle {
   }
 
   /** Applies this tick's forces. Call before `world.step()`. */
-  update(dt: number, controls: VehicleControls): void {
+  update(dt: number, input: VehicleControls): void {
     this.previousPosition.copy(this.state.position);
     this.previousQuaternion.copy(this.state.quaternion);
     const { body, handling } = this;
+    // A wrecked driver doesn't drive, and the engine is off.
+    const controls = this.recovery.wrecked ? NO_CONTROLS : input;
+    handling.state.wrecked = this.recovery.wrecked;
+    if (this.ghostTime > 0) {
+      this.ghostTime -= dt;
+      if (this.ghostTime <= 0) this.setGhost(0);
+    }
     handling.body.read(body.translation(), body.rotation(), body.linvel(), body.angvel());
     const guide = this.guide.nearest(handling.body.position.toArray() as Vec3, this.guideIndex);
     this.guideIndex = guide.index;
@@ -335,18 +428,22 @@ export class Vehicle {
       this.trackFrame(guide),
     );
     this.boostHeld = controls.boost;
+    this.setTerrainContact(!handling.state.wheels.some((w) => w.grounded));
 
-    // As in ODE: velocities the handling set take effect at once, forces over the step.
+    // As in ODE: velocities and the orientation the handling set take effect at once, forces
+    // over the step.
     const b = handling.body;
     if (b.newVelocity) body.setLinvel(b.newVelocity, true);
     if (b.newAngularVelocity) body.setAngvel(b.newAngularVelocity, true);
+    if (b.newRotation) body.setRotation(b.newRotation, true);
     body.applyImpulse(v3.copy(b.force).multiplyScalar(dt), true);
     body.applyTorqueImpulse(v3.copy(b.torque).multiplyScalar(dt), true);
 
     // Road edges: caught at the edge, grinding along it (ours, until the original's is read).
+    // The original runs no edge code in a guided jump.
     let grinding = false;
     let impact = 0;
-    if (this.edges) {
+    if (this.edges && !handling.state.jump.active) {
       const edge = applyRoadEdges(
         { body, box: this.settings.box, rideHeight: this.bodyHeight },
         this.edges,
@@ -365,8 +462,7 @@ export class Vehicle {
     s.grinding = grinding;
     s.edgeImpact = impact;
     s.wheelsOnGround = hs.wheels.reduce((n, w) => n + (w.grounded ? 1 : 0), 0);
-    if (s.wheelsOnGround > 0 || b.speed >= STRANDED_SPEED) s.offRoad = 0;
-    else s.offRoad += dt;
+    s.jumping = hs.jump.active;
     s.groundNormal.copy(hs.groundNormal);
     s.boostLevel = hs.boostLevel;
     s.boost = hs.boostLevel > 0 ? 1 : 0;
@@ -380,22 +476,112 @@ export class Vehicle {
 
   /** Reads back the body after `world.step()`, tracks lap progress and respawns lost cars. */
   afterStep(): void {
-    const before = this.state.guide.distance;
+    const s = this.state;
+    const before = s.guide.distance;
     this.readState();
     this.updateWheels(this.lastDt);
-    const after = this.state.guide.distance;
+    const after = s.guide.distance;
     // Crossing the start of the guide forwards (or backwards) changes the lap count.
-    if (before > this.guide.length * 0.75 && after < this.guide.length * 0.25) this.state.lap++;
-    else if (after > this.guide.length * 0.75 && before < this.guide.length * 0.25)
-      this.state.lap--;
-    if (
-      this.state.guide.offset > this.tuning.resetDistance ||
-      this.state.offRoad > OFF_ROAD_RESET_SECONDS ||
-      !this.state.position.toArray().every(Number.isFinite)
-    ) {
+    if (before > this.guide.length * 0.75 && after < this.guide.length * 0.25) s.lap++;
+    else if (after > this.guide.length * 0.75 && before < this.guide.length * 0.25) s.lap--;
+
+    const hs = this.handling.state;
+    // Touching scenery that wrecks puts the driver in state 0 during the step (`0x0043ae70`).
+    if (!this.recovery.wrecked && this.touchesWreckingScenery()) this.recovery.wreck("scenery");
+    const respawn = this.recovery.update({
+      dt: this.lastDt,
+      distance: s.guide.distance,
+      trackPoint: s.guide.position,
+      trackUp: s.guide.up,
+      offset: s.guide.offset,
+      position: v3.copy(this.body.translation()),
+      velocity: s.velocity,
+      wheelsOnGround: hs.wheels.reduce((n, w) => n + (w.grounded ? 1 : 0), 0),
+      inJump: hs.jump.active,
+      // Not applied yet: `u` comes from our measured edges and our road edge holds a grinding
+      // car with a wheel past that line, so the original's rule would wreck it. It needs the
+      // original's edge code and road profiles.
+      offEdgeTime: 0,
+      roofContact: () => this.roofContact(),
+    });
+    s.wrecked = this.recovery.wrecked;
+    s.wreckCause = this.recovery.cause;
+    // A body that blew up (not finite) is put back at once (ours).
+    if (respawn || !s.position.toArray().every(Number.isFinite)) {
       this.respawn();
-      this.state.respawns++;
+      s.respawns++;
+      s.wrecked = false;
+      s.wreckCause = null;
     }
+  }
+
+  /** Lets the car pass through other cars (`seconds` > 0) or not. */
+  private setGhost(seconds: number): void {
+    this.ghostTime = seconds;
+    const filter = seconds > 0 ? CAPSULE_FILTER & ~GROUP_CAR : CAPSULE_FILTER;
+    for (const collider of this.colliders) collider.setCollisionGroups(groups(GROUP_CAR, filter));
+  }
+
+  /**
+   * Lets the scenery spheres touch the terrain (`on`) or not. Ours: only a car with no wheel on
+   * the road touches it. In the original the spheres touch the terrain anywhere, and it wrecks
+   * the car; but our terrain stands at road level on the driving line at a few points (Fuji,
+   * Skorost; docs/formats/physics.md), which every car would hit. Off the road, the terrain is
+   * solid and wrecks the car, as in the original.
+   */
+  private setTerrainContact(on: boolean): void {
+    if (on === this.terrainContact) return;
+    this.terrainContact = on;
+    const filter = on ? GROUP_ENVIRONMENT | GROUP_TERRAIN : GROUP_ENVIRONMENT;
+    for (const c of this.sceneryColliders) c.setCollisionGroups(groups(GROUP_CAR_SCENERY, filter));
+  }
+
+  /** Whether the car touches scenery whose category wrecks a car (`0x40000000`, `Scenery`). */
+  private touchesWreckingScenery(): boolean {
+    let touching = false;
+    for (const collider of this.sceneryColliders) {
+      this.world.contactPairsWith(collider, (other) => {
+        if (touching || !((other.collisionGroups() >>> 16) & GROUP_WRECKS)) return;
+        this.world.contactPair(collider, other, (manifold) => {
+          for (let i = 0; i < manifold.numContacts(); i++)
+            if (manifold.contactDist(i) <= TOUCH_DISTANCE) touching = true;
+        });
+      });
+    }
+    return touching;
+  }
+
+  /**
+   * Whether something touches the car above its capsules (`+0x4a7`, set in `0x004db200`): the
+   * car lies on its roof.
+   */
+  private roofContact(): boolean {
+    const s = this.settings;
+    const roof = s.capsuleY + ROOF_CONTACT_RADII * s.capsuleRadius;
+    const inverse = tmpQ.copy(this.body.rotation()).invert();
+    const origin = this.body.translation();
+    let touching = false;
+    for (const collider of this.colliders) {
+      this.world.contactPairsWith(collider, (other) => {
+        if (touching) return;
+        this.world.contactPair(collider, other, (manifold, flipped) => {
+          // Our collider's points are the manifold's first ones, or its second when flipped.
+          const t = collider.translation();
+          const r = collider.rotation();
+          for (let i = 0; i < manifold.numContacts(); i++) {
+            const local = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
+            if (!local) continue;
+            const world = point3
+              .set(local.x, local.y, local.z)
+              .applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w))
+              .add(t);
+            const y = world.sub(origin).applyQuaternion(inverse).y;
+            if (y > roof) touching = true;
+          }
+        });
+      });
+    }
+    return touching;
   }
 
   /**
@@ -460,45 +646,28 @@ export class Vehicle {
     return touching;
   }
 
-  /** The driving line at the car and ahead of it, as the handling's track frame. */
+  /**
+   * The driving line at the car and ahead of it, as the handling's track frame, with the path of
+   * the piece the car is on if it's a jump piece. During a guided jump the original holds the
+   * track follower at the jump's progress (`0x004dc220`) until the path's end; then it follows
+   * the car again, and the jump ends when the car is past the piece.
+   */
   private trackFrame(guide: GuideQuery): TrackFrame {
-    const sample = (g: { position: Vec3; forward: Vec3; up: Vec3 }): TrackSample => ({
+    const sample = (g: PathPoint): TrackSample => ({
       position: new THREE.Vector3(...g.position),
       forward: new THREE.Vector3(...g.forward),
       up: new THREE.Vector3(...g.up),
     });
+    const j = this.handling.state.jump;
+    const held = j.active && j.progress < 1;
+    const piece = held ? j.piece : this.guide.samples[guide.index]!.piece;
+    const { jump, start, length } = this.guide.pieces[piece]!;
+    const base = held ? start + j.progress * length : guide.distance;
     return {
-      here: sample(guide),
-      ahead: (distance) => sample(this.guide.at(guide.distance + distance)),
+      here: held ? sample(this.guide.pathAt(piece, j.progress)) : sample(guide),
+      ahead: (distance) => sample(this.guide.at(base + distance)),
+      ...(jump && { jump: { piece, length, at: (p) => sample(this.guide.pathAt(piece, p)) } }),
     };
-  }
-
-  /** First guide sample from `index` onwards with road surface under it (or `index` if none). */
-  private roadAhead(index: number): number {
-    const { samples } = this.guide;
-    for (let k = 0; k < Math.min(samples.length, ROAD_SEARCH_SAMPLES); k++) {
-      const i = (index + k) % samples.length;
-      const s = samples[i]!;
-      const ray = new this.rapier.Ray(
-        {
-          x: s.position[0] + s.up[0] * 3,
-          y: s.position[1] + s.up[1] * 3,
-          z: s.position[2] + s.up[2] * 3,
-        },
-        { x: -s.up[0], y: -s.up[1], z: -s.up[2] },
-      );
-      const hit = this.world.castRay(
-        ray,
-        8,
-        true,
-        undefined,
-        this.roadFilter,
-        undefined,
-        this.body,
-      );
-      if (hit) return i;
-    }
-    return index;
   }
 
   /**

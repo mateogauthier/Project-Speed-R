@@ -38,8 +38,6 @@ export interface VehicleTuning {
   airGuidanceDistance: number;
   /** 0..1, how much the air guidance is softened (`airguidance_softening`). */
   airGuidanceSoftening: number;
-  /** Distance from the driving line beyond which the car respawns (`trackpiece_reset_distance`). */
-  resetDistance: number;
   /** Road-edge catch and grinding (`grind_*`, `edge_impact_*`); see edge-grind.ts. */
   grind: GrindTuning;
 }
@@ -112,7 +110,6 @@ export function vehicleTuning(s: GameSettings): VehicleTuning {
     cushionDistance: n("cushioning_max_dist", 10),
     airGuidanceDistance: n("airguidance_max_distance", 50),
     airGuidanceSoftening: n("airguidance_softening", 0.5),
-    resetDistance: n("trackpiece_reset_distance", 100),
     grind: {
       minSpeed: n("grind_min_speed", 8),
       criticalAngle: n("grind_critical_angle", 1),

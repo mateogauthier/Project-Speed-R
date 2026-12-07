@@ -4,6 +4,7 @@
 export * from "./tuning.ts";
 export * from "./track-guide.ts";
 export * from "./physics-world.ts";
+export * from "./scenery.ts";
 export * from "./handling/index.ts";
 export * from "./vehicle.ts";
 export * from "./simulation.ts";
@@ -12,3 +13,4 @@ export * from "./catalogue.ts";
 export * from "./race.ts";
 export * from "./road-edges.ts";
 export * from "./edge-grind.ts";
+export * from "./recovery.ts";

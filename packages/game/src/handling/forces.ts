@@ -40,7 +40,7 @@ const GRAVITY_BELOW_TRACK = -2;
 export function gravity(h: Handling): void {
   const { settings: s, state: st, body } = h;
   const fromTrack = body.position.clone().sub(st.trackPoint);
-  if (fromTrack.length() > s.downforceGravityMaxDistance) st.gravityBlend = 0;
+  if (fromTrack.length() > s.downforceGravityMaxDistance || st.jumpRefused) st.gravityBlend = 0;
   if (st.grounded) {
     if (st.trackUp.dot(fromTrack) < GRAVITY_BELOW_TRACK) st.gravityBlend = 0;
     else {

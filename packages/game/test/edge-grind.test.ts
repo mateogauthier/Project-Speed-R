@@ -67,6 +67,21 @@ describe("measureRoadEdges", () => {
     expect(edges.left[10]!.point.x).toBeCloseTo(-HALF_WIDTH, 1);
   });
 
+  it("measures the road's normal under the line, even far from the spline's up", () => {
+    // The road banked 50° about the line, while the guide's up stays vertical.
+    const a = 50 * (Math.PI / 180);
+    const [c, s] = [Math.cos(a) * HALF_WIDTH, Math.sin(a) * HALF_WIDTH];
+    const banked: CollisionMesh = {
+      positions: Float32Array.from([-c, -s, 200, c, s, 200, c, s, -2000, -c, -s, -2000]),
+      indices: Uint32Array.from([0, 1, 2, 0, 2, 3]),
+    };
+    const edges = edgesOf([banked]);
+    const up = edges.up[10]!;
+    expect(up.x).toBeCloseTo(-Math.sin(a), 3);
+    expect(up.y).toBeCloseTo(Math.cos(a), 3);
+    expect(edges.up[205]).toBeNull(); // the return leg has no road
+  });
+
   it("has no edges without road under the line, or on implausibly narrow road", () => {
     const edges = edgesOf([strip(-HALF_WIDTH, HALF_WIDTH, 200, -500), strip(-2, 2, -500, -2000)]);
     expect(edges.left[10]).not.toBeNull();
@@ -129,6 +144,7 @@ describe("road edges", () => {
     expect(grinding).toBeGreaterThan(10);
     expect(impacts).toBe(0);
     expect(Math.abs(forward.x)).toBeLessThan(0.1);
+    expect(car.state.wrecked).toBe(false);
     expect(car.state.speed).toBeGreaterThan(30);
   });
 

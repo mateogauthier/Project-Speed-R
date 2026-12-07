@@ -74,6 +74,8 @@ export interface RacerState {
   wrongWay: boolean;
   wrongWayTime: number;
   lastGuideDistance: number;
+  /** The car's respawn count when last seen, to tell a respawn from other teleports. */
+  respawns: number;
 }
 
 export interface RaceOptions {
@@ -115,6 +117,7 @@ export class Race {
         wrongWay: false,
         wrongWayTime: 0,
         lastGuideDistance: d,
+        respawns: vehicle.state.respawns,
       };
     });
   }
@@ -153,8 +156,14 @@ export class Race {
     if (delta > L / 2) delta -= L;
     else if (delta < -L / 2) delta += L;
     r.lastGuideDistance = state.guide.distance;
-    if (Math.abs(delta) <= MAX_STEP_DISTANCE) r.distance += delta;
-    else r.distance = r.best; // after a teleport, carry on from the furthest point reached
+    if (state.respawns !== r.respawns) {
+      // A respawn puts the car back behind where it was lost (for a run-up) or past a jump's gap:
+      // carry on from there, on the lap of the furthest point reached.
+      r.respawns = state.respawns;
+      const d = state.guide.distance;
+      r.distance = d + L * Math.round((r.best - d) / L);
+    } else if (Math.abs(delta) <= MAX_STEP_DISTANCE) r.distance += delta;
+    else r.distance = r.best; // after another teleport, carry on from the furthest point reached
 
     // Wrong way: moving backwards along the track for a while.
     const along = state.velocity.dot(tmp.set(...state.guide.forward));

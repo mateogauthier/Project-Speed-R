@@ -11,5 +11,6 @@ export * from "./xds.ts";
 export * from "./xds-registries.ts";
 export * from "./xds-track.ts";
 export * from "./xds-physics.ts";
+export * from "./physics-resources.ts";
 export * as nif from "./nif/index.ts";
 export * from "./settings-xml.ts";

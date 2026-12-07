@@ -7,9 +7,9 @@
  * produces the forces for one tick. The physics engine is the caller's (see vehicle.ts).
  *
  * Covered: the normal driving path (gravity, suspension, downforce, engine, steering, friction,
- * drift and slide, track following, boost). Not covered, because the original's code for them
- * isn't read yet: the road edge and grinding, guided jumps, car-fu moves, speed-up pads and the
- * slipstream.
+ * drift and slide, track following, boost) and guided jumps (jump.ts). Not covered, because the
+ * original's code for them isn't read yet: the road edge and grinding, car-fu moves, speed-up
+ * pads and the slipstream.
  */
 
 import * as THREE from "three";
@@ -34,6 +34,7 @@ import {
   suspension,
   traction,
 } from "./forces.ts";
+import { jumpForces, jumpProgress, jumpStartOrEnd } from "./jump.ts";
 import type { HandlingSettings } from "./settings.ts";
 import {
   createHandlingState,
@@ -124,9 +125,19 @@ export class Handling {
     this.readWheels(wheels, bodyContact);
     st.trackRight.crossVectors(st.trackForward, st.groundNormal).normalize();
     this.lookAhead(track);
-    this.updateState();
+    jumpProgress(this, track);
+    this.updateState(track);
 
-    curvatureFollowing(this);
+    // A wrecked car (`+0x498`) brakes to a halt on the ground.
+    if (st.wrecked && st.grounded) body.addForce(body.velocity, -this.settings.mass);
+    // In a guided jump the car is carried along the path, and nothing else applies.
+    if (st.jump.active && jumpForces(this)) {
+      body.clearIfNotFinite();
+      st.previousSteering = input.steering;
+      return;
+    }
+
+    if (!st.jumpRefused) curvatureFollowing(this);
     gravity(this);
     boostThrust(this);
     suspension(this);
@@ -215,8 +226,9 @@ export class Handling {
   }
 
   /** Flags, timers, engine and boost (`0x004da120`). */
-  private updateState(): void {
+  private updateState(track: TrackFrame): void {
     const { settings: s, state: st, body, dt } = this;
+    jumpStartOrEnd(this, track);
     if (!st.grounded) {
       st.drifting = false;
       st.sliding = false;

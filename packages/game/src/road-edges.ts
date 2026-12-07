@@ -55,6 +55,11 @@ export interface RoadEdge {
 export interface RoadEdges {
   left: (RoadEdge | null)[];
   right: (RoadEdge | null)[];
+  /**
+   * The road surface's normal under the driving line, or `null` where there is no road under it.
+   * It can be far from the spline's up: 50–70° in Onuris's corkscrew (t02 medium, piece 56).
+   */
+  up: (THREE.Vector3 | null)[];
 }
 
 /** Measures the road edges for every sample of `guide` in `world`'s road colliders. */
@@ -85,6 +90,7 @@ export function measureRoadEdges(
 
   const left: (RoadEdge | null)[] = [];
   const right: (RoadEdge | null)[] = [];
+  const roadUp: (THREE.Vector3 | null)[] = [];
   const forward = new THREE.Vector3();
   const up = new THREE.Vector3();
   const origin = new THREE.Vector3();
@@ -99,6 +105,7 @@ export function measureRoadEdges(
       const surface = surfaceNormal(centre.point, up, forward);
       if (surface) centre.normal.copy(surface);
     }
+    roadUp.push(centre ? centre.normal.clone() : null);
     if (!centre) {
       left.push(null);
       right.push(null);
@@ -114,7 +121,7 @@ export function measureRoadEdges(
     left.push(lOk && !narrow ? l : null);
     right.push(rOk && !narrow ? r : null);
   }
-  return { left, right };
+  return { left, right, up: roadUp };
 
   /**
    * Normal of the road surface around `point` (on it), from four nearby hits ±`NORMAL_SPAN`

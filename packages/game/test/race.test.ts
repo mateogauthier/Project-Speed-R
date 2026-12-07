@@ -28,6 +28,7 @@ function car(distance: number) {
   const state = {
     guide: { distance, forward: [0, 0, -1] as [number, number, number] },
     velocity: new THREE.Vector3(),
+    respawns: 0,
   };
   const vehicle = { state } as unknown as Vehicle;
   return {
@@ -36,6 +37,12 @@ function car(distance: number) {
     drive(metres: number) {
       state.guide.distance = (((state.guide.distance + metres) % LENGTH) + LENGTH) % LENGTH;
       state.velocity.set(0, 0, -metres / DT);
+    },
+    /** Puts the car back on the track at lap distance `at`, as a respawn does. */
+    respawn(at: number) {
+      state.guide.distance = at;
+      state.velocity.set(0, 0, 0);
+      state.respawns++;
     },
   };
 }
@@ -100,6 +107,30 @@ describe("Race", () => {
     a.drive(400); // a teleport, not driving
     race.step(DT);
     expect(r.distance).toBeLessThan(100);
+  });
+
+  it("follows a respawn back down the track, or past a jump's gap, without counting it twice", () => {
+    const a = car(900);
+    const race = new Race(guide, [a.vehicle], { countdown: 0 });
+    for (let i = 0; i < 15; i++) {
+      a.drive(10); // over the line to 50
+      race.step(DT);
+    }
+    const r = race.racers[0]!;
+    a.respawn(960); // back over the line, for a run-up
+    race.step(DT);
+    expect(r.distance).toBeCloseTo(-40);
+    expect(r.best).toBeCloseTo(50);
+    for (let i = 0; i < 9; i++) {
+      a.drive(10); // to 50 again: nothing new
+      race.step(DT);
+    }
+    expect(r.distance).toBeCloseTo(50);
+    expect(r.laps).toBe(0);
+    a.respawn(170); // past a gap
+    race.step(DT);
+    expect(r.distance).toBeCloseTo(170);
+    expect(r.best).toBeCloseTo(170);
   });
 
   it("flags driving the wrong way after a moment", () => {

@@ -105,6 +105,12 @@ export interface HandlingSettings {
   boostbarMaxBoosts: number;
   boostbarStartingBoosts: number;
 
+  /**
+   * `jumps_time_pad` (not scaled, `+0x620`): a guided jump stops correcting the car's height this
+   * many seconds before its end.
+   */
+  jumpsTimePad: number;
+
   engine: EngineSettings;
 }
 
@@ -220,6 +226,7 @@ export function handlingSettings(s: GameSettings, speedClass: SpeedClass = 1): H
     boostbarSpeedIncreaseEffect: n("boostbar_speed_increase_effect", 0.001),
     boostbarMaxBoosts: n("boostbar_max_boosts", 4),
     boostbarStartingBoosts: n("boostbar_starting_num_boosts", 0),
+    jumpsTimePad: n("jumps_time_pad", 0),
     engine: {
       maxSpeed,
       maxTorque: n(`engine_max_torque_${speedClass}`, 3000),

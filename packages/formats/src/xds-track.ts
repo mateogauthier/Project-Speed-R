@@ -51,6 +51,11 @@ export interface TrackPiece {
   splines: SplinePoint[][];
   profiles: TrackProfileKey[];
   samples: TrackSample[];
+  /**
+   * A jump: the piece spans a gap and its spline is the path of the original's guided jump (byte
+   * 81, read by the track loader `0x004fb150` and kept by `0x00465b80`). Always a `none` piece.
+   */
+  jump: boolean;
 }
 
 /** A connection between two pieces. */
@@ -172,6 +177,7 @@ export function decodeTrackLayout(file: XdsFile): TrackLayout {
         const q = new Raw(s.raw, le);
         return { position: q.vec3(0), vector: q.vec3(12) };
       }),
+      jump: p.raw[81] !== 0,
     };
   });
 

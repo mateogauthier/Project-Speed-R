@@ -48,8 +48,11 @@ export class HandlingBody {
   /** Velocities the handling set directly this tick, to apply before the forces; else null. */
   newVelocity: THREE.Vector3 | null = null;
   newAngularVelocity: THREE.Vector3 | null = null;
+  /** An orientation the handling set directly this tick (a guided jump), else null. */
+  newRotation: THREE.Quaternion | null = null;
 
-  private readonly rotation = new THREE.Quaternion();
+  /** The body's orientation in the tick's snapshot. */
+  readonly rotation = new THREE.Quaternion();
 
   /** Takes the tick's snapshot and clears the accumulators. */
   read(
@@ -72,6 +75,33 @@ export class HandlingBody {
     this.torque.set(0, 0, 0);
     this.newVelocity = null;
     this.newAngularVelocity = null;
+    this.newRotation = null;
+  }
+
+  /**
+   * Sets the orientation, as `dBodySetRotation` does: the axes follow at once, and so does what
+   * reads them later in the tick.
+   */
+  setRotation(rotation: THREE.Quaternion): void {
+    this.rotation.copy(rotation);
+    this.newRotation = rotation.clone();
+    this.up.set(0, 1, 0).applyQuaternion(rotation);
+    this.left.set(-1, 0, 0).applyQuaternion(rotation);
+    this.forward.set(0, 0, -1).applyQuaternion(rotation);
+  }
+
+  /** Sets the angular velocity (`dBodySetAngularVel`); later reads in the tick see it. */
+  setAngularVelocity(omega: THREE.Vector3): void {
+    this.angularVelocity.copy(omega);
+    this.newAngularVelocity = omega.clone();
+  }
+
+  /** The body's inertia (a box's, principal in the car's axes) applied to `v`, in the world. */
+  applyInertia(inertia: Inertia, v: THREE.Vector3): THREE.Vector3 {
+    const inverse = this.rotation.clone().invert();
+    const local = v.clone().applyQuaternion(inverse);
+    local.set(local.x * inertia.pitch, local.y * inertia.yaw, local.z * inertia.roll);
+    return local.applyQuaternion(this.rotation);
   }
 
   /** A vector given in the car's axes (x right, y up, z back), turned into the world. */

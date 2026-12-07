@@ -2,15 +2,15 @@
 
 Collision shapes for each track's surroundings: terrain, walls, props. They're stored as [XDS](xds.md) files and listed in each track's `physics_resources.xml` under these resource names:
 
-| File                                              | Resource name | Contents                                 |
-| ------------------------------------------------- | ------------- | ---------------------------------------- |
-| `tNN_phx_ground*_hf.xds` (Aurora also `_dome_hf`) | same as file  | terrain heightfields                     |
-| `tNN_phx_props.xds`                               | same as file  | props                                    |
-| `tNN_phx_props_nokill.xds`                        | `CONCRETE`    | props that apparently don't destroy cars |
-| `tNN_phx_props_nodmg.xds`                         | `NOHURT`      | props that apparently cause no damage    |
-| `t03_phx_splash.xds` (Fuji)                       | same as file  | probably water                           |
+| File                                              | Resource name                                                                     | Kind in the original | Contents             |
+| ------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------- | -------------------- |
+| `tNN_phx_ground*_hf.xds` (Aurora also `_dome_hf`) | `environment_physicsN` or `environment_physics_N`; on Grand Prix, the file's name | wrecks a car         | terrain heightfields |
+| `tNN_phx_props.xds`                               | the same kind of name                                                             | wrecks a car         | props                |
+| `tNN_phx_props_nokill.xds`                        | `CONCRETE`                                                                        | solid                | props                |
+| `tNN_phx_props_nodmg.xds`                         | `NOHURT`                                                                          | solid, soft contact  | props                |
+| `t03_phx_splash.xds` (Fuji)                       | `WATER`                                                                           | not solid            | water                |
 
-The names suggest damage classes; how they apply in gameplay isn't established.
+The parser is `parsePhysicsResources` in [`physics-resources.ts`](../../packages/formats/src/physics-resources.ts); every physics file of every track is listed exactly once. See [How the original uses them](#how-the-original-uses-them).
 
 Decoder: `decodePhysics`, `rotationMatrix` and `heightfieldPoint` in [`xds-physics.ts`](../../packages/formats/src/xds-physics.ts). The extractor writes `<file>.physics.json` and a wireframe `<file>.glb` next to each file, colour-coded: red for props, orange for `nokill`, blue for `nodmg`, green for terrain and cyan for splash. Load them in the viewer together with the track's scenery and road.
 
@@ -50,8 +50,22 @@ The findings:
 - **Capsules lie along local Z.** Along Z, no driving-line point is inside a capsule; along local Y (the earlier reading) 373 are.
 - **Rotations apply X, then Y, then Z** (R = Rz · Ry · Rx). With boxes at their true size, this is the only one of the 12 orders and sign conventions that leaves every driving line clear (the next best leaves 52 points inside boxes).
 
+- **The cell diagonal** isn't settled by the data. Splitting each cell from (c + 1, r) to (c, r + 1), as `shapeCollider` does, leaves terrain more than 0.3 m above the road at 59 of about 192,000 road points (every 10 m along the 18 layouts, 8 m either side of the line); the other diagonal leaves 104. Neither clears the road: with cells of 13–117 m, the terrain can't follow a road cut into a hillside or a tunnel mouth, and at some points it crosses the whole road (Fuji short at 10,936 m; Skorost medium at 11,394 m, from 5 m under the road at its left edge to 5 m over it at its right).
+
+## How the original uses them
+
+Read statically in the executable; not confirmed in PCSX2. See [executable/vehicle-handling.md](../executable/vehicle-handling.md#contacts-0x0043ae70) and [executable/jumps-and-respawn.md](../executable/jumps-and-respawn.md#wrecks).
+
+- The loader (`0x003fb6c0`) puts every shape of a file, heightfields included, in the world's scenery space, with a collision category from the file's **resource name**: a name that starts with `WATER`, `CONCRETE` or `NOHURT` gets that kind, any other name the default kind. The file names and the shapes' second string play no part.
+- Only a car's two **scenery spheres** collide with these shapes; its capsules touch only the road and other cars, and its wheel rays only the road.
+- The contacts: `WATER` has no physical effect (it only marks the car as splashing; deduced); `CONCRETE` and the default kind bounce (0.5) without friction; `NOHURT` is a soft contact without friction. **A scenery sphere that touches default-kind scenery, plain props or terrain, wrecks the car.**
+- So Fuji's water boxes aren't solid. One of them covers the road of Fuji short from about 2,910 m, its top 0.46–0.51 m above the asphalt: solid, as the prototype first built it, it held cars still on the road.
+
+In the prototype, `sceneryFromResources` and `createTrackWorld` (`packages/game`) build each file as its kind; see [gameplay/vehicle-physics.md](../gameplay/vehicle-physics.md#scenery).
+
 ## Open questions
 
-- The meaning of the damage classes (`CONCRETE`, `NOHURT`, plain props) and of `splash`.
+- What `CONCRETE`'s extra call (`0x00439c10`) does, and the splash flags.
 - Whether the second string is a material, and how terrain friction is defined.
+- The cell diagonal (above), and whether the original's terrain really crosses the road where ours does.
 - The 3 out-of-range dome samples (holes?).

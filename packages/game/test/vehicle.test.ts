@@ -7,9 +7,11 @@ import {
   createTrackWorld,
   loadRapier,
   MODEL_DROP,
+  RESPAWN_HEIGHT,
   Simulation,
   TrackGuide,
   Vehicle,
+  WRECK_SECONDS,
   type Rapier,
   type VehicleControls,
 } from "../src/index.ts";
@@ -121,15 +123,25 @@ describe("Vehicle", () => {
     expect(car.state.wheelsOnGround).toBe(4);
   });
 
-  it("respawns on the driving line after leaving the track", () => {
+  it("is wrecked after falling off the track, and put back on the driving line 1.8 s later", () => {
     const world = createTrackWorld(rapier, [plate(20)]);
     const car = new Vehicle(rapier, world, settings, straightGuide(), { startIndex: 10 });
     const sim = new Simulation(world, [car]);
     car.body.setTranslation({ x: 0, y: 5, z: -10 }, true);
     car.body.setLinvel({ x: 80, y: 0, z: 0 }, true);
-    for (let i = 0; i < 60 * 4 && car.state.respawns === 0; i++) sim.step(() => idle);
+    let wreckedAt = -1;
+    let i = 0;
+    for (; i < 60 * 10 && car.state.respawns === 0; i++) {
+      sim.step(() => idle);
+      if (car.state.wrecked && wreckedAt < 0) wreckedAt = i;
+    }
+    // The fallout test runs every 4th tick and adds one tick's time: about 4 × fallout_duration.
+    expect(wreckedAt / 60).toBeGreaterThan(3.5);
     expect(car.state.respawns).toBe(1);
+    expect((i - 1 - wreckedAt) / 60).toBeCloseTo(WRECK_SECONDS, 1);
+    expect(car.state.wrecked).toBe(false);
     expect(Math.abs(car.state.position.x)).toBeLessThan(1);
+    expect(car.body.translation().y).toBeCloseTo(RESPAWN_HEIGHT, 1);
     expect(car.state.velocity.length()).toBeLessThan(1);
   });
 });

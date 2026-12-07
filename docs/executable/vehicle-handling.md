@@ -201,7 +201,8 @@ Set-up (`0x004d44e0`, `0x004d4280`, and the end of the loader `0x004d4a10`), rea
 - The car has **two bodies**. The main one (`car+0x754`) gets a box inertia from `vehicle_mass` and `physics_shape_box_width`/`height`/`length`. A second one (`car+0x758`) has a fixed mass of 1000 (×1.5 while boosting, ×2 in the zone) and is given the main body's pose and velocities every tick; see [Contacts](#contacts-0x0043ae70) for the one use of it that is read.
 - **World gravity is switched off for both bodies** (`dBodySetGravityMode(…, 0)`). The only gravity a car feels is the one the handling code applies ([Gravity](#gravity-0x004e0a70)).
 - The handling code keeps its own copy of the principal moments: roll (about the car's Z) `+0x8e8` = m·(width² + height²)/12, yaw (Y) `+0x8ec` = m·(width² + length²)/12, pitch (X) `+0x8f0` = m·(height² + length²)/12.
-- Collision shapes: two capsules along the car, of radius `physics_shape_sphere_radius` and length `box_length` − 2·radius, at x = ∓(`box_width`/2 − radius), y = `physics_shape_sphere_y_offset`. The human player's car adds two capsules across (turned a quarter turn, constant `0x005ec054`), at z = ∓(`box_length`/2 − radius) and the same height; their length isn't read. One more shape (index `+0x900`) sits ahead of the nose, at z = −(`box_length`/2 + radius). There are also two spheres for car-against-car contact, two sensor spheres and the four wheel rays.
+- Collision shapes: two capsules along the car, of radius `physics_shape_sphere_radius` and length `box_length` − 2·radius, at x = ∓(`box_width`/2 − radius), y = `physics_shape_sphere_y_offset`. The human player's car adds two capsules across (turned a quarter turn, constant `0x005ec054`), at z = ∓(`box_length`/2 − radius) and the same height; their length isn't read. One more shape (index `+0x900`) sits ahead of the nose, at z = −(`box_length`/2 + radius). There are also two sensor spheres, the four wheel rays, and **two scenery spheres** (`car+0x774`, `+0x778`; set up in `0x004d44e0`): radius `physics_shape_sphere_radius`, on the car's centre line at the body's origin height, (`box_length` − `box_width`)/4 ahead of and behind the origin.
+- What touches what (`0x004d44e0`, `0x0043a3d0`, read): the capsules (category `0x20`) sit in the car's own space, in the world's car space, and are tested each tick against the road shape of the follower's piece (and the next or previous piece near its ends) and, through the car space, against other cars. The scenery spheres (category 2, collide bits `0xf0000000`) sit in the world's scenery space with the scenery's shapes (collide bits 2). So **a car touches the scenery only with its two scenery spheres**, and the road and other cars only with its capsules. The wheel rays are tested against the road pieces only.
 
 ## Contacts (`0x0043ae70`)
 
@@ -213,10 +214,11 @@ Read in part. This is the collision callback: it makes up to 3 contact joints fo
 | `0x40000000`             | bounce 0.5, no friction, ODE's friction-approximation flag; the car's driver goes to state 0 unless it is in state 10 or 11                          |
 | `0x20000000`             | the same surface; `0x00439c10` is called (not read)                                                                                                  |
 | `0x10000` (either shape) | friction coefficient 1.0 and bounce 0.5                                                                                                              |
-| `0x10000000`             | sets the car's flags `+0x7ac`…`+0x7af`                                                                                                               |
+| `0x10000000`             | sets the car's flags `+0x7ac`…`+0x7af` (deduced: splashes), and the contact is attached to no body: it has no effect                                 |
 | `0x20000`                | the owner's virtual method `+0x28` decides: no contact, or a contact against the static world                                                        |
 
-- The road's shape is created with category `0x20000` (`0x0045cc10`), and its callback (`0x0045cc00`) sets the car's body-contact flag `+0x4aa`. Deduced: **a car's shapes slide on the road without friction**, and everything that grips or slows the car is a force from the handling code. Which of the other bits the scenery's shapes carry isn't read.
+- The road's shape is created with category `0x20000` (`0x0045cc10`), and its callback (`0x0045cc00`) sets the car's body-contact flag `+0x4aa`. Deduced: **a car's shapes slide on the road without friction**, and everything that grips or slows the car is a force from the handling code.
+- The scenery's shapes get their category from their resource name in the track's `physics_resources.xml` (`0x003fb6c0`, which loads every shape of an environment physics file, heightfields included): a name that starts with `WATER` → `0x10000000`, else with `CONCRETE` → `0x20000000`, else with `NOHURT` → `0x80000000`, any other → `0x40000000` (the test is a case-sensitive substring search, `0x003baab0`, that must find the word at the name's start). Their collide bits are 2: the cars' scenery spheres. So the water of Fuji (`t03_phx_splash.xds`) isn't solid, `props_nokill` (`CONCRETE`) and `props_nodmg` (`NOHURT`) are solid without wrecking the car, and **a scenery sphere touching any other scenery, plain props or the terrain heightfields, wrecks the car** (see [docs/formats/physics.md](../formats/physics.md#how-the-original-uses-them)).
 - Car against car: the two contact normals are averaged and `0x00439d80` is called (not read). In the zone (boost level 4), or with `cheat_granite_car`, the contact uses the car's second body (`car+0x758`) with a soft ERP of 1.0. Deduced: this is what the heavy second body is for, a car in the zone pushes the others aside.
 - The two sensor spheres have the categories `0x40` (it stores a nearby car in `+0x908`) and `0x80` (the slipstream, `0x004d7cd0`).
 
@@ -293,8 +295,8 @@ Read. In order:
 1. Refresh the axes and the track frame, process the wheel rays, update the grind contact (`0x004dc7d0`).
 2. Update the state machine: timers, slide state, engine and gears, boost (`0x004da120`).
 3. A car above 5000 or below −500 in height has its body disabled; a disabled body gets its force and torque cleared, and the update ends.
-4. With the flag `+0x498` (not identified) and the car grounded: a force of −m · velocity.
-5. In a guided jump (`+0x494`): `0x004e0450`, `0x004e0230` and `0x004dfa80` drive the car and nothing below runs. Not read.
+4. With the flag `+0x498` (set when the car is wrecked, [jumps-and-respawn.md](jumps-and-respawn.md#wrecks)) and the car grounded: a force of −m · velocity.
+5. In a guided jump (`+0x494`): `0x004e0450`, `0x004e0230` and `0x004dfa80` drive the car along the jump's path and nothing below runs; see [jumps-and-respawn.md](jumps-and-respawn.md#guided-jumps). While a jump is refused or aborted (`+0x49d`), curvature following (step 6) is skipped.
 6. `0x004e1270` (not read: it adds a force when the car moves at more than 30 towards a stored point), then [curvature following](#curvature-following-0x004e0ff0).
 7. In a torpedo (`+0x4a3`): `0x004dcd20` and `0x004e0860`, and nothing below.
 8. Quickspin (`0x004df140`), [gravity](#gravity-0x004e0a70), the car-fu jump (`0x004de370`).
@@ -447,7 +449,7 @@ Read. In order:
 
 1. Not grounded: no drift and no slide. Grounded at boost level 4: sliding, with the slide timer held at 0. A sliding car isn't drifting.
 2. The boost bar's fill from speed ([Boost](#boost)).
-3. The guided-jump set-up (`0x004d98f0`), timers and some car-fu flags (not read).
+3. The guided-jump start and end ([`0x004d98f0`](jumps-and-respawn.md#guided-jumps)), timers and some car-fu flags (not read).
 4. The road-edge state (`0x004d9cd0`, not read) and the [slide state](#slide-state-0x004d9130).
 5. The boost's thrust direction `+0x410`: not sliding, the car's forward (nothing when forward · track direction < 0); sliding, the direction of motion (nothing at rest).
 6. Reversing = grounded, velocity · forward < −0.01, and not sliding.
@@ -540,9 +542,9 @@ Corrected on 2026-12-06, when the code was read again to implement it: a wheel r
 
 - **The original's frame rate**, which sets the tick length (see [The tick length](#the-tick-length)).
 - The road edge: catching, impact and grinding (`0x004db200`, `0x004df420`, `0x004dd830`, `0x004d9cd0`, `0x004df0b0`).
-- Guided jumps (`0x004d98f0`, `0x004e0450`, `0x004e0230`, `0x004dfa80`) and the car-fu moves (jump, shunt, quickspin, hyperspin, torpedo).
-- The road's cross-section profiles and how the track follower advances (`0x004db5e0` and the `0x0046xxxx` functions).
-- The rest of the contact callback (`0x0043ae70`): which category bits the scenery carries, `0x00439c10` and `0x00439d80`.
+- The car-fu moves (jump, shunt, quickspin, hyperspin, torpedo). Guided jumps are read: [jumps-and-respawn.md](jumps-and-respawn.md).
+- The road's cross-section profiles, and where the track frame's up comes from: on Onuris's corkscrew (t02) the baked road turns 50–70° further than the spline's up ([vehicle-physics.md](../gameplay/vehicle-physics.md#track-up)). Also how the track follower picks its piece (`0x003ec9c0`, `0x003ecc90`).
+- In the contact callback (`0x0043ae70`): `0x00439c10` and `0x00439d80`.
 - The boost bar's loader and its other sources (`0x004e5210`), and the health bar.
 - The rest of the player's input mapping (`0x0042cf40`): the other control schemes, the car-fu and boost buttons, and the pad layer under it.
 - `0x004e1270`, `0x004dd3e0` and the state `+0x486`.

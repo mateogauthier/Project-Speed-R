@@ -26,12 +26,24 @@ export interface TrackSample {
   up: THREE.Vector3;
 }
 
+/** A jump piece's path: its own spline across the gap. */
+export interface JumpPath {
+  /** Identifies the piece, so the handling can tell when the car has left it. */
+  piece: number;
+  /** Length of the spline (L). */
+  length: number;
+  /** Point, unit tangent in the driving direction and up at progress `p`, 0 to 1. */
+  at(p: number): TrackSample;
+}
+
 /** The track as the handling needs it each tick. */
 export interface TrackFrame {
   /** The driving line at the car. */
   here: TrackSample;
   /** The driving line `distance` further along (behind, when negative). */
   ahead(distance: number): TrackSample;
+  /** The car's track piece is a jump piece (`+0x132`): its path. */
+  jump?: JumpPath;
 }
 
 /** The driver's inputs, in the original's conventions. */
@@ -126,7 +138,59 @@ export interface HandlingState {
   /** Boosts available, and the bar's fill towards the next one (0 to 1). */
   boosts: number;
   boostFill: number;
+
+  /** The guided jump (`+0x340`…`+0x3b4`). */
+  jump: JumpState;
+  /**
+   * A jump was refused or aborted (`+0x49d`): the car falls freely until it lands, with no
+   * curvature following and gravity straight down.
+   */
+  jumpRefused: boolean;
+  /** The driver is wrecked and waiting to be put back (`+0x498`): the car brakes to a halt. */
+  wrecked: boolean;
 }
+
+export interface JumpState {
+  /** In a guided jump (`+0x494`). */
+  active: boolean;
+  /** The jump piece (`+0x340`). */
+  piece: number;
+  /** Seconds since take-off (`+0x378`). */
+  time: number;
+  /** Progress along the path, 0 to 1 (`+0x354`). */
+  progress: number;
+  /** Speed at take-off (`+0x358`), the slowest speed that may go on (`+0x3a8`), the path's length (`+0x380`) and the jump's duration (`+0x37c`). */
+  takeOffSpeed: number;
+  minSpeed: number;
+  length: number;
+  duration: number;
+  /** The path at the current progress: point (`+0x384`), tangent (`+0x39c`) and up (`+0x390`). */
+  point: THREE.Vector3;
+  tangent: THREE.Vector3;
+  up: THREE.Vector3;
+  /** The path's up the car was last turned to (`+0x344`). */
+  previousUp: THREE.Vector3;
+  /** Roll and pitch turned during the jump, radians (`+0x3b0`, `+0x3b4`). */
+  roll: number;
+  pitch: number;
+}
+
+export const createJumpState = (): JumpState => ({
+  active: false,
+  piece: -1,
+  time: 0,
+  progress: 0,
+  takeOffSpeed: 0,
+  minSpeed: 0,
+  length: 0,
+  duration: 0,
+  point: new THREE.Vector3(),
+  tangent: new THREE.Vector3(0, 0, -1),
+  up: new THREE.Vector3(0, 1, 0),
+  previousUp: new THREE.Vector3(0, 1, 0),
+  roll: 0,
+  pitch: 0,
+});
 
 const wheel = (): WheelState => ({
   distance: NO_HIT,
@@ -178,5 +242,8 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     thrust: new THREE.Vector3(),
     boosts: s.boostbarStartingBoosts,
     boostFill: 0,
+    jump: createJumpState(),
+    jumpRefused: false,
+    wrecked: false,
   };
 }

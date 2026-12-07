@@ -27,7 +27,9 @@ import {
 } from "@speed-r/engine";
 import {
   parseGameSettings,
+  parsePhysicsResources,
   parseVehicleCameras,
+  physicsFileKey,
   type AssetManifest,
   type PhysicsObject,
   type TrackLayout,
@@ -43,6 +45,7 @@ import {
   measureRoadEdges,
   physicsFromJson,
   Race,
+  sceneryFromResources,
   Simulation,
   STEP,
   TrackGuide,
@@ -250,12 +253,17 @@ async function start(setup: Setup): Promise<void> {
     const physicsFiles = manifest.entries
       .filter((e) => e.path.startsWith(`${dir}/physics/`) && e.path.endsWith(".physics.json"))
       .map((e) => e.path);
-    const [rapier, layout, road, env, physics, settings, carModel] = await Promise.all([
+    const [rapier, layout, road, env, physics, resources, settings, carModel] = await Promise.all([
       loadRapier(),
       json<TrackLayout>(`${dir}/layout.json`),
       loadModel(`${dir}/geo/fwd_${setup.layout}.glb`),
       environment ? loadModel(environment) : Promise.resolve(new THREE.Group()),
-      Promise.all(physicsFiles.map(async (p) => physicsFromJson(await json<PhysicsObject>(p)))),
+      Promise.all(
+        physicsFiles.map(
+          async (p) => [physicsFileKey(p), physicsFromJson(await json<PhysicsObject>(p))] as const,
+        ),
+      ),
+      text(`${dir}/physics_resources.xml`),
       text(car.settings),
       loadModel(car.model),
     ]);
@@ -267,7 +275,9 @@ async function start(setup: Setup): Promise<void> {
     scene.add(world);
     world.updateMatrixWorld(true);
     const roadMeshes: CollisionMesh[] = meshesFromScene(road);
-    const physicsWorld = createTrackWorld(rapier, roadMeshes, physics);
+    // The scenery as the original loads it: the files the track's resource list names, by kind.
+    const scenery = sceneryFromResources(parsePhysicsResources(resources), new Map(physics));
+    const physicsWorld = createTrackWorld(rapier, roadMeshes, scenery);
 
     const guide = TrackGuide.fromLayout(layout, setup.layout);
     status.textContent = "Measuring the road…";

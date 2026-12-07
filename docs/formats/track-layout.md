@@ -27,10 +27,13 @@ All sizes are raw struct sizes; arrays are `{count, pointer}` in the raw data pl
 | 0      | char[32] | name (`track_piece_N`)                                                                       |
 | 32     | char[16] | type: `none` (one spline), `split` (one input, two outputs), `join` (two inputs, one output) |
 | 48     | array    | splines, one per branch; each is an 8-byte struct holding an array of points                 |
+| 80     | u8 × 4   | flags; byte 81 marks a **jump** piece (see below)                                            |
 | 84     | array    | profile keys                                                                                 |
 | 92     | array    | samples (20 per spline)                                                                      |
 
 The remaining fields hold zeros, `-0.0` and a runtime pointer.
+
+**Jump flag** (byte 81, `TrackPiece.jump`): the executable's piece loader (`0x004fb150`) passes this byte to the piece object (via `0x00465b80`), and the driving code starts a guided jump on pieces that have it ([../executable/jumps-and-respawn.md](../executable/jumps-and-respawn.md)). On the PS2 files, t01–t06 have 1, 6, 10, 9, 9 and 10 jump pieces; every one is of type `none` with a single spline, whose path spans a gap in the baked road. The other three bytes are 0 or 1 and their meaning is unknown: byte 80 is 1 on exactly one piece per track, byte 82 on two pieces of t03, t04 and t05 (none elsewhere), and byte 83 on every piece except one each on t03, t04 and t05.
 
 **Spline point** (40 bytes): `f32 t` (0..1), `position` (3 × f32), `tangent` (3 × f32), `up` (3 × f32, unit length). The curve is a **cubic Hermite spline**. Tangents are dPosition/dt over the whole spline, so between two points they're scaled by the `t` difference. `up` carries loops and corkscrews, but **not all of the banking**: the baked road can tilt up to about 0.5 rad further (measured on Thunderhead with ray casts), presumably from the profile keys' rotation. Use the road surface's normal for anything that touches the road.
 
