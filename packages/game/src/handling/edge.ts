@@ -8,9 +8,8 @@
  * `Handling.update` calls them in the original's order (`releaseAhead` inside the look-ahead,
  * before the wheels). Read statically, not confirmed in PCSX2.
  *
- * The road's profiles aren't decoded, so the handling gets stand-ins from the caller: `u` from the
- * road mesh's texture coordinates (road-u.ts) and the edges measured on the road mesh
- * (road-edges.ts `crossSection`). What else is ours is named below.
+ * The caller gives the road's cross-section at the car from the profiles (profile-section.ts):
+ * the original's track frame, the edge points and `u`. What else is ours is named below.
  */
 
 import * as THREE from "three";
@@ -60,12 +59,6 @@ const KICK_SHARE = 0.25;
 /** Seconds of the hit state for the player's car and for the others (`0x004d8930`). */
 const HIT_SECONDS_PLAYER = 1;
 const HIT_SECONDS_OTHER = 3;
-/**
- * Ours: the stand-in for the key-frame flag `+0xc` (an enclosed section ahead ends a lock,
- * `0x004dbbf0`) is on. It reads `TrackSample.enclosed`, which the caller fills from the measured
- * edges (`enclosedAt`).
- */
-export const ENCLOSED_AHEAD = true;
 
 const fold = (u: number) => (u > 1 ? 2 - u : u);
 const clamp1 = (x: number) => Math.max(-1, Math.min(1, x));
@@ -226,7 +219,7 @@ export function releaseLock(h: Handling): void {
  * section is released, with the cooldown and two exit pushes at once.
  */
 export function releaseAhead(h: Handling, enclosed: boolean): void {
-  if (!ENCLOSED_AHEAD || !h.state.edgeLock || !enclosed) return;
+  if (!h.state.edgeLock || !enclosed) return;
   releaseLock(h);
   exitPush(h);
   exitPush(h);
@@ -290,11 +283,10 @@ export function edgeCatch(h: Handling): void {
   const { settings: s, state: st, body, dt } = h;
   const f = st.gravityUp.dot(st.trackUp);
   if (f < CATCH_MIN_GRAVITY_TURN) return;
-  // The original takes n = normalise(direction × up) from the same frame as the edges, so n is
-  // the frame's x. Ours: the section's up is the measured road normal, not the spline's up the
-  // rest of the handling uses, so n comes from the section, to keep the two consistent.
+  // n = normalise(direction × up): the track's right, the negative of the frame's x (row 0). So
+  // the margins don't cancel: each limit lies 2 · 0.35 inside its edge point.
   const { section } = st;
-  const n = section!.x;
+  const n = new THREE.Vector3().crossVectors(st.trackForward, st.trackUp).normalize();
   const across = n.dot(body.position.clone().sub(section!.origin));
   const rotated = (local: THREE.Vector3) => n.dot(sectionPoint(h, local).sub(section!.origin));
   // A side without an edge has no limit (ours).
@@ -356,7 +348,7 @@ export function speedBleed(h: Handling): void {
 export function lockSpring(h: Handling): void {
   const { settings: s, state: st, body, inertia } = h;
   const edge = st.edgeSide ? st.edge7 : st.edge1;
-  // No measured edge on that side: no spring (ours).
+  // No edge point on that side (the profile has none): no spring (ours).
   if (!edge) return;
   const local = edge.clone();
   local.x += st.edgeSide ? -LOCK_OFFSET : LOCK_OFFSET;

@@ -22,19 +22,27 @@ export interface SplinePoint {
 }
 
 /**
- * A road cross-section profile key along a piece. Every piece has keys at its start (t = 0) and
- * end (t = 1; split pieces have one per branch), and some have keys in between. Position and
- * rotation are only filled in at the ends.
+ * A road cross-section profile key along a piece (104 bytes; docs/formats/track-profiles.md).
+ * Every piece has keys at its start (t = 0) and end (t = 1; split and join pieces have one per
+ * branch at their forked end), and some have keys in between. Between two keys the track frame
+ * turns by the blended `roll` (docs/executable/track-frame.md).
  */
 export interface TrackProfileKey {
-  /** Position along the spline, 0..1. */
+  /** Spline (branch) of the piece the key belongs to; 0 on single-spline pieces. */
+  branch: number;
+  /** Position along the piece, 0..1 (a fraction of the spline's arc length). */
   t: number;
-  /** Road cross-section profile, e.g. "P20F1" (see profile_dictionary.xds). */
+  /** Road cross-section profile, e.g. "P20F1" (`game/profile_dictionary.xds`). */
   profile: string;
-  /** Orientation at the ends (apparently Euler angles, radians); zero in between. */
-  rotation: Vec3;
-  /** Position at the ends; zero in between. */
-  position: Vec3;
+  /** Second profile name (a tube's roof, by its name), or null when empty. Its use isn't traced. */
+  roof: string | null;
+  /** Roll of the track frame about the track direction, in half-turns (angle = π · roll). */
+  roll: number;
+  /**
+   * The frame stored at the piece's ends: Euler angles (radians; matrix Rx · Ry · Rz, row
+   * vectors) and position. Null on the keys in between (flag byte 76 clear).
+   */
+  frame: { rotation: Vec3; position: Vec3 } | null;
 }
 
 export interface TrackSample {
@@ -170,7 +178,15 @@ export function decodeTrackLayout(file: XdsFile): TrackLayout {
       profiles: (profileList?.elements ?? []).map((e) => {
         expectSize(e, 104, "profile key");
         const q = new Raw(e.raw, le);
-        return { t: q.f32(4), profile: q.text(8, 64), rotation: q.vec3(80), position: q.vec3(92) };
+        const roof = q.text(40, 32);
+        return {
+          branch: q.u32(0),
+          t: q.f32(4),
+          profile: q.text(8, 32),
+          roof: roof || null,
+          roll: q.f32(72),
+          frame: e.raw[76] ? { rotation: q.vec3(80), position: q.vec3(92) } : null,
+        };
       }),
       samples: (sampleList?.elements ?? []).map((s) => {
         expectSize(s, 32, "track sample");

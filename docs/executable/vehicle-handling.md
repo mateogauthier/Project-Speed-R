@@ -278,7 +278,7 @@ Read.
 
 Read in outline. The driver has a track follower (`driver+0x19c`) that knows the piece of track the car is on, the position along it and the car's distance from the track. From it the car samples, every tick:
 
-- the **track point** under the car `+0x1e8`, the **track direction** `+0x1dc` and the **track up** `+0x1f4`;
+- the **track point** under the car `+0x1e8`, the **track direction** `+0x1dc` and the **track up** `+0x1f4` (row 1 of the track frame `+0x200`: the spline's up turned by the profile keys' roll, [track-frame.md](track-frame.md));
 - the **track side** `+0x2a4` = up × direction (it points left);
 - the track direction **at the car's position across the road** `+0x2b0`, which follows the road's cross-section between two key frames, and from it the side vector used by the slide forces, `+0x298` = normalise(`+0x2b0` × average ground normal). Deduced from the order of the products: `+0x2a4` points left and `+0x298` points right;
 - a **target** further along the track, by the distance covered in `trackalign_seconds_ahead_to_look` at the current speed along the track: point `+0x3dc`, direction `+0x3d0`. It is refreshed only while the car moves forward along the track;
@@ -286,7 +286,7 @@ Read in outline. The driver has a track follower (`driver+0x19c`) that knows the
 
 The target and the frame one tick ahead come from `0x004dbbf0`, which does nothing while the squared distance from the car to the track point is above `trackalign_max_distance` (the setting is compared with a squared distance): the values then stay as they were.
 
-The road surface itself is a set of cross-section profiles swept along the spline (functions around `0x0046xxxx`). They aren't described here.
+The road surface itself is a set of cross-section profiles swept along the spline; see [../formats/track-profiles.md](../formats/track-profiles.md) and [track-frame.md](track-frame.md).
 
 ## The handling update (`0x004e23f0`)
 
@@ -543,7 +543,7 @@ Corrected on 2026-12-06, when the code was read again to implement it: a wheel r
 - **The original's frame rate**, which sets the tick length (see [The tick length](#the-tick-length)).
 - The road edge: see the open questions of [road-edges.md](road-edges.md#open-questions).
 - The car-fu moves (jump, shunt, quickspin, hyperspin, torpedo). Guided jumps are read: [jumps-and-respawn.md](jumps-and-respawn.md).
-- The road's cross-section profiles, and where the track frame's up comes from: on Onuris's corkscrew (t02) the baked road turns 50–70° further than the spline's up ([vehicle-physics.md](../gameplay/vehicle-physics.md#track-up)). Also how the track follower picks its piece (`0x003ec9c0`, `0x003ecc90`).
+- How the track follower picks its piece (`0x003ec9c0`, `0x003ecc90`). (Where the track up comes from is answered in [track-frame.md](track-frame.md).)
 - In the contact callback (`0x0043ae70`): `0x00439c10` and `0x00439d80`.
 - The boost bar's loader and its other sources (`0x004e5210`), and the health bar.
 - The rest of the player's input mapping (`0x0042cf40`): the other control schemes, the car-fu and boost buttons, and the pad layer under it.

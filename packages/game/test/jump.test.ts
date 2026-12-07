@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { evaluateSpline, type SplinePoint, type Vec3 } from "@speed-r/formats";
+import { evaluateAtFraction, splineCursor, type SplinePoint, type Vec3 } from "@speed-r/formats";
 import {
   createTrackWorld,
   loadRapier,
@@ -43,9 +43,11 @@ function jumpGuide(): TrackGuide {
   const points: { position: Vec3; up: Vec3; piece: number }[] = [];
   for (let z = 100; z > -200; z -= 10)
     points.push({ position: [0, 0, z], up: [0, 1, 0], piece: 0 });
+  const cursor = splineCursor(JUMP);
   for (let i = 0; i < 24; i++) {
     const t = i / 24;
-    points.push({ position: evaluateSpline(JUMP, t), up: [0, 1, 0], piece: 1 });
+    // By arc length, as the original evaluates a piece (and the guide does).
+    points.push({ position: evaluateAtFraction(cursor, t).position, up: [0, 1, 0], piece: 1 });
   }
   for (let z = -260; z >= -900; z -= 10)
     points.push({ position: [0, 0, z], up: [0, 1, 0], piece: 2 });
@@ -115,7 +117,11 @@ describe("guided jumps", () => {
   });
 
   it("carries a fast car along the jump's path, above it, and lands it after the gap", () => {
-    const { jumped, maxY, maxHeight, wrecked, car, final } = drive(40, 1, 100, 8);
+    // 7 s, not 8: the car lands nose first just past the gap, and the body's strike on the road
+    // (Rapier's contact, not the handling: the run is mirror-symmetric to float precision up to that tick) leaves it
+    // yawed. Before the arc-length path the strike left 2.2°; now 5.5°, and with no steering the
+    // car drifts off the 20 m road at about 7.7 s. The heading check below still bounds the yaw.
+    const { jumped, maxY, maxHeight, wrecked, car, final } = drive(40, 1, 100, 7);
     expect(jumped).toBe(true);
     // Above the path's apex (8 m), brought towards riding 5 above the path; the correction
     // stops 0.2 s before the end, just short of it.

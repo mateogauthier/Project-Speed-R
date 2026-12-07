@@ -6,9 +6,9 @@
  * is the adapter: it builds the rigid body and its collision shapes as the original does, casts
  * the wheel rays, gives the handling the track's frame (with a jump piece's path), applies the
  * forces it returns, and puts a wrecked car back on the track (recovery.ts). For the road edge
- * (handling/edge.ts) it also gives the handling the road's contacts with the car's shapes, the
- * position across the road (`u`) of every wheel hit and contact (road-u.ts), and the road's
- * cross-section with its measured edges (road-edges.ts).
+ * (handling/edge.ts) it also gives the handling the road's contacts with the car's shapes, and
+ * the road's cross-section from the profiles (profile-section.ts): the edges, and the position
+ * across the road (`u`) of every wheel hit and contact.
  */
 
 import type RAPIER from "@dimforge/rapier3d-compat";
@@ -43,9 +43,9 @@ import {
   RESPAWN_HEIGHT,
   type WreckCause,
 } from "./recovery.ts";
-import { crossSection, enclosedAt, sectionU, type RoadEdges } from "./road-edges.ts";
+import { enclosedAt, profileSection, slotFrame } from "./profile-section.ts";
 import { CONTACT_MAX_DISTANCE, type RoadSurface } from "./road-u.ts";
-import type { GuideQuery, PathPoint, TrackGuide } from "./track-guide.ts";
+import type { GuideFrame, GuideQuery, PathPoint, TrackGuide } from "./track-guide.ts";
 import { vehicleTuning, type VehicleTuning } from "./tuning.ts";
 
 export interface VehicleControls {
@@ -67,11 +67,6 @@ export interface VehicleOptions {
   /** Sideways offset (m, + is right) from the driving line at the start, e.g. a grid slot. */
   startLateral?: number;
   /**
-   * The road's edges (`measureRoadEdges`), for the original's edge code (catch, impact, lock).
-   * Without them none of it runs.
-   */
-  edges?: RoadEdges;
-  /**
    * The human player's car: the original gives it two more collision capsules, across its front
    * and back. Defaults to true.
    */
@@ -88,6 +83,15 @@ const TOUCH_DISTANCE = 0.01;
 /** What a car's capsules collide with: the road and other cars (`0x0043a3d0`). */
 const CAPSULE_FILTER = GROUP_ROAD | GROUP_CAR;
 const NO_CONTROLS: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
+/**
+ * The respawn's slots across the road, in the order tried (`0x005bfbf0`): profile points 4 (the
+ * centre), 3, 5, 2 and 6.
+ */
+const RESPAWN_SLOTS = [4, 3, 5, 2, 6];
+/** A slot is taken by another car up to this far behind (m) (`0x004bc330`)… */
+const SLOT_BEHIND = 300;
+/** …and within this far across (m). */
+const SLOT_ACROSS = 2;
 
 /**
  * The car model's origin is this far below the body's centre, in the model's units (so
@@ -192,7 +196,6 @@ export class Vehicle {
   private terrainContact = true;
   /** Seconds left without collisions with other cars, after a respawn. */
   private ghostTime = 0;
-  private readonly edges?: RoadEdges;
   /** The road's `u` from its texture coordinates, when the road meshes carried them. */
   private readonly surface?: RoadSurface;
   private readonly rayLength: number;
@@ -218,7 +221,6 @@ export class Vehicle {
     this.tuning = vehicleTuning(settings);
     this.handling = new Handling(s);
     this.handling.player = options.player ?? true;
-    this.edges = options.edges;
     this.surface = roadSurface(world);
     this.rayLength = s.suspensionLength + s.wheelRaysExtraLength;
     // At rest the four springs carry the standard gravity: 4 · stiffness · compression² = g.
@@ -228,7 +230,7 @@ export class Vehicle {
     this.modelScale = s.scale;
     this.rideHeight = this.bodyHeight - MODEL_DROP * s.scale;
     this.recovery = new Recovery(guide, recoverySettings(settings, s.box.length), (d) =>
-      this.roadFrame(d),
+      guide.frameAt(d),
     );
 
     const { roll, yaw, pitch } = this.handling.inertia;
@@ -327,47 +329,61 @@ export class Vehicle {
 
   /**
    * Puts the car back on the track (`0x004bdd00`), where the original's driver would
-   * (`Recovery.respawnDistance`): at rest, `RESPAWN_HEIGHT` above the driving line. The steering
-   * then returns gradually, and for `GHOST_SECONDS` the car passes through other cars.
+   * (`Recovery.respawnDistance`): at rest, `RESPAWN_HEIGHT` above the road on the track frame
+   * there. The steering then returns gradually, and for `GHOST_SECONDS` the car passes through
+   * other cars.
    */
   respawn(): void {
     const distance = this.recovery.respawnDistance(this.state.guide.distance);
-    this.placeOn(this.roadFrame(distance), this.guide.indexAt(distance), 0, RESPAWN_HEIGHT);
+    this.placeOn(this.respawnSlot(distance), this.guide.indexAt(distance), 0, RESPAWN_HEIGHT);
     this.recovery.reset();
     this.handling.state.steeringAuthority = 0;
     this.setGhost(GHOST_SECONDS);
   }
 
   /**
-   * The driving line at lap distance `distance` with the road's measured normal as its up, where
-   * the road under the line is measured (`RoadEdges.up`, interpolated between samples); the
-   * spline's frame elsewhere. Forward is kept along the line, square to that up.
+   * The frame the car is put back on at lap distance `distance` (`0x004bc330`, `0x00461900`): the
+   * first of the profile's slots (`RESPAWN_SLOTS`) that no other car is about to drive through,
+   * one up to `SLOT_BEHIND` behind this one along the lap whose offset across the track lies within
+   * `SLOT_ACROSS` of the slot's; the centre if none is free. Offsets are along the track frame's
+   * row 0 at the centre slot. Ours: the cars' lap distances stand in for the original's race
+   * distances (driver `+0x80` `+0x50`), and their offsets from the driving line for `+0xc0`.
    */
-  roadFrame(distance: number): PathPoint {
-    const at = this.guide.at(distance);
-    const measured = this.edges?.up;
-    if (!measured) return at;
-    const n = this.guide.samples.length;
-    const i = this.guide.indexAt(distance);
-    const a = measured[i];
-    const b = measured[(i + 1) % n];
-    if (!a && !b) return at;
-    const up = new THREE.Vector3();
-    if (a && b) {
-      const s0 = this.guide.samples[i]!.distance;
-      const s1 = i + 1 < n ? this.guide.samples[i + 1]!.distance : this.guide.length;
-      const d = ((distance % this.guide.length) + this.guide.length) % this.guide.length;
-      const f = s1 > s0 ? Math.min(1, Math.max(0, (d - s0) / (s1 - s0))) : 0;
-      up.lerpVectors(a, b, f);
-    } else up.copy((a ?? b)!);
-    if (up.lengthSq() < 1e-12) return at;
-    up.normalize();
-    const forward = new THREE.Vector3(...at.forward);
-    forward.addScaledVector(up, -forward.dot(up));
-    if (forward.lengthSq() < 1e-12) return at;
-    forward.normalize();
-    return { position: at.position, forward: forward.toArray(), up: up.toArray() };
+  private respawnSlot(distance: number): PathPoint {
+    const centre = this.guide.frameAt(distance);
+    const left = new THREE.Vector3(...centre.left);
+    const origin = new THREE.Vector3(...centre.position);
+    const others = this.peers
+      .filter((car) => car !== this)
+      .map((car) => {
+        const q = car.state.guide;
+        // From the track frame's point at the car's distance, as the slots' offsets are.
+        const at = this.guide.frameAt(q.distance);
+        const offset = car.state.position
+          .clone()
+          .sub(new THREE.Vector3(...at.position))
+          .dot(new THREE.Vector3(...at.left));
+        // How far behind this car, along the lap (wrapped to −½ lap .. ½ lap).
+        const L = this.guide.length;
+        const behind = ((((this.state.guide.distance - q.distance) % L) + 1.5 * L) % L) - L / 2;
+        return { behind, offset };
+      });
+    for (const index of RESPAWN_SLOTS) {
+      const slot = slotFrame(this.guide, distance, index);
+      if (!slot) continue;
+      const across = new THREE.Vector3(...slot.position).sub(origin).dot(left);
+      const taken = others.some(
+        (o) => o.behind > 0 && o.behind < SLOT_BEHIND && Math.abs(o.offset - across) < SLOT_ACROSS,
+      );
+      if (!taken) return slot;
+    }
+    return centre;
   }
+
+  /**
+   * The other cars in the same simulation, for the respawn's slots (set by `Simulation`).
+   */
+  peers: readonly Vehicle[] = [];
 
   /**
    * Places the car at guide sample `index`, `lateral` metres to the right of the driving line, at
@@ -619,18 +635,14 @@ export class Vehicle {
   }
 
   /**
-   * The profile's `u` at a point on the road (`SRTrackSplineGeom` in the original): from the road
-   * mesh's texture U where the meshes carried it, else from the measured edges (`sectionU`,
-   * ours), else the middle of the road (1).
+   * The profile's `u` at a point on the road (`SRTrackSplineGeom` in the original): from the
+   * cross-section's profiles where the guide has them, else from the road mesh's texture U where
+   * the meshes carried it (road-u.ts, ours), else the middle of the road (1).
    */
   private roadU(point: THREE.Vector3, frame: TrackFrame, maxDistance?: number): number {
-    const u = this.surface?.at(point, maxDistance);
-    if (u != null) return u;
-    const across = frame.section ? sectionU(frame.section, point) : null;
-    if (across === null) return 1;
-    // `sectionU` runs in the driving direction; the profile's `u` runs the other way on a piece
-    // driven backwards.
-    return frame.backwards ? 2 - across : across;
+    const fromProfile = frame.section?.u?.(point);
+    if (fromProfile != null) return fromProfile;
+    return this.surface?.at(point, maxDistance) ?? 1;
   }
 
   /**
@@ -672,7 +684,7 @@ export class Vehicle {
    * the car again, and the jump ends when the car is past the piece.
    */
   private trackFrame(guide: GuideQuery): TrackFrame {
-    const sample = (g: PathPoint): TrackSample => ({
+    const sample = (g: PathPoint | GuideFrame): TrackSample => ({
       position: new THREE.Vector3(...g.position),
       forward: new THREE.Vector3(...g.forward),
       up: new THREE.Vector3(...g.up),
@@ -682,17 +694,19 @@ export class Vehicle {
     const piece = held ? j.piece : this.guide.samples[guide.index]!.piece;
     const { jump, start, length, forward } = this.guide.pieces[piece]!;
     const base = held ? start + j.progress * length : guide.distance;
-    const edges = this.edges;
+    // Not held, `base` is the car's own distance: the section reuses the frame there.
+    const frame = held ? null : this.guide.frameAt(base);
+    const section = frame && profileSection(this.guide, base, frame);
     return {
-      here: held ? sample(this.guide.pathAt(piece, j.progress)) : sample(guide),
+      here: sample(frame ?? this.guide.pathAt(piece, j.progress)),
       ahead: (distance) => {
-        const at = sample(this.guide.at(base + distance));
-        if (edges) at.enclosed = enclosedAt(edges, this.guide.indexAt(base + distance));
+        const at = sample(this.guide.frameAt(base + distance));
+        if (section) at.enclosed = enclosedAt(this.guide, base + distance);
         return at;
       },
       ...(jump && { jump: { piece, length, at: (p) => sample(this.guide.pathAt(piece, p)) } }),
       backwards: !forward,
-      ...(edges && !held && { section: crossSection(edges, guide) }),
+      ...(section && { section }),
     };
   }
 

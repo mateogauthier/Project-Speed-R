@@ -4,7 +4,8 @@
 /*
  * The original's road edge (handling/edge.ts, docs/executable/road-edges.md) on its own: no
  * physics engine, the wheel hits, road contacts and the road's cross-section made by hand on a
- * straight road along −Z whose edges are 10 m either side of the line (edge 1 on the right, +x).
+ * straight road along −Z whose edges are 10 m either side of the line, in the original's track
+ * frame: x = up × direction (the left), so edge 1 lies at x = −10, on the right (world +X).
  * The car isn't integrated: each test sets its pose and velocity and looks at the state and the
  * forces of one tick, or of one edge function called on its own.
  */
@@ -53,16 +54,19 @@ const idle: HandlingInput = { throttle: 0, steering: 0, strafe: 0, boost: false,
 
 function section(up = new THREE.Vector3(0, 1, 0)): CrossSection {
   const forward = new THREE.Vector3(0, 0, -1);
-  const x = new THREE.Vector3().crossVectors(forward, up).normalize();
+  const x = new THREE.Vector3().crossVectors(up, forward).normalize();
   return {
     origin: new THREE.Vector3(),
     x,
     y: up.clone(),
-    z: new THREE.Vector3().crossVectors(x, up),
-    edge1: new THREE.Vector3(HALF_WIDTH, 0, 0),
-    edge7: new THREE.Vector3(-HALF_WIDTH, 0, 0),
+    z: forward,
+    edge1: new THREE.Vector3(-HALF_WIDTH, 0, 0),
+    edge7: new THREE.Vector3(HALF_WIDTH, 0, 0),
   };
 }
+
+/** The catch's margin (`0x005ebf34`): each limit lies twice this inside its edge point. */
+const CATCH_INSET = 2 * 0.35;
 
 function track(up = new THREE.Vector3(0, 1, 0)): TrackFrame {
   const at = (z: number) => ({
@@ -215,13 +219,13 @@ describe("the edge lock (0x004d9cd0, 0x004da120)", () => {
     expect(car.st.edgesArmed).toBe(false);
   });
 
-  it("pulls the car to a line 0.7 beyond edge 1 at the capsules' height, and levels it", () => {
+  it("pulls the car to a line 0.7 inside edge 1 at the capsules' height, and levels it", () => {
     const car = new Car(9);
     car.lock();
     car.position.set(5, 0.5, 0);
     car.read();
     lockSpring(car.h);
-    const target = HALF_WIDTH + 0.7;
+    const target = HALF_WIDTH - 0.7;
     expect(car.h.body.force.x).toBeCloseTo(20000 * (target - 5));
     expect(car.st.health).toBeLessThan(1);
 
@@ -236,7 +240,7 @@ describe("the edge lock (0x004d9cd0, 0x004da120)", () => {
   it("ends the lock without a cooldown when the car is far from the line or slow", () => {
     const far = new Car(9);
     far.lock();
-    far.position.x = -0.5;
+    far.position.x = -1.5;
     far.read();
     lockSpring(far.h);
     expect(far.st.edgeLock).toBe(false);
@@ -305,7 +309,7 @@ describe("the edge catch (0x004df420)", () => {
     car.velocity.set(5, 0, -40);
     car.tick(onRoad(1));
     expect(car.st.edgeCaught).toBe(true);
-    expect(car.h.body.newPosition!.x).toBeCloseTo(HALF_WIDTH);
+    expect(car.h.body.newPosition!.x).toBeCloseTo(HALF_WIDTH - CATCH_INSET);
     car.read();
     edgeCatch(car.h);
     expect(car.h.body.force.x).toBeCloseTo((-m * 5) / DT);

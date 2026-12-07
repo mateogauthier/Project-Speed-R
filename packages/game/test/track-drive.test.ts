@@ -5,7 +5,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildTrackProfile,
   decodePhysics,
+  decodeProfileSplines,
   decodeTrackLayout,
   parseGameSettings,
   parsePhysicsResources,
@@ -21,8 +23,7 @@ import {
   gridSlot,
   Race,
   loadRapier,
-  MEASURED_EDGE_U,
-  measureRoadEdges,
+  profileSection,
   roadSurface,
   sceneryFromResources,
   Simulation,
@@ -53,6 +54,19 @@ function trackScenery(track: string) {
 const layout = (track: string) =>
   decodeTrackLayout(parseXds(readFileSync(resolve(PS2, `tracks/${track}/${track}.xds`))));
 
+/** The road profiles, built as the extractor builds `game/profiles.json`. */
+function profiles() {
+  const tolerance = Number(
+    parseGameSettings(readFileSync(resolve(PS2, "game/roadbuilder_settings.xml"), "latin1"))[
+      "profile_tangent_variance_deg_lod0"
+    ],
+  );
+  const splines = decodeProfileSplines(
+    parseXds(readFileSync(resolve(PS2, "game/profile_dictionary.xds"))),
+  );
+  return new Map([...splines].map(([name, s]) => [name, buildTrackProfile(s, tolerance)]));
+}
+
 describe.skipIf(!hasData)("track guides from the PS2 data", () => {
   it("builds a closed, smooth guide for every layout", () => {
     for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
@@ -77,7 +91,11 @@ describe.skipIf(!hasData)("track guides from the PS2 data", () => {
           );
         }
         expect(maxGap, `${track} ${variant}`).toBeLessThan(40);
-        expect(maxTurn, `${track} ${variant}`).toBeLessThan(0.6);
+        // The samples carry the spline's own tangent (before, a chord over two intervals, which
+        // smoothed it): on Fuji's sharpest crest (t03 medium and long) the frame's direction turns
+        // 0.6 rad within 4 m, and two samples there differ by 0.65 rad. A wrong branch or a piece
+        // turned round would show as a turn far above that.
+        expect(maxTurn, `${track} ${variant}`).toBeLessThan(0.7);
         expect(guide.length).toBeGreaterThan(3000);
       }
     }
@@ -136,92 +154,88 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
   });
 });
 
-describe.skipIf(!hasData || !existsSync(ROAD))("road edges from the baked road meshes", () => {
-  it("finds the edges of the road along most of every layout, and its u", async () => {
-    const rapier = await loadRapier();
-    for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
-      for (const variant of ["short", "medium", "long"]) {
-        const road = resolve(ROOT, `extracted/assets/tracks/${track}/geo/fwd_${variant}.glb`);
-        const world = createTrackWorld(rapier, [glbTriangles(readFileSync(road))]);
-        world.step();
-        const guide = TrackGuide.fromLayout(layout(track), variant);
-        const edges = measureRoadEdges(rapier, world, guide);
-        const widths = guide.samples
-          .map((_, i) => {
-            const l = edges.left[i];
-            const r = edges.right[i];
-            return l && r ? l.point.distanceTo(r.point) : NaN;
-          })
-          .filter(Number.isFinite)
-          .sort((a, b) => a - b);
-        const label = `${track} ${variant}`;
-        // Tubes, corkscrews and jumps have no edges; everything else should.
-        expect(widths.length / guide.samples.length, label).toBeGreaterThan(0.75);
-        // The standard road is 22.6 m wide (the start grid spans it exactly).
-        expect(widths[widths.length >> 1], label).toBeCloseTo(22.6, 0);
-
-        // The road's u from its texture (road-u.ts): 1 in the middle, the same value just inside
-        // every edge, and below 1 on the right of the driving direction on pieces driven
-        // forwards, above 1 on pieces driven backwards (where the original inverts the side).
-        const surface = roadSurface(world)!;
-        const ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
-        /** u on the road surface 0.1 m inside an edge (the measured point lies on its outer side). */
-        const inside = (e: {
-          point: THREE.Vector3;
-          outward: THREE.Vector3;
-          normal: THREE.Vector3;
-        }) => {
-          const p = e.point.clone().addScaledVector(e.outward, -0.1).addScaledVector(e.normal, 2);
-          ray.origin = p;
-          ray.dir = e.normal.clone().negate();
-          const hit = world.castRay(ray, 4, true);
-          return hit ? surface.at(p.addScaledVector(e.normal, -hit.timeOfImpact)) : null;
-        };
-        const middle: number[] = [];
-        const edge: number[] = [];
-        const rightLow: Record<string, [number, number]> = { forward: [0, 0], backward: [0, 0] };
-        guide.samples.forEach((sample, i) => {
-          const l = edges.left[i];
-          const r = edges.right[i];
-          if (!l || !r) return;
-          const um = surface.at(l.point.clone().lerp(r.point, 0.5), 0.5);
-          const ur = inside(r);
-          const ul = inside(l);
-          if (um !== null) middle.push(um);
-          if (ur === null || ul === null) return;
-          edge.push(ur > 1 ? 2 - ur : ur, ul > 1 ? 2 - ul : ul);
-          const count = rightLow[guide.pieces[sample.piece]!.forward ? "forward" : "backward"]!;
-          count[ur < ul ? 0 : 1]!++;
-        });
-        const median = (xs: number[]) => xs.sort((a, b) => a - b)[xs.length >> 1]!;
-        expect(median(middle), label).toBeCloseTo(1, 1);
-        expect(median(edge), label).toBeCloseTo(MEASURED_EDGE_U, 1);
-        const [fl, fh] = rightLow.forward!;
-        // Most, not all: up to 10 % of a layout (t03 medium) disagrees; not explained yet.
-        expect(fl / (fl + fh), label).toBeGreaterThan(0.85);
-        const [bl, bh] = rightLow.backward!;
-        if (bl + bh > 0) expect(bh / (bl + bh), label).toBeGreaterThan(0.85);
-        world.free();
+describe.skipIf(!hasData || !existsSync(ROAD))(
+  "the track frame and the profiles on the baked roads",
+  () => {
+    it("puts the rolled up, the edges and u on the road of every layout", async () => {
+      const rapier = await loadRapier();
+      const byName = profiles();
+      for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
+        const data = layout(track);
+        for (const variant of ["short", "medium", "long"]) {
+          const road = resolve(ROOT, `extracted/assets/tracks/${track}/geo/fwd_${variant}.glb`);
+          const world = createTrackWorld(rapier, [glbTriangles(readFileSync(road))]);
+          world.step();
+          const surface = roadSurface(world)!;
+          const guide = TrackGuide.fromLayout(data, variant, byName);
+          const ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+          /** The road along −up from `above` m above `p` (within twice that), or null. */
+          const below = (p: THREE.Vector3, up: THREE.Vector3, above = 1) => {
+            ray.origin = p.clone().addScaledVector(up, above);
+            ray.dir = up.clone().negate();
+            const hit = world.castRayAndGetNormal(ray, 2 * above, true);
+            return hit
+              ? {
+                  point: p.clone().addScaledVector(up, above - hit.timeOfImpact),
+                  normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z),
+                }
+              : null;
+          };
+          const angles: number[] = [];
+          let samples = 0;
+          let edgesOnRoad = 0;
+          const uError: number[] = [];
+          for (let d = 0; d < guide.length; d += 4) {
+            if (guide.pieces[guide.pieceAt(d)]!.jump) continue;
+            const f = guide.frameAt(d);
+            const up = new THREE.Vector3(...f.up);
+            samples++;
+            const hit = below(new THREE.Vector3(...f.position), up);
+            if (hit) {
+              const angle = (up.angleTo(hit.normal) * 180) / Math.PI;
+              angles.push(Math.min(angle, 180 - angle));
+            }
+            const section = profileSection(guide, d)!;
+            const point = (x: number, y: number) =>
+              section.origin.clone().addScaledVector(section.x, x).addScaledVector(section.y, y);
+            // 0.3 m inside each edge point: road at the edge's height.
+            const e1 = section.edge1!;
+            const e7 = section.edge7!;
+            if (below(point(e1.x + 0.3, e1.y), up) && below(point(e7.x - 0.3, e7.y), up)) {
+              edgesOnRoad++;
+            }
+            // u from the profile against the road texture's (road-u.ts), halfway to edge 1.
+            // From the edges' height down: the road rises towards them in half-pipes.
+            const across = below(point(e1.x / 2, e1.y / 2), up, Math.abs(e1.y) / 2 + 1);
+            const textureU = across && surface.at(across.point, 0.5);
+            if (across && textureU != null) {
+              uError.push(Math.abs(section.u!(across.point)! - textureU));
+            }
+          }
+          const label = `${track} ${variant}`;
+          const p99 = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length * 0.99)]!;
+          // The rolled up meets the road square (17° at worst, on t06 long; 2026-12-07).
+          expect(angles.length / samples, label).toBeGreaterThan(0.99);
+          expect(p99(angles), label).toBeLessThan(10);
+          expect(Math.max(...angles), label).toBeLessThan(20);
+          // The profile's edges lie on the road's edges, and its u is the texture's, mirrored.
+          expect(edgesOnRoad / samples, label).toBeGreaterThan(0.95);
+          expect(uError.length / samples, label).toBeGreaterThan(0.9);
+          expect(p99(uError), label).toBeLessThan(0.05);
+          world.free();
+        }
       }
-    }
-  }, 120_000);
-});
+    }, 120_000);
+  },
+);
 
 describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
   /**
    * Layouts not expected to finish yet: none since the original's road edge (2026-12-07). Onuris
-   * medium used to fail: the track frame's up is the spline's, which doesn't turn with the
-   * corkscrew, and cars fell off it (docs/gameplay/vehicle-physics.md, "Track up").
+   * medium used to fail when the track frame's up was the spline's, which doesn't turn with the
+   * corkscrew; the original's rolled frame does (docs/executable/track-frame.md).
    */
   const KNOWN_UNFINISHED = new Set<string>();
-  /**
-   * Layouts where a car may be put back many times. Fuji long: a car that falls out of the
-   * inverted stretch near 16,560 m is put back at rest at 16,635 m, on a section banked almost
-   * vertical, and can slide off again several times. Whether it falls at all is chaotic: with the
-   * same code, moving one car 1–10 mm at the start changes it (docs/executable/road-edges.md,
-   * "In the prototype"). To be fixed with the original's respawn, not by tuning the edge.
-   */
-  const RESPAWN_LOOPS = new Set(["t03 long"]);
 
   it("races two cars from the grid to the finish on every layout", async () => {
     const rapier = await loadRapier();
@@ -232,20 +246,18 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
     const stuck = stuckSettings(
       parseGameSettings(readFileSync(resolve(PS2, "game/ai_settings_class1_class1.xml"), "utf8")),
     );
+    const byName = profiles();
     for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
       const scenery = trackScenery(track);
       for (const variant of ["short", "medium", "long"]) {
         const road = resolve(ROOT, `extracted/assets/tracks/${track}/geo/fwd_${variant}.glb`);
         const world = createTrackWorld(rapier, [glbTriangles(readFileSync(road))], scenery);
-        const guide = TrackGuide.fromLayout(layout(track), variant);
-        world.step(); // builds the query structures for measuring the edges
-        const edges = measureRoadEdges(rapier, world, guide);
+        const guide = TrackGuide.fromLayout(layout(track), variant, byName);
         const cars = [0, 1].map((slot) => {
           const { index, lateral } = gridSlot(guide, slot);
           return new Vehicle(rapier, world, settings, guide, {
             startIndex: index,
             startLateral: lateral,
-            edges,
           });
         });
         const sim = new Simulation(world, cars);
@@ -262,7 +274,7 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
         expect(race.phase, label).toBe("finished");
         // The simple line follower still loses the road now and then (mostly short jump
         // landings, where the road edges don't apply); each time it's put back.
-        const most = RESPAWN_LOOPS.has(label) ? 60 : 12;
+        const most = 12;
         for (const car of cars) expect(car.state.respawns, label).toBeLessThan(most);
       }
     }

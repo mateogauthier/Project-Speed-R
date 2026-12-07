@@ -33,6 +33,7 @@ import {
   type AssetManifest,
   type PhysicsObject,
   type TrackLayout,
+  type TrackProfile,
   type VehicleCameraConfig,
 } from "@speed-r/formats";
 import {
@@ -42,7 +43,6 @@ import {
   formatRaceTime,
   gridSlot,
   loadRapier,
-  measureRoadEdges,
   physicsFromJson,
   Race,
   sceneryFromResources,
@@ -253,20 +253,24 @@ async function start(setup: Setup): Promise<void> {
     const physicsFiles = manifest.entries
       .filter((e) => e.path.startsWith(`${dir}/physics/`) && e.path.endsWith(".physics.json"))
       .map((e) => e.path);
-    const [rapier, layout, road, env, physics, resources, settings, carModel] = await Promise.all([
-      loadRapier(),
-      json<TrackLayout>(`${dir}/layout.json`),
-      loadModel(`${dir}/geo/fwd_${setup.layout}.glb`),
-      environment ? loadModel(environment) : Promise.resolve(new THREE.Group()),
-      Promise.all(
-        physicsFiles.map(
-          async (p) => [physicsFileKey(p), physicsFromJson(await json<PhysicsObject>(p))] as const,
+    const [rapier, layout, profiles, road, env, physics, resources, settings, carModel] =
+      await Promise.all([
+        loadRapier(),
+        json<TrackLayout>(`${dir}/layout.json`),
+        // The road profiles: the edges, u and the respawn slots (null if the extraction failed).
+        json<Record<string, TrackProfile> | null>("game/profiles.json").catch(() => null),
+        loadModel(`${dir}/geo/fwd_${setup.layout}.glb`),
+        environment ? loadModel(environment) : Promise.resolve(new THREE.Group()),
+        Promise.all(
+          physicsFiles.map(
+            async (p) =>
+              [physicsFileKey(p), physicsFromJson(await json<PhysicsObject>(p))] as const,
+          ),
         ),
-      ),
-      text(`${dir}/physics_resources.xml`),
-      text(car.settings),
-      loadModel(car.model),
-    ]);
+        text(`${dir}/physics_resources.xml`),
+        text(car.settings),
+        loadModel(car.model),
+      ]);
 
     status.textContent = "Building collision…";
     await nextFrame();
@@ -279,11 +283,7 @@ async function start(setup: Setup): Promise<void> {
     const scenery = sceneryFromResources(parsePhysicsResources(resources), new Map(physics));
     const physicsWorld = createTrackWorld(rapier, roadMeshes, scenery);
 
-    const guide = TrackGuide.fromLayout(layout, setup.layout);
-    status.textContent = "Measuring the road…";
-    await nextFrame();
-    physicsWorld.step(); // builds the query structures; nothing moves yet
-    const edges = measureRoadEdges(rapier, physicsWorld, guide);
+    const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
     // From pole position on the grid, or (debugging) from `at` metres along the lap.
     const start = startAt
       ? {
@@ -298,7 +298,6 @@ async function start(setup: Setup): Promise<void> {
       carClass: setup.carClass,
       startIndex: start.index,
       startLateral: start.lateral,
-      edges,
     });
     // The original draws the model at the car's `magical_scale`.
     carModel.scale.setScalar(vehicle.modelScale);

@@ -5,9 +5,10 @@
  * The position across the road, `u`, of a point on the baked road mesh. The original gets it from
  * the road's cross-section profile through its collision geom (`SRTrackSplineGeom`, see
  * docs/executable/road-edges.md): 0 to 2 around the closed profile, 1 in the middle of the
- * driving surface. The profiles aren't decoded, but the road mesh keeps each vertex's texture U,
+ * driving surface. The profiles give it (profile-section.ts); this is the fallback where a guide
+ * has none, and a cross-check: the road mesh keeps each vertex's texture U,
  * which runs 0 to 2 around the same profile (docs/formats/trk.md, "UV mapping"). Checked on every
- * layout: U is 1.00 on the driving line and 0.19 / 1.81 just inside the measured edges.
+ * layout: U is 1.00 on the driving line and 0.19 / 1.81 just inside the road's edges.
  *
  * Rapier 0.12 reports no triangle with a ray hit (its `featureId` is always 0 on a triangle
  * mesh), so the triangle under a point is found here, in a grid of the road's triangles.
@@ -30,11 +31,8 @@ const EXPORTED_U_SCALE = 0.5;
 
 /**
  * The profile's `u` from an exported texture U. The texture runs the other way round the profile
- * from the original's `u` (ours, deduced): on a piece driven forwards the texture's U is below 1
- * on the left of the driving direction, while the original's edge catch, edge impact, edge lock
- * and exit push only agree with each other if `u` is below 1 on the right (the side of profile
- * vertex 1, along the track frame's first axis, `forward × up`). One mirror here keeps all four
- * consistent; docs/executable/road-edges.md, "In the prototype".
+ * from the original's `u`: on every layout the decoded profiles' `u` is 2 − the texture's U
+ * (docs/formats/track-profiles.md, "How pieces use the keys").
  */
 export const profileU = (exportedU: number): number => 2 - exportedU / EXPORTED_U_SCALE;
 

@@ -2,10 +2,15 @@
 // Copyright (c) 2026 Project Speed-R contributors
 
 import {
-  evaluateSpline,
   layoutPath,
+  pieceFrame,
+  sortedKeys,
+  splineCursor,
+  type SplineCursor,
   type SplinePoint,
   type TrackLayout,
+  type TrackProfile,
+  type TrackProfileKey,
   type Vec3,
 } from "@speed-r/formats";
 
@@ -13,12 +18,24 @@ export interface GuideSample {
   position: Vec3;
   /** Unit driving direction. */
   forward: Vec3;
-  /** Unit road up vector (banking, loops). */
+  /** Unit up of the track frame: the spline's up turned by the profile keys' roll. */
   up: Vec3;
   /** Distance from the start of the lap. */
   distance: number;
   /** Index of the layout piece this sample is on, in `TrackGuide.pieces`. */
   piece: number;
+}
+
+/** What the original's track frame needs of a piece (docs/executable/track-frame.md). */
+export interface PieceFrameData {
+  /** The piece's type: split and join pieces share keys between branches. */
+  type: string;
+  /** The spline (branch) the layout drives. */
+  branch: number;
+  /** The piece's profile keys in t order. */
+  keys: readonly TrackProfileKey[];
+  /** The branch's spline prepared for arc-length evaluation. */
+  cursor: SplineCursor;
 }
 
 /** One layout piece of the guide, in driving order. */
@@ -32,6 +49,35 @@ export interface GuidePiece {
   /** The piece's spline (the branch the layout uses), and whether it's driven from t = 0 to 1. */
   spline: readonly SplinePoint[];
   forward: boolean;
+  /** The piece's track-frame data; absent on a guide built from points. */
+  frame?: PieceFrameData;
+}
+
+/**
+ * A piece as given to the guide: optionally with the sample indices of its t = 0 and t = 1 points
+ * (`last` may be the sample count: the lap's end). By default a piece runs from its first sample
+ * to the next piece's first sample.
+ */
+export type GuidePieceInput = Omit<GuidePiece, "start" | "length"> & {
+  first?: number;
+  last?: number;
+};
+
+/** A point of the track with the original's full frame. */
+export interface GuideFrame {
+  position: Vec3;
+  /** Unit driving direction. */
+  forward: Vec3;
+  /** Unit rolled up. */
+  up: Vec3;
+  /** Unit up × forward: the track's left (the original frame's row 0). */
+  left: Vec3;
+}
+
+/** Where a lap distance falls: the layout piece and the driving fraction along it (0..1). */
+export interface GuidePlace {
+  piece: number;
+  t: number;
 }
 
 /** A point of a piece's path with its frame. */
@@ -39,7 +85,7 @@ export interface PathPoint {
   position: Vec3;
   /** Unit tangent in the driving direction. */
   forward: Vec3;
-  /** Unit up, interpolated between the spline's points. */
+  /** Unit up of the track frame. */
   up: Vec3;
 }
 
@@ -57,10 +103,16 @@ export interface GuideQuery {
   fraction: number;
 }
 
+/** Guide samples per control interval of a piece's spline (ours), spaced by arc length. */
 const SEGMENTS = 12;
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
 const lerp = (a: Vec3, b: Vec3, f: number): Vec3 => [
   a[0] + (b[0] - a[0]) * f,
   a[1] + (b[1] - a[1]) * f,
@@ -71,78 +123,133 @@ function normalize(v: Vec3): Vec3 {
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 
+/** The original's frame of a piece at driving fraction `t` (`0x004693d0`). */
+function frameOf(frame: PieceFrameData, t: number, reversed: boolean): GuideFrame {
+  const rows = pieceFrame(frame, frame.keys, frame.cursor, frame.branch, t, reversed);
+  return { position: rows.position, forward: rows.forward, up: rows.up, left: rows.left };
+}
+
 /**
  * The driving line of one layout variant as a closed polyline with up vectors: used to spawn and
- * respawn cars, to pull airborne cars back towards the road and to measure lap progress.
+ * respawn cars, to pull airborne cars back towards the road and to measure lap progress. Built
+ * from a layout, it also gives the original's track frame at any distance (`frameAt`).
  */
 export class TrackGuide {
   readonly samples: GuideSample[];
   readonly length: number;
   /** The layout's pieces in driving order (a single unnamed piece for a guide built from points). */
   readonly pieces: GuidePiece[];
+  /** The road profiles by name (`game/profiles.json`), when the guide was given them. */
+  readonly profiles?: ReadonlyMap<string, TrackProfile>;
 
-  constructor(samples: GuideSample[], pieces?: Omit<GuidePiece, "start" | "length">[]) {
+  constructor(
+    samples: GuideSample[],
+    pieces?: GuidePieceInput[],
+    profiles?: ReadonlyMap<string, TrackProfile>,
+  ) {
     if (samples.length < 3) throw new Error("track guide needs at least 3 samples");
     this.samples = samples;
     const last = samples[samples.length - 1]!;
     this.length = last.distance + Math.hypot(...sub(samples[0]!.position, last.position));
-    const parts = pieces ?? [{ name: "", jump: false, spline: [], forward: true }];
-    const starts = parts.map((_, k) => samples.find((s) => s.piece === k)?.distance ?? 0);
-    this.pieces = parts.map((p, k) => {
-      const end = k + 1 < parts.length ? starts[k + 1]! : this.length;
-      return { ...p, start: starts[k]!, length: end - starts[k]! };
+    const parts: GuidePieceInput[] = pieces ?? [
+      { name: "", jump: false, spline: [], forward: true },
+    ];
+    const distanceOf = (i: number) => (i < samples.length ? samples[i]!.distance : this.length);
+    const firsts = parts.map((p, k) => {
+      const i = p.first ?? samples.findIndex((s) => s.piece === k);
+      return i < 0 ? 0 : distanceOf(i);
     });
+    this.pieces = parts.map(({ first: _first, last, ...p }, k) => {
+      const end =
+        last !== undefined ? distanceOf(last) : k + 1 < parts.length ? firsts[k + 1]! : this.length;
+      const start = firsts[k]!;
+      // A piece given with its spline but no keys still has the spline's frame, without roll.
+      const frame =
+        p.frame ??
+        (p.spline.length >= 2
+          ? { type: "none", branch: 0, keys: [], cursor: splineCursor(p.spline) }
+          : undefined);
+      return { ...p, start, length: end - start, ...(frame && { frame }) };
+    });
+    if (profiles) this.profiles = profiles;
   }
 
-  /** Builds the guide for a layout variant (`short`, `medium`, `long`). */
-  static fromLayout(track: TrackLayout, variant: string): TrackGuide {
-    const points: { position: Vec3; up: Vec3; piece: number }[] = [];
-    const pieces: Omit<GuidePiece, "start" | "length">[] = [];
+  /**
+   * Builds the guide for a layout variant (`short`, `medium`, `long`), sampled from the original's
+   * track frame (docs/executable/track-frame.md): points along each spline by arc length, with the
+   * spline's up turned by the roll of the piece's profile keys. `profiles` (by name, from
+   * `game/profiles.json`) gives the road's cross-sections to the edge code and the respawn.
+   */
+  static fromLayout(
+    track: TrackLayout,
+    variant: string,
+    profiles?: ReadonlyMap<string, TrackProfile> | Record<string, TrackProfile>,
+  ): TrackGuide {
+    const points: { position: Vec3; up: Vec3; forward: Vec3; piece: number }[] = [];
+    const pieces: GuidePieceInput[] = [];
     for (const step of layoutPath(track, variant).steps) {
       const piece = track.pieces.find((p) => p.name === step.piece);
       const spline = piece?.splines[step.spline];
       if (!spline || spline.length < 2) throw new Error(`guide: missing spline for ${step.piece}`);
       const index = pieces.length;
-      pieces.push({ name: step.piece, jump: piece!.jump, spline, forward: step.forward });
-      const part: { position: Vec3; up: Vec3; piece: number }[] = [];
-      for (let i = 0; i < spline.length - 1; i++) {
-        const a = spline[i]!;
-        const b = spline[i + 1]!;
-        for (let s = 0; s < SEGMENTS; s++) {
-          const f = s / SEGMENTS;
-          part.push({
-            position: evaluateSpline(spline, a.t + (b.t - a.t) * f),
-            up: normalize(lerp(a.up, b.up, f)),
-            piece: index,
-          });
-        }
+      const frame: PieceFrameData = {
+        type: piece!.type,
+        branch: step.spline,
+        keys: sortedKeys(piece!),
+        cursor: splineCursor(spline),
+      };
+      const input: GuidePieceInput = {
+        name: step.piece,
+        jump: piece!.jump,
+        spline,
+        forward: step.forward,
+        frame,
+      };
+      pieces.push(input);
+      const n = SEGMENTS * (spline.length - 1);
+      const part: { position: Vec3; up: Vec3; forward: Vec3; piece: number }[] = [];
+      for (let i = 0; i <= n; i++) {
+        const f = frameOf(frame, i / n, !step.forward);
+        part.push({ position: f.position, up: f.up, forward: f.forward, piece: index });
       }
-      const end = spline[spline.length - 1]!;
-      part.push({ position: [...end.position], up: normalize(end.up), piece: index });
-      if (!step.forward) part.reverse();
       // Consecutive pieces share their end points; drop the duplicate (it stays with the
-      // previous piece).
+      // previous piece, and this piece's t = 0 is that sample).
+      input.first = points.length;
       if (
         points.length &&
         Math.hypot(...sub(points[points.length - 1]!.position, part[0]!.position)) < 0.5
       ) {
         part.shift();
+        input.first--;
       }
       points.push(...part);
+      input.last = points.length - 1;
     }
     const first = points[0]!;
     const lastPoint = points[points.length - 1]!;
-    if (Math.hypot(...sub(first.position, lastPoint.position)) < 0.5) points.pop();
-    return TrackGuide.fromPoints(points, pieces);
+    if (Math.hypot(...sub(first.position, lastPoint.position)) < 0.5) {
+      // The lap closes on the first piece's t = 0: the last piece ends at the lap's end.
+      points.pop();
+      pieces[pieces.length - 1]!.last = points.length;
+    }
+    const byName =
+      profiles instanceof Map
+        ? profiles
+        : profiles
+          ? new Map(Object.entries(profiles as Record<string, TrackProfile>))
+          : undefined;
+    return TrackGuide.fromPoints(points, pieces, byName);
   }
 
   /**
    * Builds a guide from a closed loop of points (the last point connects back to the first),
-   * optionally split into `pieces` by each point's `piece` index.
+   * optionally split into `pieces` by each point's `piece` index. Points without a `forward` take
+   * it from their neighbours, with the up made square to it.
    */
   static fromPoints(
-    points: readonly { position: Vec3; up: Vec3; piece?: number }[],
-    pieces?: Omit<GuidePiece, "start" | "length">[],
+    points: readonly { position: Vec3; up: Vec3; forward?: Vec3; piece?: number }[],
+    pieces?: GuidePieceInput[],
+    profiles?: ReadonlyMap<string, TrackProfile>,
   ): TrackGuide {
     let distance = 0;
     return new TrackGuide(
@@ -150,12 +257,14 @@ export class TrackGuide {
         const next = points[(i + 1) % points.length]!;
         const prev = points[(i - 1 + points.length) % points.length]!;
         if (i > 0) distance += Math.hypot(...sub(p.position, prev.position));
-        const forward = normalize(sub(next.position, prev.position));
-        // Make up orthogonal to forward.
+        const forward = p.forward
+          ? normalize(p.forward)
+          : normalize(sub(next.position, prev.position));
         const up = normalize(sub(p.up, forward.map((c) => c * dot(p.up, forward)) as Vec3));
         return { position: [...p.position], forward, up, distance, piece: p.piece ?? 0 };
       }),
       pieces,
+      profiles,
     );
   }
 
@@ -164,31 +273,50 @@ export class TrackGuide {
     return this.samples[this.indexAt(distance)]!.piece;
   }
 
+  /** The layout piece and driving fraction at lap distance `distance` (wrapped). */
+  place(distance: number): GuidePlace {
+    const d = ((distance % this.length) + this.length) % this.length;
+    let piece = this.pieceAt(d);
+    // A piece's t = 0 can be the previous piece's last sample (shared end points): past it, the
+    // distance is on the next piece.
+    const next = this.pieces[piece + 1];
+    if (next && d >= next.start) piece++;
+    const { start, length } = this.pieces[piece]!;
+    // Ours: the guide's distance along a piece stands in for the original's track follower, whose
+    // own update (`0x003ec9c0`, `0x003ecc90`) isn't read; the share of the piece's length along
+    // the guide stands in for its arc fraction.
+    const t = length > 0 ? Math.max(0, Math.min(1, (d - start) / length)) : 0;
+    return { piece, t };
+  }
+
+  /**
+   * The original's track frame at lap distance `distance` (`0x004693d0`), through the piece and
+   * its fraction, not the polyline. A guide built from points has no frames: its polyline stands
+   * in.
+   */
+  frameAt(distance: number): GuideFrame {
+    const { piece, t } = this.place(distance);
+    return this.pieceFrameAt(piece, t);
+  }
+
+  /** The track frame of layout piece `piece` at driving fraction `t`. */
+  pieceFrameAt(piece: number, t: number): GuideFrame {
+    const p = this.pieces[piece]!;
+    if (!p.frame) {
+      const at = this.at(p.start + t * p.length);
+      return { ...at, left: normalize(cross(at.up, at.forward)) };
+    }
+    return frameOf(p.frame, t, !p.forward);
+  }
+
   /**
    * A point of piece `piece`'s own spline at progress `p` (0 at the piece's start in the driving
-   * direction, 1 at its end), as the original samples a jump's path (`0x0046a520`, `0x0046a640`):
-   * the spline's parameter, reversed with its tangent for a piece driven backwards.
+   * direction, 1 at its end), as the original samples a jump's path (`0x0046a520`, `0x0046a640`),
+   * with the track frame there.
    */
   pathAt(piece: number, p: number): PathPoint {
-    const { spline, forward, start, length } = this.pieces[piece]!;
-    // A guide built from points has no splines: its own polyline stands in.
-    if (spline.length < 2) return this.at(start + p * length);
-    const t = Math.max(0, Math.min(1, forward ? p : 1 - p));
-    const h = 1e-3;
-    const a = evaluateSpline(spline, Math.max(0, t - h));
-    const b = evaluateSpline(spline, Math.min(1, t + h));
-    const tangent = normalize(forward ? sub(b, a) : sub(a, b));
-    // The up of the spline's points, interpolated by the parameter.
-    let i = 0;
-    while (i < spline.length - 2 && spline[i + 1]!.t < t) i++;
-    const s0 = spline[i]!;
-    const s1 = spline[i + 1]!;
-    const f = s1.t > s0.t ? Math.max(0, Math.min(1, (t - s0.t) / (s1.t - s0.t))) : 0;
-    return {
-      position: evaluateSpline(spline, t),
-      forward: tangent,
-      up: normalize(lerp(s0.up, s1.up, f)),
-    };
+    const { position, forward, up } = this.pieceFrameAt(piece, Math.max(0, Math.min(1, p)));
+    return { position, forward, up };
   }
 
   /** Index of the last sample at or before lap distance `distance` (wrapped). */

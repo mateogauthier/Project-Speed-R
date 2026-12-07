@@ -18,6 +18,7 @@ import {
 import { nifToGltf, type NifToGltfOptions, type TextureOverride } from "./nif-to-gltf.ts";
 import { WII_ZIP_PREFIX, type WiiUpgradeLayer } from "./wii-upgrade.ts";
 import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
+import { trackProfilesJson } from "./track-profiles.ts";
 import { physicsDebugGlb } from "./physics-debug.ts";
 import {
   nifTextureToPng,
@@ -26,6 +27,9 @@ import {
   trackMaterials,
   type RoadTextureRole,
 } from "./track-materials.ts";
+
+/** The road profiles, written as `game/profiles.json` too. */
+const PROFILE_DICTIONARY = "game/profile_dictionary.xds";
 
 /** Serial number of the supported PS2 disc (NTSC-U, v1.02). */
 export const PS2_SERIAL = "SLUS_218.12";
@@ -192,6 +196,28 @@ export async function extractPs2(
           if (out.warning) item.warnings = [out.warning];
           manifest.entries.push(item);
         }
+      }
+      if (relative.toLowerCase() === PROFILE_DICTIONARY) {
+        // The road profiles, built as the game builds them (docs/formats/track-profiles.md).
+        const item: AssetManifestEntry = {
+          path: "game/profiles.json",
+          source: entry.path,
+          kind: "data",
+          bytes: 0,
+        };
+        let out: Uint8Array;
+        try {
+          const settings = await readZip("game/roadbuilder_settings.xml");
+          out = json(
+            trackProfilesJson(data, settings && new TextDecoder("latin1").decode(settings)),
+          );
+        } catch (err) {
+          out = json(null);
+          item.warnings = [`profiles: ${(err as Error).message}`];
+        }
+        await options.write(item.path, out);
+        item.bytes = out.byteLength;
+        manifest.entries.push(item);
       }
     }
   }

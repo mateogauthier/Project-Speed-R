@@ -18,6 +18,7 @@ export class Simulation {
     readonly vehicles: Vehicle[],
   ) {
     world.timestep = STEP;
+    for (const v of vehicles) v.peers = vehicles;
   }
 
   /**

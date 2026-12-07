@@ -7,4 +7,5 @@ export * from "./ps2.ts";
 export * from "./track-materials.ts";
 export * from "./discs.ts";
 export * from "./track-layout.ts";
+export * from "./track-profiles.ts";
 export * from "./physics-debug.ts";

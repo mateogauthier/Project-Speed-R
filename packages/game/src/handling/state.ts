@@ -36,10 +36,11 @@ export interface RoadContact {
 export const MAX_ROAD_CONTACTS = 8;
 
 /**
- * The road's cross-section at the car (`0x004dac50`): the track frame `+0x200` (axes x across,
- * y up and z back along the track, and its origin) and the two profile vertices the original
- * treats as the edges, in the frame's axes: vertex 1 (`+0x2c0`) on the +x side and vertex 7
- * (`+0x2cc`) on the other. Null where the side has no edge.
+ * The road's cross-section at the car (`0x004dac50`): the track frame `+0x200` (its rows: x =
+ * up × direction, the track's left; y the rolled up; z the direction; and its origin, the track
+ * point) and the two profile points the original treats as the edges, in the frame's axes:
+ * point 1 (`+0x2c0`, on the −x side, the right) and point 7 (`+0x2cc`, the left). Null where the
+ * profile has no such point.
  */
 export interface CrossSection {
   origin: THREE.Vector3;
@@ -48,6 +49,8 @@ export interface CrossSection {
   z: THREE.Vector3;
   edge1: THREE.Vector3 | null;
   edge7: THREE.Vector3 | null;
+  /** The profile's `u` at a world point near the section (`SRTrackSplineGeom`), if known. */
+  u?: (point: THREE.Vector3) => number | null;
 }
 
 /** A point of the track's driving line with its frame. */

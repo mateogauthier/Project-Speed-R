@@ -97,6 +97,8 @@ export class Handling {
   dt = 0;
   input: HandlingInput = { throttle: 0, steering: 0, strafe: 0, boost: false, slide: false };
   throttle = 0;
+  /** Scratch for the direction at the car's `u` (`+0x2b0`). */
+  private readonly alongDirection = new THREE.Vector3();
   /** The human player's car: its hit state ends as soon as the strip locks it (`0x004da120`). */
   player = true;
 
@@ -152,9 +154,15 @@ export class Handling {
     readContacts(this, contacts);
     this.refreshGrounded();
     readEdges(this, track.backwards ?? false);
-    // `+0x298`: across the track along the ground, from the direction at the car's `u`, which is
-    // the track's direction here (ours: the profiles' twist isn't known).
-    st.trackRight.crossVectors(st.trackForward, st.groundNormal).normalize();
+    // `+0x298`: across the track along the ground, from the direction at the car's `u` (`+0x2b0`,
+    // `0x004dac50`): the track's direction, and where the car is between two profile keys, turned
+    // halfway towards the direction one tick ahead. When the two keys' profiles differ and one of
+    // the car flags `+0x4aa`, `+0x48b`, `+0x7a4..+0x7a7` is set, the original first rebuilds it
+    // from those profiles at the car's `u`; that part (with its roll correction) isn't worked
+    // out, so the track's direction stands in for it (ours).
+    const along = this.alongDirection.copy(st.trackForward);
+    if (st.section) along.add(st.nextForward).normalize();
+    st.trackRight.crossVectors(along, st.groundNormal).normalize();
     jumpProgress(this, track);
     this.updateState(track);
 
