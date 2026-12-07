@@ -146,12 +146,27 @@ td button.listening {
   pointer-events: none;
 }
 
+/* A dark, accent-edged panel behind the speed, gear and bars, so the HUD reads as panels rather than
+   bare text over the race. */
+#hud::before {
+  content: "";
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  width: 196px;
+  height: 140px;
+  border-radius: 10px;
+  border-right: 3px solid var(--accent);
+  background: linear-gradient(to left, rgb(10 12 16 / 0.72), rgb(10 12 16 / 0.35));
+}
+
 #speed {
   position: absolute;
   right: 28px;
   bottom: 24px;
   font-size: 44px;
-  font-weight: 700;
+  font-weight: 800;
+  font-style: italic;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 6px rgb(0 0 0 / 0.7);
 }
@@ -159,7 +174,7 @@ td button.listening {
 #speed small {
   font-size: 14px;
   margin-left: 6px;
-  color: var(--muted);
+  color: var(--accent);
 }
 
 #gear {
@@ -289,6 +304,12 @@ td button.listening {
   position: absolute;
   top: 18px;
   right: 28px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border-right: 3px solid var(--accent);
+  background: rgb(10 12 16 / 0.6);
+  font-size: 16px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 4px rgb(0 0 0 / 0.8);
 }
