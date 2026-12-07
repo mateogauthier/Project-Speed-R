@@ -102,6 +102,17 @@ export const SUBSYSTEMS: Subsystem[] = [
     page: "docs/executable/track.md",
   },
   {
+    id: "carfu",
+    title: "Boost, health, speed-ups and car-fu",
+    classes: [],
+    classPatterns: [/^SR\w*(CarFu|Carfu|Boost|Health|Speedup|SpeedUp)\w*$/],
+    settingsFiles: ["game/vehicle_settings_mach_6.xml"],
+    keyPatterns: [
+      /^(boostbar|healthbar|powerbar|boost|carfu|hyperspin|quickspin|speedup|torpedo|zone)_/,
+    ],
+    page: "docs/executable/boost-and-car-fu.md",
+  },
+  {
     id: "edges",
     title: "Road edges and grinding",
     classes: [],
