@@ -59,6 +59,25 @@ export interface VehicleControls {
   boost: boolean;
 }
 
+/**
+ * The handling's own inputs, as the original's driver fields hold them (`car+0x750`: throttle
+ * `+0x440`, steering `+0x444`, the boost and slide bits of `+0x4b1`): what the AI writes
+ * (`ai/arbitrator.ts`). Unlike `VehicleControls` the throttle has no upper clamp (the AI's can
+ * exceed 1, and the engine's output scales with it), the steering is positive to the left, and
+ * the boost is a request on this tick, not a button (the AI asks for a chain of boosts on
+ * consecutive ticks).
+ */
+export interface DriverControls {
+  driver: true;
+  /** −1 (brake or reverse) and up. */
+  throttle: number;
+  /** −1..1, positive turns left. */
+  steering: number;
+  boost: boolean;
+  /** Forced slide. */
+  slide: boolean;
+}
+
 export interface VehicleOptions {
   /** The event's speed class, 1–4: selects `max_speed_N`, the engine torque and the boost speeds. */
   carClass?: SpeedClass;
@@ -445,7 +464,7 @@ export class Vehicle {
   }
 
   /** Applies this tick's forces. Call before `world.step()`. */
-  update(dt: number, input: VehicleControls): void {
+  update(dt: number, input: VehicleControls | DriverControls): void {
     this.previousPosition.copy(this.state.position);
     this.previousQuaternion.copy(this.state.quaternion);
     const { body, handling } = this;
@@ -460,19 +479,28 @@ export class Vehicle {
     const guide = this.guide.nearest(handling.body.position.toArray() as Vec3, this.guideIndex);
     this.guideIndex = guide.index;
     this.lastDt = dt;
+    const driver = "driver" in controls;
     // The original's steering is positive to the left.
-    this.steering = Math.max(-1, Math.min(1, -controls.steer));
+    this.steering = Math.max(-1, Math.min(1, driver ? controls.steering : -controls.steer));
 
     const frame = this.trackFrame(guide);
     handling.update(
       dt,
-      {
-        throttle: Math.max(-1, Math.min(1, controls.throttle - controls.brake)),
-        steering: this.steering,
-        strafe: 0,
-        boost: controls.boost && !this.boostHeld,
-        slide: false,
-      },
+      driver
+        ? {
+            throttle: Math.max(-1, controls.throttle),
+            steering: this.steering,
+            strafe: 0,
+            boost: controls.boost,
+            slide: controls.slide,
+          }
+        : {
+            throttle: Math.max(-1, Math.min(1, controls.throttle - controls.brake)),
+            steering: this.steering,
+            strafe: 0,
+            boost: controls.boost && !this.boostHeld,
+            slide: false,
+          },
       this.castWheelRays(frame),
       this.roadContacts(frame),
       frame,

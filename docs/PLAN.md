@@ -198,7 +198,7 @@ Rebuild the gameplay from the original's logic, read with Ghidra and checked in 
 - [x] Race flow: grid start, start lights, laps and timing, wrong-way warning, finish and results; cars stranded off the road are put back. The original's rules since 2026-12-07; see [race-flow.md](gameplay/race-flow.md). Known gap: a car resting off the road on one wheel can stay there for good (race-flow.md, known problems).
 - [ ] Reverse layouts and mirror mode (race rules themselves come from Phase 2.5).
 - [ ] Boost bar, health bar, and the car-fu moves (spins, side attacks, torpedo), from the executable and the settings XML.
-- [ ] AI opponents from the executable (`SRAIDriver`, its behaviours and arbitrator) and `ai_settings_*.xml`.
+- [ ] AI opponents from the executable (`SRAIDriver`, its behaviours and arbitrator) and `ai_settings_*.xml`. Drive forwards, follow spline, avoidance (cars), the arbitrator and the form are in `packages/game/src/ai/` and race in `apps/web` ([executable/ai.md](executable/ai.md), [gameplay/ai.md](gameplay/ai.md)); still to do: the alliance behaviour (car-fu, rivals, player attraction), obstacles and speed-up squares, and the track position's writer. Known gap: the AI's cars wreck at the road's edges far more often than the old line follower (39 respawns against 1 over the 18 layouts).
 - [ ] HUD and menus built from the disc's UI images, rebuilt in HTML/canvas for any aspect ratio.
 - [ ] Audio: engines, effects, music and speech from the FSB banks. FEV event mapping as needed.
 - [ ] Championship and unlocks (`champ_struct.xds`, `action_unlock.xml`), saved locally.

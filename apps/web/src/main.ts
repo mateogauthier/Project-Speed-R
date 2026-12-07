@@ -4,10 +4,13 @@
 /*
  * Prototype: pick a track, layout, car and lap count, then race from the start grid with keyboard
  * or gamepad. The setup is mirrored in the URL hash (`#t=t01&l=short&car=mach_6&class=1&laps=2&go`),
- * so a session can be reproduced or opened straight into the race (`go`). Debug options: `demo`
- * (the car drives itself) and `at=<metres>` (start that far along the lap, racing at once, with
- * the lap counter seeded as if past the line). The race rules are the original's
- * (docs/executable/race-rules.md); the HUD shows what the original's HUD (`0x0042b540`) shows.
+ * so a session can be reproduced or opened straight into the race (`go`). Opponents (`opp=0…5`,
+ * cars picked at random with `seed=<n>`) are driven by the original's AI (docs/gameplay/ai.md) and
+ * start ahead of the player on the original's grid. Debug options: `demo` (the car drives itself),
+ * `at=<metres>` (start that far along the lap, racing at once, with the lap counter seeded as if
+ * past the line; no opponents) and `aiDebug` (each opponent's scan ahead, its corner sample in
+ * red). The race rules are the original's (docs/executable/race-rules.md); the HUD shows what the
+ * original's HUD (`0x0042b540`) shows.
  */
 
 import * as THREE from "three";
@@ -45,15 +48,20 @@ import {
   formatRaceTime,
   gridSlot,
   loadRapier,
+  parseAiSettings,
   physicsFromJson,
   Race,
   type Racer,
   sceneryFromResources,
+  seasonForms,
+  seededRandom,
   Simulation,
   STEP,
   TrackGuide,
   Vehicle,
+  VehicleAi,
   type CollisionMesh,
+  type DriverControls,
   type VehicleControls,
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
@@ -154,6 +162,10 @@ interface Setup {
   car: string;
   carClass: 1 | 2 | 3 | 4;
   laps: number;
+  /** AI opponents, 0–5. */
+  opponents: number;
+  /** Picks the opponents' cars and seeds their AI. */
+  seed: number;
 }
 
 /** One visible wheel's nodes in the car model, with their modelled poses. */
@@ -184,6 +196,16 @@ function wheelNodes(model: THREE.Object3D): WheelNode[][] {
   );
 }
 
+/** A car in the scene: its vehicle, model and wheel nodes, and its AI for an opponent. */
+interface Car {
+  vehicle: Vehicle;
+  model: THREE.Object3D;
+  wheels: WheelNode[][];
+  ai?: VehicleAi;
+  /** `aiDebug`: the scan's sample points. */
+  scan?: THREE.Points;
+}
+
 interface Session {
   setup: Setup;
   /** Seconds left of the HUD's final-lap and best-lap notes, set by the stats' pulses. */
@@ -191,8 +213,8 @@ interface Session {
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
-  carModel: THREE.Object3D;
-  wheels: WheelNode[][];
+  /** Every car, the player's first. */
+  cars: Car[];
   world: THREE.Group;
   chase: ChaseCamera;
   cameraIndex: number;
@@ -204,6 +226,10 @@ let paused = false;
 let demo = false;
 /** `#…&at=<metres>`: start this far along the lap instead of at its start. */
 let startAt = 0;
+/** `#…&aiDebug`: draw each opponent's scan ahead. */
+let aiDebug = false;
+/** Opponents and seed when the menu has none to say (the URL's `opp` and `seed`). */
+let seed = 1;
 
 function readSetup(): Setup {
   return {
@@ -212,6 +238,8 @@ function readSetup(): Setup {
     car: $<HTMLSelectElement>("car").value,
     carClass: Number($<HTMLSelectElement>("class").value) as Setup["carClass"],
     laps: Number($<HTMLSelectElement>("laps").value),
+    opponents: Number($<HTMLSelectElement>("opponents").value),
+    seed,
   };
 }
 
@@ -222,8 +250,11 @@ function writeHash(setup: Setup, go: boolean): void {
     car: setup.car,
     class: String(setup.carClass),
     laps: String(setup.laps),
+    opp: String(setup.opponents),
+    seed: String(setup.seed),
   });
-  history.replaceState(null, "", `#${p}${go ? "&go" : ""}${demo ? "&demo" : ""}`);
+  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}`;
+  history.replaceState(null, "", `#${p}${flags}`);
 }
 
 function applyHash(): boolean {
@@ -237,6 +268,9 @@ function applyHash(): boolean {
   set("car", p.get("car"));
   set("class", p.get("class"));
   set("laps", p.get("laps"));
+  set("opponents", p.get("opp"));
+  seed = Number(p.get("seed")) || 1;
+  aiDebug = p.has("aiDebug");
   demo = p.has("demo");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
@@ -248,6 +282,12 @@ async function start(setup: Setup): Promise<void> {
   stop();
   const track = tracks.find((t) => t.dir === setup.track)!;
   const car = cars.find((c) => c.id === setup.car)!;
+  // The opponents' cars, at random from the catalogue (ours: the original's choice of opponents
+  // isn't read), and their AI's generator.
+  const random = seededRandom(setup.seed);
+  const opponents = startAt
+    ? []
+    : Array.from({ length: setup.opponents }, () => cars[Math.floor(random() * cars.length)]!);
   try {
     status.textContent = `Loading ${track.name}…`;
     const dir = `tracks/${track.dir}`;
@@ -258,24 +298,42 @@ async function start(setup: Setup): Promise<void> {
     const physicsFiles = manifest.entries
       .filter((e) => e.path.startsWith(`${dir}/physics/`) && e.path.endsWith(".physics.json"))
       .map((e) => e.path);
-    const [rapier, layout, profiles, road, env, physics, resources, settings, carModel] =
-      await Promise.all([
-        loadRapier(),
-        json<TrackLayout>(`${dir}/layout.json`),
-        // The road profiles: the edges, u and the respawn slots (null if the extraction failed).
-        json<Record<string, TrackProfile> | null>("game/profiles.json").catch(() => null),
-        loadModel(`${dir}/geo/fwd_${setup.layout}.glb`),
-        environment ? loadModel(environment) : Promise.resolve(new THREE.Group()),
-        Promise.all(
-          physicsFiles.map(
-            async (p) =>
-              [physicsFileKey(p), physicsFromJson(await json<PhysicsObject>(p))] as const,
-          ),
+    const aiFile = `game/ai_settings_class${setup.carClass}_class${setup.carClass}.xml`;
+    const [
+      rapier,
+      layout,
+      profiles,
+      road,
+      env,
+      physics,
+      resources,
+      settings,
+      carModel,
+      aiText,
+      rivals,
+    ] = await Promise.all([
+      loadRapier(),
+      json<TrackLayout>(`${dir}/layout.json`),
+      // The road profiles: the edges, u and the respawn slots (null if the extraction failed).
+      json<Record<string, TrackProfile> | null>("game/profiles.json").catch(() => null),
+      loadModel(`${dir}/geo/fwd_${setup.layout}.glb`),
+      environment ? loadModel(environment) : Promise.resolve(new THREE.Group()),
+      Promise.all(
+        physicsFiles.map(
+          async (p) => [physicsFileKey(p), physicsFromJson(await json<PhysicsObject>(p))] as const,
         ),
-        text(`${dir}/physics_resources.xml`),
-        text(car.settings),
-        loadModel(car.model),
-      ]);
+      ),
+      text(`${dir}/physics_resources.xml`),
+      text(car.settings),
+      loadModel(car.model),
+      opponents.length ? text(aiFile) : Promise.resolve(""),
+      Promise.all(
+        opponents.map(async (c) => ({
+          settings: await text(c.settings),
+          model: await loadModel(c.model),
+        })),
+      ),
+    ]);
 
     status.textContent = "Building collision…";
     await nextFrame();
@@ -289,9 +347,10 @@ async function start(setup: Setup): Promise<void> {
     const physicsWorld = createTrackWorld(rapier, roadMeshes, scenery);
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
-    // The original's grid slot of the only driver (the back of a one-car grid), or (debugging)
-    // `at` metres along the lap.
-    const slot = gridSlot(guide, 0, 1);
+    // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
+    // (debugging) `at` metres along the lap.
+    const count = 1 + rivals.length;
+    const slot = gridSlot(guide, 0, count);
     const vehicle = new Vehicle(rapier, physicsWorld, parseGameSettings(settings), guide, {
       carClass: setup.carClass,
       ...(startAt
@@ -306,6 +365,45 @@ async function start(setup: Setup): Promise<void> {
     // The original draws the model at the car's `magical_scale`.
     carModel.scale.setScalar(vehicle.modelScale);
     scene.add(carModel);
+    const carList: Car[] = [{ vehicle, model: carModel, wheels: wheelNodes(carModel) }];
+    if (rivals.length) {
+      const { settings: ai, missing } = parseAiSettings(parseGameSettings(aiText));
+      if (missing.length) console.warn(`${aiFile}: missing ${missing.join(", ")}`);
+      // The season's forms (one race: a fresh season), spread and shuffled.
+      const forms = seasonForms(rivals.length, ai, random);
+      rivals.forEach((rival, k) => {
+        const { piece, t, lateral } = gridSlot(guide, k + 1, count);
+        const opponent = new Vehicle(
+          rapier,
+          physicsWorld,
+          parseGameSettings(rival.settings),
+          guide,
+          {
+            carClass: setup.carClass,
+            startPiece: { piece, t },
+            startLateral: lateral,
+            player: false,
+          },
+        );
+        rival.model.scale.setScalar(opponent.modelScale);
+        scene.add(rival.model);
+        const entry: Car = {
+          vehicle: opponent,
+          model: rival.model,
+          wheels: wheelNodes(rival.model),
+          ai: new VehicleAi(opponent, ai, { form: forms[k]!, seed: setup.seed * 31 + k }),
+        };
+        if (aiDebug) {
+          entry.scan = new THREE.Points(
+            new THREE.BufferGeometry(),
+            new THREE.PointsMaterial({ size: 6, sizeAttenuation: false, vertexColors: true }),
+          );
+          scene.add(entry.scan);
+        }
+        carList.push(entry);
+      });
+    }
+    const vehicles = carList.map((c) => c.vehicle);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     // The track's environment id (`T01`…), for the fastest-time key.
@@ -313,8 +411,8 @@ async function start(setup: Setup): Promise<void> {
     session = {
       setup,
       notes: { finalLap: 0, best: 0 },
-      sim: new Simulation(physicsWorld, [vehicle]),
-      race: new Race(guide, [vehicle], {
+      sim: new Simulation(physicsWorld, vehicles),
+      race: new Race(guide, vehicles, {
         laps: setup.laps,
         humans: 1,
         startRacing: startAt !== 0,
@@ -322,8 +420,7 @@ async function start(setup: Setup): Promise<void> {
           fastestTimeCheck(fastestTimeKey(environmentId, setup), time, car.name),
       }),
       vehicle,
-      carModel,
-      wheels: wheelNodes(carModel),
+      cars: carList,
       world,
       chase,
       cameraIndex: 0,
@@ -333,7 +430,7 @@ async function start(setup: Setup): Promise<void> {
     hud.hidden = false;
     resultsMenu.hidden = true;
     paused = false;
-    syncCar();
+    syncCars();
     chase.snap();
     document.body.dataset.ready = "true";
   } catch (err) {
@@ -345,7 +442,11 @@ async function start(setup: Setup): Promise<void> {
 
 function stop(): void {
   if (!session) return;
-  scene.remove(session.world, session.carModel);
+  scene.remove(session.world);
+  for (const c of session.cars) {
+    scene.remove(c.model);
+    if (c.scan) scene.remove(c.scan);
+  }
   session.sim.world.free();
   session = undefined;
   hud.hidden = true;
@@ -369,21 +470,39 @@ const view = {
   ground: { point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0) },
 };
 
-/** Places the car model at the pose `alpha` of the way through the current physics step. */
-function syncCar(alpha = 1): void {
+const pose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+
+/**
+ * Places every car model at the pose `alpha` of the way through the current physics step; the
+ * player's pose is also the camera's view.
+ */
+function syncCars(alpha = 1): void {
   if (!session) return;
-  session.vehicle.interpolatedPose(alpha, view);
-  const { state } = session.vehicle;
+  for (const car of session.cars) syncCar(car, alpha);
+  const { vehicle } = session;
+  vehicle.interpolatedPose(alpha, view);
+  const { state } = vehicle;
   view.boost = state.boost;
   view.velocity.copy(state.velocity);
-  view.ground.point
-    .copy(state.position)
-    .addScaledVector(state.groundNormal, -session.vehicle.rideHeight);
+  view.ground.point.copy(state.position).addScaledVector(state.groundNormal, -vehicle.rideHeight);
   view.ground.normal.copy(state.groundNormal);
-  session.carModel.position.copy(view.position);
-  session.carModel.quaternion.copy(view.quaternion);
+}
+
+/** Places one car's model and wheels, and (`aiDebug`) its scan points. */
+function syncCar(car: Car, alpha: number): void {
+  car.vehicle.interpolatedPose(alpha, pose);
+  const { state } = car.vehicle;
+  car.model.position.copy(pose.position);
+  car.model.quaternion.copy(pose.quaternion);
+  if (car.scan && car.ai) {
+    const fs = car.ai.driver.followSpline;
+    const points = fs.samples.flatMap((s) => s.position.toArray());
+    const colours = fs.samples.flatMap((_, i) => (i === fs.corner ? [1, 0, 0] : [1, 1, 0]));
+    car.scan.geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+    car.scan.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+  }
   // The wheels: down to the road, turned to their heading, rolling on their axle.
-  session.wheels.forEach((nodes, i) => {
+  car.wheels.forEach((nodes, i) => {
     const yaw = wheelTurn.setFromAxisAngle(Y_AXIS, state.wheelYaw[i]!);
     const roll = wheelRoll.setFromAxisAngle(X_AXIS, -state.wheelRoll);
     for (const wheel of nodes) {
@@ -599,22 +718,23 @@ function frameUpdate(now: number): void {
       const c = demo
         ? { throttle: 1, brake: 0, steer: autopilotSteer(vehicle), boost: false }
         : controls(frame);
+      const ais = new Map(session.cars.flatMap((car) => (car.ai ? [[car.vehicle, car.ai]] : [])));
+      const drive = (v: Vehicle): VehicleControls | DriverControls => {
+        if (!race.canDrive(v)) return NO_INPUT;
+        return ais.get(v)?.controls(STEP, race) ?? c;
+      };
       const respawns = vehicle.state.respawns;
       const { notes } = session;
       // Held on the grid until green, and coasting after the finish (ours: the original's
       // autopilot drives on). The stats' pulses last one step, so they're read after each.
-      const alpha = session.sim.advance(
-        dt,
-        (v) => (race.canDrive(v) ? c : NO_INPUT),
-        () => {
-          race.step(STEP);
-          const { stats } = race.racers[0]!;
-          notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
-          notes.best = stats.newBest ? BEST_LAP_SECONDS : Math.max(0, notes.best - STEP);
-        },
-      );
+      const alpha = session.sim.advance(dt, drive, () => {
+        race.step(STEP);
+        const { stats } = race.racers[0]!;
+        notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
+        notes.best = stats.newBest ? BEST_LAP_SECONDS : Math.max(0, notes.best - STEP);
+      });
       if (vehicle.state.respawns !== respawns) session.chase.snap();
-      syncCar(alpha);
+      syncCars(alpha);
       const { state } = vehicle;
       session.chase.update(dt, view);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
