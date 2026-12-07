@@ -52,6 +52,18 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3.5);
 }
 
+/** The file, in the log folder, that shows the current call's reasoning and answer as they stream. */
+const LIVE_FILE = "en-vivo.txt";
+
+/** One streamed event of the chat endpoint. */
+interface StreamChunk {
+  choices?: {
+    finish_reason?: string | null;
+    delta?: { content?: string | null; reasoning_content?: string | null };
+  }[];
+  usage?: ChatResponse["usage"];
+}
+
 export async function ask(
   config: ModelConfig,
   label: string,
@@ -74,14 +86,57 @@ export async function ask(
       { role: "user", content: user },
     ],
   };
+  // Streamed, so the reasoning and the answer can be watched live in LIVE_FILE as they come.
+  const live = join(config.logDir, LIVE_FILE);
+  writeFileSync(
+    live,
+    `\n===== ${new Date().toLocaleTimeString()} ${label} =====\n[razonamiento]\n`,
+  );
   const res = await fetch(config.url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
     signal: AbortSignal.timeout(config.timeoutMs),
   });
-  if (!res.ok) throw new Error(`model HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const data = (await res.json()) as ChatResponse;
+  if (!res.ok || !res.body) {
+    throw new Error(`model HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  }
+  let content = "";
+  let finish: string | undefined;
+  let usage: ChatResponse["usage"];
+  let answering = false;
+  let buffer = "";
+  const decoder = new TextDecoder();
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let cut: number;
+    while ((cut = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, cut).trim();
+      buffer = buffer.slice(cut + 1);
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (payload === "[DONE]") continue;
+      const event = JSON.parse(payload) as StreamChunk;
+      if (event.usage) usage = event.usage;
+      const c = event.choices?.[0];
+      if (!c) continue;
+      if (c.finish_reason) finish = c.finish_reason;
+      const thought = c.delta?.reasoning_content;
+      if (thought) appendFileSync(live, thought);
+      const said = c.delta?.content;
+      if (said) {
+        if (!answering) appendFileSync(live, "\n[respuesta]\n");
+        answering = true;
+        content += said;
+        appendFileSync(live, said);
+      }
+    }
+  }
+  appendFileSync(live, `\n[fin: ${finish ?? "?"}]\n`);
+  const data: ChatResponse = {
+    choices: [{ finish_reason: finish, message: { content } }],
+    usage,
+  };
   const choice = data.choices?.[0];
   const reply: ModelReply = {
     content: choice?.message?.content ?? "",
