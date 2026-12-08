@@ -206,6 +206,12 @@ export interface CarfuState {
   /** Seconds since this car's last car-fu hit, given or taken (`+0x4cc`); a hit needs 0.5. */
   sinceHit: number;
   /**
+   * Seconds since this car was last hit by car-fu (`+0x485` is set on that tick). Ours: the
+   * original reloads its driver's mercy timer with `carfu_mercy_time` while the flag is set, so
+   * the timer runs while this is below that time (the alliance behaviour skips such a target).
+   */
+  sinceTaken: number;
+  /**
    * Seconds since the boost began (`+0x534`): it runs while a boost lasts and is cleared when the
    * boost ends (`0x004d9ed0`); a level rise (`0x004d85a0`) doesn't clear it.
    */
@@ -245,6 +251,7 @@ export const createCarfuState = (): CarfuState => ({
   backslideTime: 0,
   backwards: false,
   sinceHit: READY,
+  sinceTaken: READY,
   boostElapsed: 0,
   tailToss: null,
 });

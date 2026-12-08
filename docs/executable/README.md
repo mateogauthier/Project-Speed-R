@@ -74,7 +74,7 @@ Each step ends with a subsystem page here, our implementation replacing the appr
 4. **Jumps, wrecks and respawn:** done, see [jumps-and-respawn.md](jumps-and-respawn.md).
 5. **Road edges and grinding:** done, see [road-edges.md](road-edges.md). The edge is two points of the road's cross-section profile and `u` comes from the road's collision geom; the profiles are decoded ([../formats/track-profiles.md](../formats/track-profiles.md)) and the track frame read ([track-frame.md](track-frame.md)).
 6. **Race rules:** done, see [race-rules.md](race-rules.md). Open there: backward entries and reversed racing, the line's place against the painted grid (PCSX2), and states 7/10/11/12.
-7. **AI:** in progress, see [ai.md](ai.md). Done: the driver, drive forwards, follow spline, avoidance (cars), the arbitrator and the form. Next: the writer of the track position (`driver+0x80`, which our AI fakes from the guide and profiles), and the alliance behaviour with the player attraction, which is what asks for car-fu.
+7. **AI:** in progress, see [ai.md](ai.md). Done: the driver, drive forwards, follow spline, avoidance (cars), the alliance behaviour (car-fu, pacing, player attraction), the arbitrator, the form, and the writer of the track position (`0x004e8110`). Next: the championship's alliance table, obstacles and speed-up squares.
 8. **Boost, health and car-fu:** done, see [boost-and-car-fu.md](boost-and-car-fu.md). Open there: the jack jump's homing, the near sensor's place, and the bar's callers in the mode scripts.
 
 ## Verification

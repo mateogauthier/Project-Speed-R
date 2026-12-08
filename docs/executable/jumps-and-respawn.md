@@ -65,7 +65,7 @@ The first four don't apply in driver states 10 and 11 (not identified).
 
 The timer gains one dt per check, so it runs at a quarter of real time (deduced). At `fallout_duration` the car is wrecked.
 
-A human driver whose car stands still on its wheels is never respawned: every rule above needs no wheel down, a wheel past the edge, a scenery contact or no health (read). AI drivers have a stuck rule but no teleport (see [AI](#ai-drivers-that-are-stuck)).
+A human driver whose car stands still on its wheels is never respawned: every rule above needs no wheel down, a wheel past the edge, a scenery contact or no health (read). AI drivers have a stuck rule but no teleport (see [AI](#ai-drivers-that-are-stuck)); nothing else catches a car at rest, see [ai.md](ai.md#stopped-cars).
 
 ## Respawn
 

@@ -147,6 +147,7 @@ export function carfuStateUpdate(h: Handling): void {
     c.backwards = body.forward.dot(st.trackForward) < BACKWARDS;
   }
   c.sinceHit += dt;
+  c.sinceTaken += dt;
 }
 
 /**

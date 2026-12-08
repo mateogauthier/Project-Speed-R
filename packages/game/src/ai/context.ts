@@ -61,7 +61,10 @@ export interface AiTrack {
   room: [number, number];
   /** A spin rate (`+0xc8`), positive turning left. */
   spin: number;
-  /** Compared with `boost_when_slow_speed` (`+0xd8`). */
+  /**
+   * The speed reading (`+0xd8`, `0x0042c330`): the car's engine speed (`+0x160`) × 1.5 × 3.6 ×
+   * 0.6214, the units of `boost_when_slow_speed`, `min_car_fu_speed` and `min_throttle_speed`.
+   */
   slow: number;
   /** Place in the race, 1-based (`+0xdc`). */
   place: number;
@@ -102,6 +105,55 @@ export interface AiTimers {
   fishTail: number;
 }
 
+/** Another racer, as the alliance behaviour sees it (the race's driver list). */
+export interface AllianceRacer {
+  /** Which racer (kept between ticks as the behaviour's target, `+0x6c`). */
+  id: unknown;
+  /** Its driver is racing (state 2). */
+  racing: boolean;
+  /** A human player (driver flag `+0x4b0` bit `0x40`). */
+  human: boolean;
+  /** Its car's position (`0x004ba5a0`). */
+  position: THREE.Vector3;
+  /** Its race distance (`+0x4c`) and lap distance (`+0x50`), less this car's. */
+  raceAhead: number;
+  lapAhead: number;
+  /** Its offset (`+0xc0`) and surface offset (`+0xc4`), less this car's. */
+  offsetAhead: number;
+  targetOffsetAhead: number;
+  /** Its car-fu mercy timer is running (its controller's `+0x10`): it was hit lately. */
+  mercy: boolean;
+  /** An ally or a rival of this racer (championship relations, `0x003cb550`); else neutral. */
+  ally: boolean;
+  rival: boolean;
+}
+
+/** What only the alliance behaviour reads. */
+export interface AllianceSense {
+  /** `physics_shape_box_width` and `_length` (`+0x5a4`, `+0x5a8`). */
+  width: number;
+  length: number;
+  /** Angular velocity about the car's forward axis (`+0x1b0` · `+0x190`). */
+  roll: number;
+  /** In the air after a jack jump (`+0x491`), hyperspinning (`+0x4a1`), spinning (`+0x4a4`). */
+  airborne: boolean;
+  hyperspin: boolean;
+  spinning: boolean;
+  /** The spin's angle to turn (`+0x45c`): π for a 180 spin, 2π for a 360. */
+  spinAngle: number;
+  /** `boosts_required_for_hyper_spin` and `_for_torpedo` (bars `+0x50`, `+0x54`). */
+  boostsForHyperSpin: number;
+  boostsForTorpedo: number;
+  /** Race distance (`+0x4c`). */
+  raceDistance: number;
+  /** Distance to the next piece when it is a jump, 0 on a jump, else Infinity (`+0xcc`). */
+  jumpDistance: number;
+  /** `+0xd0`, compared with `jack_jump_corner_distance`. */
+  cornerDistance: number;
+  /** The other racers. */
+  racers: readonly AllianceRacer[];
+}
+
 export interface AiContext {
   car: AiCar;
   track: AiTrack;
@@ -109,4 +161,6 @@ export interface AiContext {
   others: readonly AiOther[];
   timers: AiTimers;
   random: Random;
+  /** The alliance behaviour's view; without it that behaviour does nothing (ours). */
+  alliance?: AllianceSense;
 }

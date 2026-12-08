@@ -265,7 +265,7 @@ Ours, not the original's:
 | Homing                                                          | Not implemented (half of it isn't worked out).                                                                                                                                                                                                                                                                                                                      |
 | Speed-up pads, obstacles, concrete scenery                      | Not implemented: operation 2 has no caller here, and touching concrete scenery costs no health.                                                                                                                                                                                                                                                                     |
 
-The AI's car-fu channels are passed to the handling, but our AI doesn't ask for car-fu yet: that is the alliance behaviour ([ai.md](ai.md)). Tests: `packages/game/test/carfu.test.ts` (the bars, the moves and the hits on the handling alone) and `vehicle.test.ts` (two cars meeting in the Rapier world: a knock, and a hard hit).
+The AI's car-fu channels are passed to the handling, and the alliance behaviour asks for car-fu with a human near ([ai.md](ai.md#alliance-allies-rivals-car-fu-player-attraction)). Tests: `packages/game/test/carfu.test.ts` (the bars, the moves and the hits on the handling alone) and `vehicle.test.ts` (two cars meeting in the Rapier world: a knock, and a hard hit).
 
 ## Review notes
 

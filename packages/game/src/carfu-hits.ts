@@ -168,6 +168,7 @@ export function applyHit(hit: Hit): void {
     car.handling.state.carfu.sinceHit = 0;
     endTorpedo(car.handling);
   }
+  victim.handling.state.carfu.sinceTaken = 0;
   const stun = kind !== HIT.hyperspin && kind !== HIT.tailToss;
   const spin = kind !== HIT.shunt && kind !== HIT.hardHit && kind !== HIT.tailToss;
   const thrown = kind === HIT.hyperspin || kind === HIT.tailToss;

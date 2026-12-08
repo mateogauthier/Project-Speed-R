@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Project Speed-R contributors
 
+export * from "./alliance.ts";
 export * from "./arbitrator.ts";
 export * from "./avoidance.ts";
 export * from "./context.ts";

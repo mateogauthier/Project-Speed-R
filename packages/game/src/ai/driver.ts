@@ -5,10 +5,9 @@
  * The AI driver (`SRAIDriver`; constructor `0x003c8820`, update `0x003c8350`;
  * docs/executable/ai.md#construction): its behaviours in the original's order, each filling its
  * records every tick, then the weighted-average arbitrator turning them into the driver's inputs.
- * The alliance behaviour (car-fu, rivals, the player attraction) isn't built: the list is drive
- * forwards, follow spline, avoidance.
  */
 
+import { Alliance } from "./alliance.ts";
 import { arbitrate, driverInputs, type AiInputs, type ThrottleContext } from "./arbitrator.ts";
 import { Avoidance } from "./avoidance.ts";
 import type { AiContext, AiTimers } from "./context.ts";
@@ -32,6 +31,7 @@ export class AiDriver {
   readonly driveForwards: DriveForwards;
   readonly followSpline: FollowSpline;
   readonly avoidance: Avoidance;
+  readonly alliance: Alliance;
   /** The track position's shared timers (`+0xf0`, `+0xf4`), kept per driver. */
   readonly timers: AiTimers = { slideExit: 0, fishTail: 0 };
   readonly random: Random;
@@ -50,11 +50,12 @@ export class AiDriver {
     this.driveForwards = new DriveForwards(settings.driveForwards, g, this.random);
     this.followSpline = new FollowSpline(settings.followSpline, g, this.random);
     this.avoidance = new Avoidance(settings.avoidance, g);
+    this.alliance = new Alliance(settings.alliance, g, this.random);
   }
 
   /** The behaviours in the original's order (the config string at `0x005ae6ce`). */
   get behaviours() {
-    return [this.driveForwards, this.followSpline, this.avoidance] as const;
+    return [this.driveForwards, this.followSpline, this.avoidance, this.alliance] as const;
   }
 
   /**
