@@ -11,19 +11,20 @@ import { guardLevel, guardStatePath } from "../re/safety.ts";
 
 describe("thermal guard level", () => {
   const dir = mkdtempSync(join(tmpdir(), "re-guard-"));
-  const file = join(dir, "estado");
+  const file = join(dir, "level");
 
-  it("reads ok, pause and stop in Spanish or English", () => {
+  it("reads ok, pause and stop, and the extra words a local config maps", () => {
+    const words = { hot: "pause", "too-hot": "stop" } as const;
     for (const [text, level] of [
       ["ok\n", "ok"],
-      ["pausa", "pause"],
       ["PAUSE", "pause"],
-      ["freno", "stop"],
       ["stop", "stop"],
+      ["hot", "pause"],
+      ["too-hot", "stop"],
       ["", "ok"],
     ] as const) {
       writeFileSync(file, text);
-      expect(guardLevel(file), JSON.stringify(text)).toBe(level);
+      expect(guardLevel(file, words), JSON.stringify(text)).toBe(level);
     }
   });
 

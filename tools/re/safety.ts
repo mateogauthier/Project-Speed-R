@@ -13,9 +13,9 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { localConfig } from "./local-config.ts";
 
 export const PAUSE_AT_C = 83;
 export const RESUME_AT_C = 75;
@@ -24,23 +24,23 @@ export const STOP_AT_C = 88;
 export class StopLoop extends Error {}
 
 /**
- * A machine-wide thermal guard can publish its level in a file ("ok", "pausa"/"pause",
- * "freno"/"stop"): RE_THERMAL_STATE, or by default the tower's guard at
- * $XDG_STATE_HOME/ia-local/termico/estado when that exists. It watches more than this loop does
- * (CPU, NVMe, the GPUs' T.Limit margin), so the loop obeys it too.
+ * A machine-wide thermal guard can publish its level in a file ("ok", "pause" or "stop", or
+ * words the local config maps to them): RE_THERMAL_STATE, else the local config's
+ * `thermalState` (local-config.ts). Such a guard can watch more than this loop does (CPU, disks),
+ * so the loop obeys it too. Without one, only the GPU checks below run.
  */
 export function guardStatePath(): string | null {
-  if (process.env.RE_THERMAL_STATE) return process.env.RE_THERMAL_STATE;
-  const state = process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state");
-  const path = join(state, "ia-local", "termico", "estado");
-  return existsSync(path) ? path : null;
+  return process.env.RE_THERMAL_STATE ?? localConfig().thermalState ?? null;
 }
 
-export function guardLevel(path: string | null): "ok" | "pause" | "stop" {
+export function guardLevel(
+  path: string | null,
+  words: Record<string, "pause" | "stop"> = localConfig().thermalLevels ?? {},
+): "ok" | "pause" | "stop" {
   if (!path || !existsSync(path)) return "ok";
   const level = readFileSync(path, "utf8").trim().toLowerCase();
-  if (level === "freno" || level === "stop") return "stop";
-  if (level === "pausa" || level === "pause") return "pause";
+  if (level === "stop" || words[level] === "stop") return "stop";
+  if (level === "pause" || words[level] === "pause") return "pause";
   return "ok";
 }
 

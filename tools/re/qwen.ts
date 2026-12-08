@@ -13,6 +13,7 @@
 
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { localConfig } from "./local-config.ts";
 
 export interface ModelConfig {
   url: string;
@@ -22,9 +23,13 @@ export interface ModelConfig {
   logDir: string;
 }
 
+/** The model server: RE_MODEL_URL / RE_MODEL, else the local config (local-config.ts), else these. */
 export const DEFAULT_MODEL: Omit<ModelConfig, "logDir"> = {
-  url: process.env.RE_MODEL_URL ?? "http://127.0.0.1:8080/v1/chat/completions",
-  model: process.env.RE_MODEL ?? "qwen3.8-27b",
+  url:
+    process.env.RE_MODEL_URL ??
+    localConfig().modelUrl ??
+    "http://127.0.0.1:8080/v1/chat/completions",
+  model: process.env.RE_MODEL ?? localConfig().model ?? "local-model",
   timeoutMs: 15 * 60_000,
 };
 
@@ -53,7 +58,7 @@ export function estimateTokens(text: string): number {
 }
 
 /** The file, in the log folder, that shows the current call's reasoning and answer as they stream. */
-const LIVE_FILE = "en-vivo.txt";
+const LIVE_FILE = localConfig().liveFile ?? "live.txt";
 
 /** One streamed event of the chat endpoint. */
 interface StreamChunk {
@@ -88,10 +93,7 @@ export async function ask(
   };
   // Streamed, so the reasoning and the answer can be watched live in LIVE_FILE as they come.
   const live = join(config.logDir, LIVE_FILE);
-  writeFileSync(
-    live,
-    `\n===== ${new Date().toLocaleTimeString()} ${label} =====\n[razonamiento]\n`,
-  );
+  writeFileSync(live, `\n===== ${new Date().toLocaleTimeString()} ${label} =====\n[reasoning]\n`);
   const res = await fetch(config.url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -125,14 +127,14 @@ export async function ask(
       if (thought) appendFileSync(live, thought);
       const said = c.delta?.content;
       if (said) {
-        if (!answering) appendFileSync(live, "\n[respuesta]\n");
+        if (!answering) appendFileSync(live, "\n[answer]\n");
         answering = true;
         content += said;
         appendFileSync(live, said);
       }
     }
   }
-  appendFileSync(live, `\n[fin: ${finish ?? "?"}]\n`);
+  appendFileSync(live, `\n[end: ${finish ?? "?"}]\n`);
   const data: ChatResponse = {
     choices: [{ finish_reason: finish, message: { content } }],
     usage,
