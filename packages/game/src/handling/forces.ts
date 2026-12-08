@@ -114,10 +114,16 @@ export function boostThrust(h: Handling): void {
     st.boostKick -= h.dt;
     body.addForce(st.thrust, BOOST_KICK * s.mass);
   }
-  if (st.boostLevel === 0 || !(body.speed < st.speedLimit)) return;
+  const pad = st.speedupTime > 0;
+  if (pad) st.speedupTime = Math.max(0, st.speedupTime - h.dt);
+  if ((st.boostLevel === 0 && !pad) || !(body.speed < st.speedLimit)) return;
   const from = s.boostMaxSpeed[0] - BOOST_FADE_START;
   const fade = clamp01(1 - (body.speed - from) / (st.speedLimit - from));
-  body.addForce(st.thrust, st.boostLevel * s.mass * fade * s.boostAccelerationForce);
+  if (st.boostLevel > 0) {
+    body.addForce(st.thrust, st.boostLevel * s.mass * fade * s.boostAccelerationForce);
+  }
+  // A speed-up pad adds m · speedup_square_acceleration · f the same way (0x004e23f0).
+  if (pad) body.addForce(st.thrust, s.mass * fade * s.speedupSquareAcceleration);
 }
 
 const BRAKE_THROTTLE = 0.5;

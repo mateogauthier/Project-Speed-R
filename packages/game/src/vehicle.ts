@@ -11,6 +11,7 @@
  * across the road (`u`) of every wheel hit and contact.
  */
 
+import type { SpeedupPads } from "./speedup-pads.ts";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import type { GameSettings, Vec3 } from "@speed-r/formats";
@@ -113,6 +114,8 @@ export interface VehicleOptions {
    * lose the road there (docs/gameplay/vehicle-physics.md).
    */
   profileWheelRays?: boolean;
+  /** The track's speed-up pads: a grounded car over one gets their push. */
+  speedupPads?: SpeedupPads;
 }
 
 /** Height above its resting height at which a car is put on the grid (ours). */
@@ -275,6 +278,7 @@ export class Vehicle {
   private readonly surface?: RoadSurface;
   private readonly rayLength: number;
   private readonly profileWheelRays: boolean;
+  private readonly speedupPads: SpeedupPads | undefined;
   /** Lap distance of the latest track frame's cross-section, for the wheels' own sections. */
   private sectionBase: number | null = null;
   private readonly roadFilter = groups(0xffff, GROUP_ROAD);
@@ -300,6 +304,7 @@ export class Vehicle {
     this.handling = new Handling(s);
     this.handling.player = options.player ?? true;
     this.profileWheelRays = options.profileWheelRays ?? false;
+    this.speedupPads = options.speedupPads;
     this.surface = roadSurface(world);
     this.rayLength = s.suspensionLength + s.wheelRaysExtraLength;
     // At rest the four springs carry the standard gravity: 4 · stiffness · compression² = g.
@@ -549,6 +554,12 @@ export class Vehicle {
     handling.racing = !wrecked && !destroyed;
     handling.destroyed = destroyed;
     handling.targets = this.carfuTargets(frame);
+    // A grounded car over a speed-up pad gets its push for `speedup_square_duration` (renewed
+    // while it stays on the strip).
+    const hb = handling.body.position;
+    if (handling.state.grounded && this.speedupPads?.touches([hb.x, hb.y, hb.z])) {
+      handling.state.speedupTime = this.settings.speedupSquareDuration;
+    }
     handling.update(
       dt,
       driver

@@ -392,6 +392,8 @@ export interface HandlingState {
   boostTime: number;
   /** Seconds left of the push a boost starts with (`+0x428`). */
   boostKick: number;
+  /** Seconds left of a speed-up pad's push (`speedup_square_duration` from the last touch). */
+  speedupTime: number;
   /** Speed below which the boost pushes (`+0x424`). */
   speedLimit: number;
   /** Direction of the boost's push (`+0x410`); zero when there is none. */
@@ -530,6 +532,7 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     boostLevel: 0,
     boostTime: 0,
     boostKick: 0,
+    speedupTime: 0,
     speedLimit: s.boostMaxSpeed[0],
     thrust: new THREE.Vector3(),
     boosts: s.boostbarStartingBoosts,

@@ -61,6 +61,7 @@ import {
   seededRandom,
   Simulation,
   STEP,
+  SpeedupPads,
   TrackGuide,
   Vehicle,
   VehicleAi,
@@ -368,6 +369,7 @@ async function start(setup: Setup): Promise<void> {
     const physicsWorld = createTrackWorld(rapier, roadMeshes, scenery);
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
+    const speedupPads = SpeedupPads.fromLayout(layout);
     // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
     // (debugging) `at` metres along the lap.
     const count = 1 + rivals.length;
@@ -375,6 +377,7 @@ async function start(setup: Setup): Promise<void> {
     const vehicle = new Vehicle(rapier, physicsWorld, parseGameSettings(settings), guide, {
       carClass: setup.carClass,
       profileWheelRays,
+      speedupPads,
       ...(startAt
         ? {
             startIndex: Math.max(
@@ -405,6 +408,7 @@ async function start(setup: Setup): Promise<void> {
           {
             carClass: setup.carClass,
             profileWheelRays,
+            speedupPads,
             startPiece: { piece, t },
             startLateral: lateral,
             player: false,
