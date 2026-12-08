@@ -431,9 +431,49 @@ function status(): void {
   for (const [s, c] of counts) console.log(`${s}: ${c.ok} ok, ${c.rejected} rejected`);
 }
 
+/** Instructions for a targeted question about a few functions (`ask`). */
+const ASK_SYSTEM =
+  "You study decompiled functions of a PS2 racing game to answer one precise question for the " +
+  "people rebuilding it. Answer in English, in your own words: prose, formulas and tables that " +
+  "cite function addresses, struct offsets and constants. Never quote the decompiled code or its " +
+  "variable names. Say for each claim whether you read it in the code or deduce it, and say " +
+  "plainly what the given functions don't show.";
+
+/**
+ * `ask <label> <addr,addr,...> <question file>`: has the model read those functions (with their
+ * notes) and answer the question in the file; the answer goes to drafts/ask-<label>.md.
+ */
+async function askAbout(label: string, args: string[]): Promise<void> {
+  const [addrs, questionFile] = args;
+  if (!label || !addrs || !questionFile)
+    throw new Error("usage: ask <label> <addr,...> <question file>");
+  const index = loadExport(EXPORT_DIR);
+  const parts = addrs.split(",").map((addr) => {
+    const f = index.functions.get(addr);
+    if (!f) throw new Error(`no function ${addr} in the export`);
+    const note = readNote(addr)?.note;
+    return (
+      `### Function ${addr}${note ? ` (notes: ${note.name})` : ""}\n` +
+      (note ? `Earlier notes, unverified: ${JSON.stringify(note)}\n` : "") +
+      "```c\n" +
+      truncateCode(decompiled(index, f) ?? "") +
+      "\n```"
+    );
+  });
+  const prompt = `${parts.join("\n\n")}\n\n## Question\n${readFileSync(questionFile, "utf8")}`;
+  await checkpoint(LOOP_DIR, new Date(), log);
+  const text = await writeChecked(`ask-${label}`, ASK_SYSTEM, prompt, SECTION_MAX_TOKENS);
+  mkdirSync(DRAFTS_DIR, { recursive: true });
+  const out = join(DRAFTS_DIR, `ask-${label}.md`);
+  writeFileSync(out, text);
+  log(`ask ${label}: answer at ${out}`);
+}
+
 async function main(): Promise<void> {
   const [command, subsystem, ...rest] = process.argv.slice(2);
   switch (command) {
+    case "ask":
+      return askAbout(subsystem!, rest);
     case "survey":
       return survey(subsystem!, rest);
     case "annotate":
