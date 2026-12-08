@@ -26,6 +26,16 @@ const FALLOUT_TICKS = 4;
 const FALLOUT_AWAY_SPEED = 0.1;
 /** A wheel at the very edge of the road for longer than this wrecks the car (s, `0x005ebf18`). */
 const OFF_EDGE_SECONDS = 0.4;
+/**
+ * Ours, not the original's: a car this slow (m/s) whose up is further than this from the track's
+ * up (cos 60°) for this long is wrecked as stuck. The original has no rule for a car resting on
+ * its wheels (docs/executable/ai.md#stopped-cars); ours can climb the steep part of a road edge
+ * and rest there (Rapier lets the wheels hold where the original's physics doesn't seem to), so
+ * this puts it back.
+ */
+const STUCK_SPEED = 5;
+const STUCK_UP_COS = 0.5;
+const STUCK_SECONDS = 3;
 /** A respawn point gets this much road before the next jump… */
 const RUN_UP_TO_JUMP = 150;
 /** …and this much before the next steep climb or stretch of bad road (`0x004bc330`). */
@@ -100,6 +110,8 @@ export interface RecoveryInput {
   inJump: boolean;
   /** Seconds a wheel has been at the very edge of the road (`+0x4ab`). */
   offEdgeTime: number;
+  /** The car's up (for our stuck rule); without it the rule doesn't run. */
+  carUp?: THREE.Vector3;
   /** Whether the car lies on its roof; asked only when the fallout test needs it. */
   roofContact: () => boolean;
 }
@@ -112,7 +124,7 @@ export type RoadFrameAt = (distance: number) => { forward: Vec3; up: Vec3 };
  * edge (`0x004da120`), was caught by the road's edge further than the catch's limit
  * (`0x004df420`), touched scenery that wrecks (`0x0043ae70`) or ran out of health (`0x004e4f10`).
  */
-export type WreckCause = "fallout" | "edge" | "edge-catch" | "scenery" | "health";
+export type WreckCause = "fallout" | "edge" | "edge-catch" | "scenery" | "health" | "stuck";
 
 /**
  * The driver's side of a car: racing; destroyed (driver state 4), out of health and about to be
@@ -186,7 +198,20 @@ export class Recovery {
     }
     if (this.ticks % FALLOUT_TICKS === 0 && this.fallout(c)) this.wreck("fallout");
     else if (c.offEdgeTime > OFF_EDGE_SECONDS) this.wreck("edge");
+    else if (this.stuck(c)) this.wreck("stuck");
     return false;
+  }
+
+  /** Seconds the car has been slow and tilted away from the track's up (our stuck rule). */
+  private stuckTime = 0;
+
+  private stuck(c: RecoveryInput): boolean {
+    if (!c.carUp) return false;
+    const [ux, uy, uz] = c.trackUp;
+    const tilt = c.carUp.x * ux + c.carUp.y * uy + c.carUp.z * uz;
+    const slowAndTilted = c.velocity.length() < STUCK_SPEED && tilt < STUCK_UP_COS;
+    this.stuckTime = slowAndTilted ? this.stuckTime + c.dt : 0;
+    return this.stuckTime > STUCK_SECONDS;
   }
 
   /**
@@ -200,6 +225,7 @@ export class Recovery {
     this.cause = cause;
     this.wreckTime = this.wreckSeconds;
     this.falloutTime = 0;
+    this.stuckTime = 0;
   }
 
   /**

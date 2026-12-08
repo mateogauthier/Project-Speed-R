@@ -155,4 +155,33 @@ describe("Recovery", () => {
     expect(recovery.destroyed).toBe(false);
     expect(until(recovery, () => recovery.wrecked)).toBe(10);
   });
+
+  it("wrecks a slow car tilted away from the track's up for over 3 s (ours: stuck on an edge)", () => {
+    const settings = { falloutDuration: 1, resetDistance: 100, carLength: 5 };
+    // Nose up a road edge's wall: up 70° from the track's, nearly still.
+    const climbing: RecoveryInput = {
+      ...onRoad(100),
+      velocity: new THREE.Vector3(0, 0, -1),
+      carUp: new THREE.Vector3(Math.sin(70 * RAD), Math.cos(70 * RAD), 0),
+    };
+    const stuck = new Recovery(straightGuide(), settings);
+    let ticks = 0;
+    while (!stuck.wrecked && ticks < 600) {
+      stuck.update(climbing);
+      ticks++;
+    }
+    expect(stuck.cause).toBe("stuck");
+    expect(ticks / 60).toBeGreaterThan(3);
+    expect(ticks / 60).toBeLessThan(3.1);
+    // Not when it is moving, nor when it is level, nor without the car's up.
+    for (const input of [
+      { ...climbing, velocity: new THREE.Vector3(0, 0, -20) },
+      { ...climbing, carUp: new THREE.Vector3(0, 1, 0) },
+      { ...climbing, carUp: undefined },
+    ]) {
+      const r = new Recovery(straightGuide(), settings);
+      for (let k = 0; k < 600; k++) r.update(input);
+      expect(r.wrecked).toBe(false);
+    }
+  });
 });
