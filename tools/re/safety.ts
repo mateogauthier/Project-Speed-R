@@ -4,15 +4,15 @@
 /*
  * Checks the loop makes before every model call, so it can run unattended:
  *   - <loop>/STOP ends the loop; <loop>/PAUSE holds it until the file is removed;
- *   - GPU temperature (nvidia-smi): hold at PAUSE_AT_C until it falls to RESUME_AT_C, stop at
+ *   - GPU temperature (nvidia-smi, or the amdgpu "edge" sensor): hold at PAUSE_AT_C until it falls to RESUME_AT_C, stop at
  *     STOP_AT_C;
  *   - any new NVIDIA Xid error in the kernel log since the loop started stops it;
  *   - a machine-wide thermal guard's level file (see guardStatePath) pauses or stops it.
- * Machines without nvidia-smi or journalctl skip those checks.
+ * Machines without either GPU sensor, or without journalctl, skip those checks.
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -54,8 +54,33 @@ function maxGpuTemperature(): number | null {
     const temps = out.split("\n").map(Number).filter(Number.isFinite);
     return temps.length ? Math.max(...temps) : null;
   } catch {
+    return amdGpuTemperature();
+  }
+}
+
+/**
+ * AMD cards (amdgpu): the "edge" sensor, the one comparable to nvidia-smi's GPU temperature (the
+ * "junction" hotspot runs 10–20 °C higher and has its own, higher limit).
+ */
+function amdGpuTemperature(): number | null {
+  const temps: number[] = [];
+  try {
+    for (const card of readdirSync("/sys/class/drm").filter((c) => /^card\d+$/.test(c))) {
+      const hwmonDir = `/sys/class/drm/${card}/device/hwmon`;
+      if (!existsSync(hwmonDir)) continue;
+      for (const hwmon of readdirSync(hwmonDir)) {
+        const dir = `${hwmonDir}/${hwmon}`;
+        for (const label of readdirSync(dir).filter((f) => /^temp\d+_label$/.test(f))) {
+          if (readFileSync(`${dir}/${label}`, "utf8").trim() !== "edge") continue;
+          const milli = Number(readFileSync(`${dir}/${label.replace("_label", "_input")}`, "utf8"));
+          if (Number.isFinite(milli)) temps.push(milli / 1000);
+        }
+      }
+    }
+  } catch {
     return null;
   }
+  return temps.length ? Math.max(...temps) : null;
 }
 
 function xidCountSince(since: Date): number {
