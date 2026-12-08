@@ -27,10 +27,12 @@ const MACH6 = resolve(
 const PS2_MODEL = (path: string) =>
   resolve(import.meta.dirname, "../../../extracted/ps2-raw/zip/ps2_ps2", path);
 const GRAND_PRIX = PS2_MODEL("tracks/t05/models/t05ggp.nif");
+const AURORA = PS2_MODEL("tracks/t04/models/t04gaur.nif");
 
 /** The JSON chunk of a GLB. */
 function glbJson(glb: Uint8Array): {
   materials: {
+    name?: string;
     alphaMode?: string;
     pbrMetallicRoughness: { baseColorTexture?: { index: number; texCoord?: number } };
     extras?: { blend?: string; layer?: string; envMap?: { index: number; mapping: string } };
@@ -109,6 +111,51 @@ describe.skipIf(!existsSync(MACH6))("nifToGltf (PS2 game data)", () => {
     const report = await validateBytes(result.glb);
     expect(report.issues.numErrors).toBe(0);
   });
+
+  it.skipIf(!existsSync(AURORA))(
+    "turns nodes as the executable does (Aurora's crowd on its stands)",
+    async () => {
+      // The crowd hangs under a node turned a quarter turn one way, inside a layer turned a quarter
+      // turn the other way; with either rotation the wrong way round, the crowd ring lands about
+      // 315 m from the stadium's centre.
+      const result = await nifToGltf(nif.parseNif(readFileSync(AURORA), { platform: "ps2" }));
+      const json = glbJson(result.glb) as ReturnType<typeof glbJson> & {
+        nodes: { matrix?: number[] }[];
+        accessors: { min: number[]; max: number[] }[];
+        scenes: { nodes: number[] }[];
+      };
+      // The world-space centre (x, z) of every primitive, by material name.
+      const centres: { material: string; x: number; z: number }[] = [];
+      const walk = (i: number, parent: number[]) => {
+        const node = json.nodes[i]!;
+        const m = node.matrix ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+        const world = Array.from({ length: 16 }, (_, k) => {
+          const [col, row] = [Math.floor(k / 4), k % 4];
+          return [0, 1, 2, 3].reduce((sum, j) => sum + parent[j * 4 + row]! * m[col * 4 + j]!, 0);
+        });
+        for (const p of node.mesh === undefined ? [] : json.meshes[node.mesh]!.primitives) {
+          const a = json.accessors[p.attributes.POSITION!]!;
+          const c = [0, 1, 2].map((k) => (a.min[k]! + a.max[k]!) / 2);
+          const at = (r: number) =>
+            world[r]! * c[0]! + world[4 + r]! * c[1]! + world[8 + r]! * c[2]! + world[12 + r]!;
+          centres.push({ material: json.materials[p.material]!.name ?? "", x: at(0), z: at(2) });
+        }
+        for (const c of node.children ?? []) walk(c, world);
+      };
+      for (const r of json.scenes[0]!.nodes)
+        walk(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      const mean = (name: RegExp) => {
+        const of = centres.filter((c) => name.test(c.material));
+        return [
+          of.reduce((s, c) => s + c.x, 0) / of.length,
+          of.reduce((s, c) => s + c.z, 0) / of.length,
+        ];
+      };
+      const crowd = mean(/CRWD/);
+      const stands = mean(/TSDM[235]_/);
+      expect(Math.hypot(crowd[0]! - stands[0]!, crowd[1]! - stands[1]!)).toBeLessThan(30);
+    },
+  );
 
   it.skipIf(!existsSync(TRACK_PIECE))(
     "converts streamed track geometry into a valid glTF file",

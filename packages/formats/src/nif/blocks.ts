@@ -79,7 +79,7 @@ function readObjectNET(r: NifReader): NiObjectNET {
 export interface NiAVObject extends NiObjectNET {
   flags: number;
   translation: [number, number, number];
-  /** Row-major 3×3 rotation matrix. */
+  /** 3×3 rotation matrix, row by row, for column vectors (glTF needs its transpose). */
   rotation: Float32Array;
   scale: number;
   properties: Ref[];

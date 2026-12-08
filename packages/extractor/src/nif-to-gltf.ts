@@ -369,20 +369,21 @@ export async function nifToGltf(
 
     const r = av.rotation;
     const s = av.scale;
-    // NIF matrices are applied to row vectors, so the file order is already glTF's column-major
-    // order for the equivalent column-vector matrix.
+    // The file stores the rotation row by row for column vectors (the executable's loader
+    // `0x0027cae0` puts file values 0, 3, 6 in the first axis, and the world update `0x0027c310`
+    // turns a point by axis0·x + axis1·y + axis2·z), so glTF's column-major order is its transpose.
     const node: Parameters<GltfBuilder["addNode"]>[0] = {
       matrix: [
         r[0]! * s,
-        r[1]! * s,
-        r[2]! * s,
-        0,
         r[3]! * s,
-        r[4]! * s,
-        r[5]! * s,
-        0,
         r[6]! * s,
+        0,
+        r[1]! * s,
+        r[4]! * s,
         r[7]! * s,
+        0,
+        r[2]! * s,
+        r[5]! * s,
         r[8]! * s,
         0,
         av.translation[0],
