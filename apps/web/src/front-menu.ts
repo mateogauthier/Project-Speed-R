@@ -24,6 +24,81 @@ const ROW_PITCH = 36;
 /** Ours: the list box shows this many rows (its `num_display_objects`, read below, wins). */
 const DEFAULT_ROWS = 5;
 
+export type MenuCommand = "up" | "down" | "left" | "right" | "accept" | "back";
+
+const KEYS: Record<string, MenuCommand> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  Enter: "accept",
+  " ": "accept",
+  Escape: "back",
+};
+
+/**
+ * Gamepad navigation (ours; the original's front-end action map isn't read): the d-pad or the
+ * left stick moves, the bottom face button (A / ✕) accepts and the right one (B / ○) goes back,
+ * on the standard mapping. A held direction repeats. When no screen is shown, the commands go to
+ * the page as a `front-pad` event (the race setup uses accept and back).
+ */
+const PAD_BUTTONS: [number, MenuCommand][] = [
+  [12, "up"],
+  [13, "down"],
+  [14, "left"],
+  [15, "right"],
+  [0, "accept"],
+  [1, "back"],
+];
+const STICK_DEAD = 0.5;
+const REPEAT_FIRST = 0.4;
+const REPEAT_NEXT = 0.12;
+let padPolling = false;
+
+function padCommands(): Set<MenuCommand> {
+  const held = new Set<MenuCommand>();
+  for (const pad of navigator.getGamepads?.() ?? []) {
+    if (!pad) continue;
+    for (const [button, command] of PAD_BUTTONS)
+      if (pad.buttons[button]?.pressed) held.add(command);
+    const [x = 0, y = 0] = pad.axes;
+    if (x < -STICK_DEAD) held.add("left");
+    if (x > STICK_DEAD) held.add("right");
+    if (y < -STICK_DEAD) held.add("up");
+    if (y > STICK_DEAD) held.add("down");
+  }
+  return held;
+}
+
+function startPadPolling(): void {
+  if (padPolling) return;
+  padPolling = true;
+  const since = new Map<MenuCommand, number>();
+  const next = new Map<MenuCommand, number>();
+  const poll = (now: number) => {
+    const held = padCommands();
+    for (const command of [...since.keys()]) if (!held.has(command)) since.delete(command);
+    for (const command of held) {
+      const t = now / 1000;
+      let fire = false;
+      if (!since.has(command)) {
+        since.set(command, t);
+        next.set(command, t + REPEAT_FIRST);
+        fire = true;
+      } else if (command !== "accept" && command !== "back" && t >= next.get(command)!) {
+        next.set(command, t + REPEAT_NEXT);
+        fire = true;
+      }
+      if (!fire) continue;
+      const shown = FrontMenu.all.find((m) => !m.element.hidden);
+      if (shown) shown.command(command);
+      else window.dispatchEvent(new CustomEvent("front-pad", { detail: command }));
+    }
+    requestAnimationFrame(poll);
+  };
+  requestAnimationFrame(poll);
+}
+
 export interface FrontMenuActions {
   /** Items the port has, by the window's last path part ("SinglePlayer", "Options"…). */
   [item: string]: (() => void) | undefined;
@@ -237,17 +312,31 @@ export class FrontMenu {
     window.addEventListener("keydown", (e) => {
       // A key another screen already used (e.g. the Enter that opened this one) isn't ours.
       if (this.element.hidden || e.defaultPrevented) return;
-      if (this.slides.length && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-        this.step(e.key === "ArrowLeft" ? -1 : 1);
-      } else if (this.slides.length && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
-      else if (e.key === "ArrowDown")
-        this.setFocus(Math.min(this.focus + 1, this.items.length - 1));
-      else if (e.key === "ArrowUp") this.setFocus(Math.max(this.focus - 1, 0));
-      else if (e.key === "Enter" || e.key === " ") this.activate();
-      else if (e.key === "Escape" && this.back) this.back();
-      else return;
-      e.preventDefault();
+      const command = KEYS[e.key];
+      if (command && this.command(command)) e.preventDefault();
     });
+    FrontMenu.all.push(this);
+    startPadPolling();
+  }
+
+  /** The screens built so far; the gamepad drives the one shown. */
+  static readonly all: FrontMenu[] = [];
+
+  /** One menu command from the keyboard or a gamepad; false if this screen has no use for it. */
+  command(command: MenuCommand): boolean {
+    if (this.slides.length) {
+      if (command === "left" || command === "right") this.step(command === "left" ? -1 : 1);
+      else if (command === "up" || command === "down") return false;
+    } else if (command === "down") {
+      this.setFocus(Math.min(this.focus + 1, this.items.length - 1));
+    } else if (command === "up") this.setFocus(Math.max(this.focus - 1, 0));
+    else if (command === "left" || command === "right") return false;
+    if (command === "accept") this.activate();
+    if (command === "back") {
+      if (!this.back) return false;
+      this.back();
+    }
+    return true;
   }
 
   /**

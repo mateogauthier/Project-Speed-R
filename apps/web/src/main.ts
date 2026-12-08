@@ -1031,7 +1031,16 @@ async function openFrontMenu(): Promise<void> {
   showScreen(start);
 }
 
-// Escape on the race setup goes back to the single player menu.
+// The gamepad on the race setup (front-menu.ts sends its commands when no screen is shown):
+// accept starts the race, back returns to the track type screen. Ignored anywhere else.
+window.addEventListener("front-pad", (e) => {
+  if (menu.hidden || !controlsMenu.hidden || !frontMenu) return;
+  const command = (e as CustomEvent<string>).detail;
+  if (command === "accept") $<HTMLFormElement>("setup").requestSubmit();
+  else if (command === "back") showScreen(frontMenu);
+});
+
+// Escape on the race setup goes back to the track type screen.
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !menu.hidden && controlsMenu.hidden && frontMenu) {
     e.preventDefault();
