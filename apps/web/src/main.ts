@@ -239,6 +239,10 @@ let demo = false;
 let startAt = 0;
 /** `#…&aiDebug`: draw each opponent's scan ahead. */
 let aiDebug = false;
+/** The original speedometer's display factor over the true speed (`0x0042c330`). */
+const SPEEDO_FACTOR = 1.5;
+/** `#…&profile`: the wheels meet the profile extruded along the track, as the original's (off by default). */
+let profileWheelRays = false;
 /** Opponents and seed when the menu has none to say (the URL's `opp` and `seed`). */
 let seed = 1;
 
@@ -264,7 +268,7 @@ function writeHash(setup: Setup, go: boolean): void {
     opp: String(setup.opponents),
     seed: String(setup.seed),
   });
-  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}`;
+  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${profileWheelRays ? "&profile" : ""}`;
   history.replaceState(null, "", `#${p}${flags}`);
 }
 
@@ -282,6 +286,7 @@ function applyHash(): boolean {
   set("opponents", p.get("opp"));
   seed = Number(p.get("seed")) || 1;
   aiDebug = p.has("aiDebug");
+  profileWheelRays = p.has("profile");
   demo = p.has("demo");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
@@ -352,6 +357,10 @@ async function start(setup: Setup): Promise<void> {
     status.textContent = "Building collision…";
     await nextFrame();
     const world = new THREE.Group();
+    // `#…&hide=<node>[,<node>…]`: hides the scenery's nodes of those names (debugging what the
+    // scenery draws, e.g. Skorost's GONDOLA group crossing the road).
+    const hidden = new URLSearchParams(location.hash.slice(1)).get("hide")?.split(",") ?? [];
+    if (hidden.length) env.traverse((o) => void (hidden.includes(o.name) && (o.visible = false)));
     world.add(road, env);
     scene.add(world);
     world.updateMatrixWorld(true);
@@ -367,6 +376,7 @@ async function start(setup: Setup): Promise<void> {
     const slot = gridSlot(guide, 0, count);
     const vehicle = new Vehicle(rapier, physicsWorld, parseGameSettings(settings), guide, {
       carClass: setup.carClass,
+      profileWheelRays,
       ...(startAt
         ? {
             startIndex: Math.max(
@@ -396,6 +406,7 @@ async function start(setup: Setup): Promise<void> {
           guide,
           {
             carClass: setup.carClass,
+            profileWheelRays,
             startPiece: { piece, t },
             startLateral: lateral,
             player: false,
@@ -779,8 +790,10 @@ function frameUpdate(now: number): void {
       syncCars(alpha);
       const { state } = vehicle;
       session.chase.update(dt, view);
-      // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
-      speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
+      // The original's speed reading (`0x0042c330`, docs/executable/ai.md): the speed × 1.5 × 3.6,
+      // a speedometer factor over the m/s (world units are metres) to km/h; deduced to be the
+      // HUD's too.
+      speedValue.textContent = String(Math.round(Math.abs(state.speed) * SPEEDO_FACTOR * 3.6));
       // One label for the car's state at the road edge or past the tyres' grip.
       grind.textContent = state.grinding ? "GRIND" : state.sliding ? "SLIDE" : "DRIFT";
       grind.hidden = !(state.grinding || state.sliding || state.drifting);
