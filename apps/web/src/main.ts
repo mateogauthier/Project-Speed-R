@@ -26,6 +26,8 @@ import {
   InputManager,
   Jumbotron,
   mergeBindings,
+  PostEffects,
+  type GradingImage,
   pairLabel,
   type Action,
   type AssetSource,
@@ -37,10 +39,12 @@ import {
   parseGameSettings,
   parseModelResources,
   parsePhysicsResources,
+  parsePostSettings,
   parseVehicleCameras,
   physicsFileKey,
   type AssetManifest,
   type PhysicsObject,
+  type PostSettings,
   type TrackLayout,
   type TrackProfile,
   type VehicleCameraConfig,
@@ -102,6 +106,8 @@ const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(0.4, 1, 0.3);
 scene.add(sun);
 const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 15000);
+// The track's screen filter (docs/executable/post-effects.md); off with the `nopost` flag.
+const post = new PostEffects(renderer);
 
 function resize(): void {
   const { clientWidth: w, clientHeight: h } = canvas;
@@ -152,6 +158,34 @@ async function trackCaps(
     group.add(copy);
   }
   return group;
+}
+
+/**
+ * The track's screen-filter settings and its grading texture, or nulls when the files are
+ * missing (the grading PNG needs an extraction from after 2026-12-08).
+ */
+async function trackPost(dir: string): Promise<[PostSettings | null, GradingImage | null]> {
+  const settings = await text(`${dir}/post_settings.xml`)
+    .then(parsePostSettings)
+    .catch(() => null);
+  const grading = await assets
+    .read(`${dir}/grading.png`)
+    .then(decodeImage)
+    .catch(() => null);
+  return [settings, grading];
+}
+
+/** Decodes a PNG to RGBA pixels, rows from the top. */
+async function decodeImage(data: ArrayBuffer): Promise<GradingImage> {
+  const bitmap = await createImageBitmap(new Blob([data]), {
+    colorSpaceConversion: "none",
+    premultiplyAlpha: "none",
+  });
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  const { data: pixels } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  return { width: bitmap.width, height: bitmap.height, data: pixels };
 }
 
 // --- Catalogue ---------------------------------------------------------------------------------
@@ -273,6 +307,7 @@ let session: Session | undefined;
 let paused = false;
 /** `#…&demo`: the car drives itself along the driving line. */
 let demo = false;
+let noPost = false;
 /** `#…&at=<metres>`: start this far along the lap instead of at its start. */
 let startAt = 0;
 /** `#…&aiDebug`: draw each opponent's scan ahead. */
@@ -302,7 +337,7 @@ function writeHash(setup: Setup, go: boolean): void {
     opp: String(setup.opponents),
     seed: String(setup.seed),
   });
-  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}`;
+  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}`;
   history.replaceState(null, "", `#${p}${flags}`);
 }
 
@@ -321,6 +356,7 @@ function applyHash(): boolean {
   seed = Number(p.get("seed")) || 1;
   aiDebug = p.has("aiDebug");
   demo = p.has("demo");
+  noPost = p.has("nopost");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
 }
@@ -362,6 +398,7 @@ async function start(setup: Setup): Promise<void> {
       carModel,
       aiText,
       rivals,
+      [postSettings, grading],
     ] = await Promise.all([
       loadRapier(),
       json<TrackLayout>(`${dir}/layout.json`),
@@ -385,6 +422,7 @@ async function start(setup: Setup): Promise<void> {
           model: await loadModel(c.model),
         })),
       ),
+      trackPost(dir),
     ]);
 
     status.textContent = "Building collision…";
@@ -464,6 +502,7 @@ async function start(setup: Setup): Promise<void> {
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     const jumbotron = new Jumbotron(renderer);
     jumbotron.attach(world);
+    post.configure(noPost ? null : postSettings, grading);
     // The track's environment id (`T01`…), for the fastest-time key.
     const environmentId = track.id.toUpperCase();
     session = {
@@ -508,6 +547,7 @@ function stop(): void {
   }
   session.sim.world.free();
   session.jumbotron.dispose();
+  post.configure(null);
   session = undefined;
   hud.hidden = true;
   resultsMenu.hidden = true;
@@ -839,7 +879,7 @@ function frameUpdate(now: number): void {
       updateRaceHud(race);
     }
   }
-  renderer.render(scene, camera);
+  post.render(scene, camera);
   session?.jumbotron.capture();
 }
 

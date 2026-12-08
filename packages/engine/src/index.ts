@@ -7,3 +7,4 @@ export * from "./glyphs.ts";
 export * from "./chase-camera.ts";
 export * from "./materials.ts";
 export * from "./jumbotron.ts";
+export * from "./post-effects.ts";

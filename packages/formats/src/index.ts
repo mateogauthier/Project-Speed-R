@@ -16,6 +16,7 @@ export * from "./track-profile.ts";
 export * from "./xds-physics.ts";
 export * from "./physics-resources.ts";
 export * from "./track-resources.ts";
+export * from "./post-settings.ts";
 export * as nif from "./nif/index.ts";
 export * from "./settings-xml.ts";
 export * from "./menu-defs.ts";
