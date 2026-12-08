@@ -239,8 +239,6 @@ let demo = false;
 let startAt = 0;
 /** `#…&aiDebug`: draw each opponent's scan ahead. */
 let aiDebug = false;
-/** The original speedometer's display factor over the true speed (`0x0042c330`). */
-const SPEEDO_FACTOR = 1.5;
 /** `#…&profile`: the wheels meet the profile extruded along the track, as the original's (off by default). */
 let profileWheelRays = false;
 /** Opponents and seed when the menu has none to say (the URL's `opp` and `seed`). */
@@ -790,10 +788,8 @@ function frameUpdate(now: number): void {
       syncCars(alpha);
       const { state } = vehicle;
       session.chase.update(dt, view);
-      // The original's speed reading (`0x0042c330`, docs/executable/ai.md): the speed × 1.5 × 3.6,
-      // a speedometer factor over the m/s (world units are metres) to km/h; deduced to be the
-      // HUD's too.
-      speedValue.textContent = String(Math.round(Math.abs(state.speed) * SPEEDO_FACTOR * 3.6));
+      // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
+      speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
       // One label for the car's state at the road edge or past the tyres' grip.
       grind.textContent = state.grinding ? "GRIND" : state.sliding ? "SLIDE" : "DRIFT";
       grind.hidden = !(state.grinding || state.sliding || state.drifting);
