@@ -13,6 +13,10 @@ The original runs its cars on ODE's QuickStep solver (see [executable/README.md]
 
 Decide once the vehicle code has been read (step 3 in [executable/README.md](executable/README.md#order-of-work)). It depends on how much the game relies on ODE contacts and joints, and how much on its own forces. With option 1, use ODE under its BSD licence so it fits the MIT project.
 
+**What the handling review found (2026-12-06, [executable/vehicle-handling.md](executable/vehicle-handling.md)):** on the road, the cars depend little on the solver. The wheels are rays, not bodies. Suspension, grip, drift, slide, gravity and track following are forces that the game computes and adds to one rigid body, and the steering sets the yaw rate directly. No joints were seen in the functions read. ODE's contacts act only where the body's capsules touch the road, a wall or another car. So option 2 can follow the original closely in normal driving, given the same order of forces and the same tick; collisions are where the two would differ. The contact parameters (`0x0043ae70`) and the road edge aren't read yet, so this stays open until they are. Either way, the physics has to tick as the original does: once per frame, with that frame's `dt`.
+
+**What the implementation found (2026-12-06):** the contact callback is now read in part ([Contacts](executable/vehicle-handling.md#contacts-0x0043ae70)). A contact starts with no friction, and nothing read adds any between a car and the road, so on the road the solver only keeps the car's capsules out of the surface. The handling was then implemented on Rapier with frictionless capsules (`packages/game/src/handling/`, `vehicle.ts`), and the car drives a lap. That supports option 2 for normal driving. Still open: contacts between cars (the original uses a second, heavy body and soft contacts), the scenery's contact categories, the road edge, and a comparison with the original in PCSX2. Decide after those.
+
 ## 2026-12-06: Rebuild the gameplay from the original executable
 
 **Decision:** gameplay (driving, grinding, camera, race rules, AI, car-fu) is reproduced from the original's logic, read from the PS2 executable with Ghidra and checked against the game running in PCSX2. The aim is behaviour that matches the original. Approximations made from setting names are no longer the target.
@@ -23,7 +27,7 @@ Decide once the vehicle code has been read (step 3 in [executable/README.md](exe
 
 - Answers PLAN open question 2: the target is the original's behaviour, not "inspired by".
 - [executable/](executable/README.md) records the findings, one page per subsystem; the code is written from those pages.
-- The current gameplay code (`vehicle.ts`, `edge-grind.ts`, `road-edges.ts`, `chase-camera.ts`, `race.ts`) is a placeholder. It's replaced one subsystem at a time, keeping its tests where they still apply.
+- The current gameplay code (`vehicle.ts`, `edge-grind.ts` (replaced on 2026-12-07 by `handling/edge.ts`), `road-edges.ts` (removed on 2026-12-07: the edges come from the decoded profiles), `chase-camera.ts`, `race.ts` (rewritten on 2026-12-07 from the original's race rules)) is a placeholder. It's replaced one subsystem at a time, keeping its tests where they still apply.
 - Order: tooling, then the camera as the pilot, vehicle handling, grinding, race rules, AI, then boost, health and car-fu.
 
 ## 2026-12-06: Decompiled code stays out of the repository

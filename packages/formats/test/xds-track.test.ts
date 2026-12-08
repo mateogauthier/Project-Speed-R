@@ -31,6 +31,7 @@ const piece = (name: string, type: string, ...splines: SplinePoint[][]): TrackPi
   splines,
   profiles: [],
   samples: [],
+  jump: false,
 });
 
 describe("evaluateSpline", () => {
@@ -111,5 +112,18 @@ describe.skipIf(!hasPs2Data)("track layouts (PS2 game data)", () => {
         expect(["SPEEDUP", "OBSTACLE", "ADVERTISING", "STREETLIGHT"]).toContain(item.type);
       }
     }
+  });
+
+  it("marks the jump pieces, each a single spline across a gap", () => {
+    const jumps = ["t01", "t02", "t03", "t04", "t05", "t06"].map((t) => {
+      const track = decodeTrackLayout(parseXds(readFileSync(`${PS2_DATA}/tracks/${t}/${t}.xds`)));
+      const pieces = track.pieces.filter((p) => p.jump);
+      for (const p of pieces) {
+        expect(p.type, `${t} ${p.name}`).toBe("none");
+        expect(p.splines.length, `${t} ${p.name}`).toBe(1);
+      }
+      return pieces.length;
+    });
+    expect(jumps).toEqual([1, 6, 10, 9, 9, 10]);
   });
 });

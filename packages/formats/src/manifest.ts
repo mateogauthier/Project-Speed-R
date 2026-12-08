@@ -24,7 +24,8 @@ export interface AssetManifestEntry {
   source: string;
   /** Set when the file comes from the Wii data archive instead of the PS2's. */
   sourcePlatform?: "wii";
-  kind: "model" | "data" | "script" | "other";
+  /** "image": a texture-only NIF (the front end's images) written as PNG. */
+  kind: "model" | "image" | "data" | "script" | "other";
   bytes: number;
   stats?: {
     meshes: number;

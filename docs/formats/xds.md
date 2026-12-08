@@ -2,7 +2,7 @@
 
 XDS is the game's binary data format: registries, track layouts, physics props, menus, HUD splines, fonts, language tables and input maps. It's written by the developer's "Mab" framework. The files were compiled from XML; one even keeps its source name, `t01.xml`. Neither disc contains the XML sources.
 
-Decoder: [`packages/formats/src/xds.ts`](../../packages/formats/src/xds.ts). Typed views: [`xds-registries.ts`](../../packages/formats/src/xds-registries.ts).
+Decoder: [`packages/formats/src/xds.ts`](../../packages/formats/src/xds.ts). Typed views: [`xds-registries.ts`](../../packages/formats/src/xds-registries.ts), [`xds-track.ts`](../../packages/formats/src/xds-track.ts) (track layouts), [`xds-physics.ts`](../../packages/formats/src/xds-physics.ts) (environment physics) and [`xds-profiles.ts`](../../packages/formats/src/xds-profiles.ts) (road profiles, [track-profiles.md](track-profiles.md)).
 
 **Status:** the structure of **all 276 PS2 and 242 Wii files** parses completely. Field meanings are known for the files listed under [Decoded files](#decoded-files) for the track layouts ([track-layout.md](track-layout.md)) and for environment physics ([physics.md](physics.md)).
 

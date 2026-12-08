@@ -3,9 +3,14 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  axisDeadZone,
+  defaultBindings,
   detectFamily,
+  gamepadValue,
   glyphLabel,
   InputManager,
+  mergeBindings,
+  pairLabel,
   type GamepadSnapshot,
   type KeyEventTarget,
 } from "../src/index.ts";
@@ -59,6 +64,43 @@ describe("glyphLabel", () => {
   });
 });
 
+describe("pairLabel", () => {
+  it("names a whole stick or the d-pad", () => {
+    const g = defaultBindings().gamepad;
+    expect(pairLabel(g.steerLeft[0], g.steerRight[0], "xbox")).toEqual(["Left stick"]);
+    expect(pairLabel(g.jackLeft[0], g.jackRight[0], "xbox")).toEqual(["Right stick"]);
+    expect(pairLabel(g.strafeLeft[0], g.strafeRight[0], "playstation")).toEqual(["D-pad"]);
+    const k = defaultBindings().keyboard;
+    expect(pairLabel(k.strafeLeft[0], k.strafeRight[0], "keyboard")).toEqual(["Q", "E"]);
+    expect(pairLabel(k.jackLeft[0], k.jackRight[0], "keyboard")).toEqual([]);
+  });
+});
+
+describe("gamepadValue", () => {
+  it("uses the original's dead zones: a quarter on the left stick, half on the right", () => {
+    expect(axisDeadZone(0)).toBe(0.25);
+    expect(axisDeadZone(1)).toBe(0.25);
+    expect(axisDeadZone(2)).toBe(0.5);
+    expect(axisDeadZone(3)).toBe(0.5);
+    const p = pad("pad", [], [0.25, 0, 0.49, 0]);
+    expect(gamepadValue(p, { device: "axis", index: 0, direction: 1 })).toBe(0.25);
+    expect(gamepadValue(p, { device: "axis", index: 2, direction: 1 })).toBe(0);
+    expect(gamepadValue(p, { device: "axis", index: 2, direction: 1, deadZone: 0.1 })).toBe(0.49);
+    expect(gamepadValue(p, { device: "axis", index: 0, direction: -1 })).toBe(0);
+  });
+});
+
+describe("mergeBindings", () => {
+  it("keeps saved actions and fills in new ones", () => {
+    const saved = { keyboard: { boost: [{ device: "key", code: "KeyB" }] }, gamepad: 3 };
+    const b = mergeBindings(saved);
+    expect(b.keyboard.boost).toEqual([{ device: "key", code: "KeyB" }]);
+    expect(b.keyboard.strafeLeft).toEqual(defaultBindings().keyboard.strafeLeft);
+    expect(b.gamepad).toEqual(defaultBindings().gamepad);
+    expect(mergeBindings(null)).toEqual(defaultBindings());
+  });
+});
+
 describe("InputManager", () => {
   it("maps keys to actions with press edges", () => {
     const keys = new FakeKeys();
@@ -85,6 +127,83 @@ describe("InputManager", () => {
     state = pad("DualSense 054c", [], [1, 0, 0, 0]);
     f = input.poll();
     expect(f.steer).toBeCloseTo(1);
+  });
+
+  it("uses the original's PS2 buttons on the standard mapping", () => {
+    const input = new InputManager(new FakeKeys(), () => [state]);
+    // R2, R1, L2, square, d-pad right, cross.
+    let state = pad("DualShock 054c", [7, 5, 6, 2, 15, 0]);
+    const f = input.poll();
+    for (const a of ["accelerate", "brake", "boost", "shuntLeft", "strafeRight", "spin"] as const) {
+      expect(f.held.has(a), a).toBe(true);
+    }
+    expect(f.held.has("strafeLeft")).toBe(false);
+    state = pad("DualShock 054c", [8, 9, 11, 3, 4]);
+    const g = input.poll();
+    for (const a of ["camera", "pause", "jumpJack", "handBrake", "lifeSupport"] as const) {
+      expect(g.pressed.has(a), a).toBe(true);
+    }
+  });
+
+  it("applies the original's stick dead zones without rescaling", () => {
+    let axes = [0.24, 0, 0, 0];
+    const input = new InputManager(new FakeKeys(), () => [pad("pad", [], axes)]);
+    expect(input.poll().steer).toBe(0);
+    axes = [-0.3, 0, 0, 0];
+    expect(input.poll().steer).toBeCloseTo(-0.3); // not stretched to start at 0
+    // The right stick needs half its travel.
+    axes = [0, 0, 0.45, -0.45];
+    let f = input.poll();
+    expect(f.held.has("jackRight")).toBe(false);
+    expect(f.held.has("jackForward")).toBe(false);
+    axes = [0, 0, 0.6, -0.6];
+    f = input.poll();
+    expect(f.held.has("jackRight")).toBe(true);
+    expect(f.held.has("jackForward")).toBe(true);
+    expect(f.held.has("jackLeft")).toBe(false);
+    expect(f.held.has("jackBack")).toBe(false);
+  });
+
+  it("ignores trigger drift below a tenth, and presses once", () => {
+    let value = 0.05;
+    const trigger = (): GamepadSnapshot => {
+      const p = pad("pad");
+      return { ...p, buttons: p.buttons.map((b, i) => (i === 7 ? { value, pressed: false } : b)) };
+    };
+    const input = new InputManager(new FakeKeys(), () => [trigger()]);
+    let f = input.poll();
+    expect(f.held.has("accelerate")).toBe(false);
+    value = 0.15;
+    f = input.poll();
+    expect(f.held.has("accelerate")).toBe(true);
+    expect(f.pressed.has("accelerate")).toBe(true);
+    value = 1;
+    f = input.poll();
+    expect(f.pressed.has("accelerate")).toBe(false);
+    value = 0.05;
+    expect(input.poll().held.has("accelerate")).toBe(false);
+  });
+
+  it("skips the default bindings on a non-standard pad's pedal axes", () => {
+    const keys = new FakeKeys();
+    // A wheel: axis 0 is the wheel, the pedals rest at ±1 on the other axes.
+    let axes = [0, 1, -1, 1];
+    const wheel = (): GamepadSnapshot => ({ ...pad("G923 Racing Wheel"), mapping: "", axes });
+    const input = new InputManager(keys, () => [wheel()]);
+    keys.send("keydown", "KeyW");
+    let f = input.poll();
+    expect(f.held.has("accelerate")).toBe(true);
+    for (const a of ["jackForward", "jackBack", "jackLeft", "jackRight"] as const) {
+      expect(f.held.has(a)).toBe(false);
+    }
+    // The wheel still steers on axis 0.
+    axes = [-0.5, 1, -1, 1];
+    expect(input.poll().steer).toBeCloseTo(-0.5);
+    // A binding the player made on another axis applies.
+    input.bindings.gamepad.jackForward = [
+      { device: "axis", index: 3, direction: 1, deadZone: 0.5 },
+    ];
+    expect(input.poll().held.has("jackForward")).toBe(true);
   });
 
   it("rebinds to the next key or newly pressed button", async () => {

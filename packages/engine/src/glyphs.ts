@@ -74,6 +74,31 @@ export function glyphLabel(binding: Binding, family: ControllerFamily): string {
   }
 }
 
+/**
+ * One label for a pair of opposite bindings (left/right, forward/back), for a prompt: the whole
+ * stick ("Left stick") or d-pad when both sides are on it, otherwise both labels.
+ */
+export function pairLabel(
+  negative: Binding | undefined,
+  positive: Binding | undefined,
+  family: ControllerFamily,
+): string[] {
+  if (!negative || !positive) {
+    return [negative, positive].flatMap((b) => (b ? [glyphLabel(b, family)] : []));
+  }
+  if (
+    negative.device === "axis" &&
+    positive.device === "axis" &&
+    negative.index === positive.index &&
+    negative.index < 4
+  ) {
+    return [negative.index < 2 ? "Left stick" : "Right stick"];
+  }
+  const dpad = (b: Binding) => b.device === "button" && b.index >= 12 && b.index <= 15;
+  if (dpad(negative) && dpad(positive)) return ["D-pad"];
+  return [glyphLabel(negative, family), glyphLabel(positive, family)];
+}
+
 /** Human-readable name for a controller family. */
 export function familyName(family: ControllerFamily): string {
   return {

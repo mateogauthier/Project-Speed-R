@@ -7,7 +7,7 @@
 | [formats/](formats/README.md)       | The game's file formats: layout, evidence and what's still unknown, one page each |
 | [decisions.md](decisions.md)        | The decision log: what was decided, when and why, plus the open questions         |
 | [executable/](executable/README.md) | The original's gameplay logic, read from the executable: rules, tooling, findings |
-| [gameplay/](gameplay/README.md)     | How the prototype's gameplay works today (handling, road edges, race flow)        |
+| [gameplay/](gameplay/README.md)     | How the prototype's gameplay works today (handling, road edges, race flow, AI)    |
 
 Human-facing rules and workflow are in [../CONTRIBUTING.md](../CONTRIBUTING.md), and guidance for coding agents is in [../CLAUDE.md](../CLAUDE.md).
 

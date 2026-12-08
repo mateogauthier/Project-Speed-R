@@ -27,14 +27,17 @@ All sizes are raw struct sizes; arrays are `{count, pointer}` in the raw data pl
 | 0      | char[32] | name (`track_piece_N`)                                                                       |
 | 32     | char[16] | type: `none` (one spline), `split` (one input, two outputs), `join` (two inputs, one output) |
 | 48     | array    | splines, one per branch; each is an 8-byte struct holding an array of points                 |
+| 80     | u8 × 4   | flags; byte 81 marks a **jump** piece (see below)                                            |
 | 84     | array    | profile keys                                                                                 |
 | 92     | array    | samples (20 per spline)                                                                      |
 
 The remaining fields hold zeros, `-0.0` and a runtime pointer.
 
-**Spline point** (40 bytes): `f32 t` (0..1), `position` (3 × f32), `tangent` (3 × f32), `up` (3 × f32, unit length). The curve is a **cubic Hermite spline**. Tangents are dPosition/dt over the whole spline, so between two points they're scaled by the `t` difference. `up` carries loops and corkscrews, but **not all of the banking**: the baked road can tilt up to about 0.5 rad further (measured on Thunderhead with ray casts), presumably from the profile keys' rotation. Use the road surface's normal for anything that touches the road.
+**Jump flag** (byte 81, `TrackPiece.jump`): the executable's piece loader (`0x004fb150`) passes this byte to the piece object (via `0x00465b80`), and the driving code starts a guided jump on pieces that have it ([../executable/jumps-and-respawn.md](../executable/jumps-and-respawn.md)). On the PS2 files, t01–t06 have 1, 6, 10, 9, 9 and 10 jump pieces; every one is of type `none` with a single spline, whose path spans a gap in the baked road. The other three bytes are 0 or 1 and their meaning is unknown: byte 80 is 1 on exactly one piece per track, byte 82 on two pieces of t03, t04 and t05 (none elsewhere), and byte 83 on every piece except one each on t03, t04 and t05.
 
-**Profile key** (104 bytes): `f32 t` at offset 4, the road cross-section profile name at offset 8 (`char[64]`, e.g. `P20F1`), and a rotation (3 × f32, apparently Euler angles) and position (3 × f32) at offsets 80 and 92. Every piece has keys at its start and end (split pieces have one end key per branch); some have keys in between, where rotation and position are zero. Profile names follow the pattern `P<width><kind><n>`: widths 10, 15, 20 and 30, kinds F, N, H and B. The profiles themselves are in `game/profile_dictionary.xds` (not decoded yet).
+**Spline point** (40 bytes): `f32 t` (0..1), `position` (3 × f32), `tangent` (3 × f32), `up` (3 × f32, unit length). The curve is a **cubic Hermite spline**. Tangents are dPosition/dt over the whole spline, so between two points they're scaled by the `t` difference. `up` carries loops, but **not all of the banking**: the original turns it about the track direction by the profile keys' **roll** (below; [../executable/track-frame.md](../executable/track-frame.md)), and evaluates the spline by arc length, not by `t`. Use the road surface's normal for anything that touches the road.
+
+**Profile key** (104 bytes; corrected 2026-12-07, full table in [track-profiles.md](track-profiles.md#profile-key-in-tnnxds-104-bytes)): `u32 branch` at 0, `f32 t` at 4 (a fraction of the spline's arc length), the profile name at 8 (`char[32]`, e.g. `P20F1`), a second profile name at 40 (`char[32]`, empty or a tube's roof), the **roll** at 72 (`f32`, half-turns: the track frame's up turns by π · roll about the direction; never wrap it), a has-frame byte at 76, and the stored end frame at 80 (Euler angles, 3 × f32, matrix Rx · Ry · Rz) and 92 (position). Every piece has keys at its start and end (split pieces have one end key per branch, join pieces one start key per branch); some have keys in between, without a stored frame. Profile names follow the pattern `P<width><kind><n>`: widths 10, 15, 20 and 30, kinds F, N, H, B and T. The profiles themselves are in `game/profile_dictionary.xds` ([track-profiles.md](track-profiles.md)). The decoder gives `branch`, `t`, `profile`, `roof`, `roll` and `frame` (null between the ends).
 
 **Sample** (32 bytes): a position, a vector and two `0x7fffffff` values. Purpose unclear: the vector is the same in many samples.
 
@@ -52,7 +55,7 @@ The connector numbers are small integers. They **don't** say which branch or end
 
 `char[32]` name (`short` / `medium` / `long`) and an array of 33-byte entries `{char[32] join, bool forward}`.
 
-The joins are a **set**, not always in driving order. `forward = false` means the layout drives that join backwards (to → from). Oriented this way, every piece in the loop has exactly one join in and one join out.
+The joins are listed **in driving order**: each entry's piece-before (the join's from-piece if `forward`, else its to-piece) is the previous entry's piece-after, round the loop, on all 18 layouts. That is the original's append rule (`0x00462f10`, [../executable/race-rules.md](../executable/race-rules.md#building-it)), which drops an entry that doesn't chain; none is dropped. `forward = false` means the layout drives that join backwards (to → from); only the medium layouts of t03, t04 and t05 have such entries. Entry 0's piece-before is the original's start piece, with the start/finish line on it.
 
 ### Scenery item (204 bytes)
 
@@ -72,7 +75,7 @@ The joins are a **set**, not always in driving order. `forward = false` means th
 
 `layoutPath(track, "short")` returns the pieces in driving order, with the spline and direction of each:
 
-1. **Order from the joins.** Orient each listed join by its `forward` flag and follow them from piece to piece around the loop.
+1. **Order from the joins.** Orient each listed join by its `forward` flag and follow them from piece to piece around the loop, starting at entry 0's piece-after. Since the entries chain in listed order, step k is entry k's piece-after and the original's start piece is the last step (checked in `track-drive.test.ts`).
 2. **Spline and direction from the geometry.** A piece entered through a reversed join isn't necessarily driven backwards, and the connector numbers don't identify branches. So each piece's state (which spline, which direction) is chosen so that consecutive pieces meet end to end. A small cyclic dynamic programme minimises the total gap around the loop; each piece has at most 4 states.
 
 Medium layouts on three tracks drive 5–8 pieces backwards.
@@ -96,6 +99,6 @@ Each `geo/<dir>_<length>.nif` contains the **whole track network**, not just one
 
 - Meaning of the join connector numbers and the samples.
 - How the forward/reverse (`fwd_*` / `rev_*`) geo files relate to driving direction.
-- Where the grid positions are defined. The start/finish line is at the start of the layout's first piece: the painted start grid (from the `.trk` files) ends exactly there on every layout. See [../race-flow.md](../gameplay/race-flow.md).
-- How the profile keys' rotation combines with the spline's `up` to give the road's banking.
+- (Answered 2026-12-07: the grid and the line are placed on the start piece by the executable, [../executable/race-rules.md](../executable/race-rules.md#start-grid). The painted start grid (from the `.trk` files) ends at the start of the layout's first piece; the line is 0.1 of the start piece before that.)
+- (Answered 2026-12-07: the keys' roll turns the spline's `up`; see [../executable/track-frame.md](../executable/track-frame.md).)
 - Scenery `offset`/`rotation`/`scale` semantics, and which model each scenery type uses.

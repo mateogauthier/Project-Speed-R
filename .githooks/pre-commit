@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Blocks commits that contain game data or decompiler output (tools/re-guard.ts).
+# Enable once per clone: git config core.hooksPath .githooks
+exec pnpm --silent guard --staged

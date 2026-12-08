@@ -3,7 +3,10 @@
 
 import {
   decodePhysics,
+  encodePng,
   decodeTrackLayout,
+  decodeMenuDef,
+  decodeStringTable,
   decodeTrackRegistry,
   decodeVehicleRegistry,
   nif,
@@ -18,6 +21,7 @@ import {
 import { nifToGltf, type NifToGltfOptions, type TextureOverride } from "./nif-to-gltf.ts";
 import { WII_ZIP_PREFIX, type WiiUpgradeLayer } from "./wii-upgrade.ts";
 import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
+import { trackProfilesJson } from "./track-profiles.ts";
 import { physicsDebugGlb } from "./physics-debug.ts";
 import {
   nifTextureToPng,
@@ -26,6 +30,9 @@ import {
   trackMaterials,
   type RoadTextureRole,
 } from "./track-materials.ts";
+
+/** The road profiles, written as `game/profiles.json` too. */
+const PROFILE_DICTIONARY = "game/profile_dictionary.xds";
 
 /** Serial number of the supported PS2 disc (NTSC-U, v1.02). */
 export const PS2_SERIAL = "SLUS_218.12";
@@ -168,6 +175,20 @@ export async function extractPs2(
       if (wii.upgraded()) item.stats!.wiiTextures = wii.upgraded();
       if (result.warnings.length) item.warnings = result.warnings;
       manifest.entries.push(item);
+      // The front end's images are texture-only NIFs (no geometry): also write them as PNG.
+      if (/^ui\//i.test(relative) && result.stats.meshes === 0) {
+        const png = await uiImagePng(parsed);
+        if (png) {
+          const pngPath = relative.replace(/\.nif$/i, ".png");
+          await options.write(pngPath, png);
+          manifest.entries.push({
+            path: pngPath,
+            source: entry.path,
+            kind: "image",
+            bytes: png.byteLength,
+          });
+        }
+      }
     } else {
       // .trk files are also copied as data: they hold track metadata (segments, pieces) that
       // the game logic will need, not renderable geometry.
@@ -193,6 +214,43 @@ export async function extractPs2(
           manifest.entries.push(item);
         }
       }
+      if (relative.toLowerCase() === PROFILE_DICTIONARY) {
+        // The road profiles, built as the game builds them (docs/formats/track-profiles.md).
+        const item: AssetManifestEntry = {
+          path: "game/profiles.json",
+          source: entry.path,
+          kind: "data",
+          bytes: 0,
+        };
+        let out: Uint8Array;
+        try {
+          const settings = await readZip("game/roadbuilder_settings.xml");
+          out = json(
+            trackProfilesJson(data, settings && new TextDecoder("latin1").decode(settings)),
+          );
+        } catch (err) {
+          out = json(null);
+          item.warnings = [`profiles: ${(err as Error).message}`];
+        }
+        await options.write(item.path, out);
+        item.bytes = out.byteLength;
+        manifest.entries.push(item);
+      }
+    }
+  }
+  // The menus name textures; the resource sets map each name to a front-end image (PNG above).
+  if (entries.some((e) => /\/ui\/menudefs\//i.test(e.path))) {
+    for (const aspect of ["4x3", "16x9"]) {
+      const textures = await uiTextureMap(zip, `${ZIP_PREFIX}resourcesets/ntsc${aspect}/`);
+      const out = json(textures);
+      const path = `ui/menus/textures-${aspect}.json`;
+      await options.write(path, out);
+      manifest.entries.push({
+        path,
+        source: `resourcesets/ntsc${aspect}/*.xml`,
+        kind: "data",
+        bytes: out.byteLength,
+      });
     }
   }
   options.onProgress?.(entries.length, entries.length, "");
@@ -205,6 +263,46 @@ export async function extractPs2(
 }
 
 const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 1));
+
+/**
+ * Texture name -> front-end image (the PNG written for its NIF), from the `MabTextureResourceFile`
+ * entries (a name and a path) of every resource set in one folder. Only images under ui/.
+ */
+async function uiTextureMap(
+  zip: Awaited<ReturnType<typeof openZip>>,
+  folder: string,
+): Promise<Record<string, string>> {
+  const map: Record<string, string> = {};
+  const lower = folder.toLowerCase();
+  for (const e of zip.entries) {
+    const p = e.path.toLowerCase();
+    if (!p.startsWith(lower) || !p.endsWith(".xml")) continue;
+    const xml = new TextDecoder("latin1").decode(await zip.read(e));
+    const re = /<MabTextureResourceFile>\s*<name>([^<]+)<\/name>\s*<path>([^<]+)<\/path>/g;
+    for (const [, name, path] of xml.matchAll(re)) {
+      const target = path!.trim().toLowerCase().replace(/\\/g, "/");
+      if (target.startsWith("ui/") && target.endsWith(".nif")) {
+        map[name!.trim()] = target.replace(/\.nif$/, ".png");
+      }
+    }
+  }
+  return map;
+}
+
+/** The first texture of a texture-only NIF as PNG (PS2 alpha), or null if it has none. */
+async function uiImagePng(file: ReturnType<typeof nif.parseNif>): Promise<Uint8Array | null> {
+  for (const b of file.blocks) {
+    if (b.type !== "NiPixelData" || nif.isUnknown(b)) continue;
+    const pixels = b as nif.NiPixelData;
+    const image = nif.decodePixelData(
+      pixels,
+      file.blocks[pixels.palette] as nif.NiPalette | undefined,
+      { alphaRange: "ps2" },
+    );
+    return encodePng(image);
+  }
+  return null;
+}
 
 /** Typed decoders for XDS files whose layout is known, keyed by path. */
 const XDS_DECODERS: Record<
@@ -234,6 +332,34 @@ async function convertXds(
   ];
   const typed = XDS_DECODERS[path.toLowerCase()];
   if (typed) out.push({ path: typed.output, data: json(typed.decode(file)) });
+  // String tables (the menus' texts per language); files of another shape are skipped.
+  const strings = /^ui\/language\/([^/]+)\.xds$/i.exec(path);
+  if (strings) {
+    try {
+      out.push({
+        path: `ui/language/${strings[1]!.toLowerCase()}.strings.json`,
+        data: json(decodeStringTable(file)),
+      });
+    } catch {
+      // Not a string table.
+    }
+  }
+  // Menu screens (srpupdefs.xds, in the same folder, is another format).
+  const menu = /^ui\/menudefs\/(?!srpupdefs\.)([^/]+)\.xds$/i.exec(path);
+  if (menu) {
+    try {
+      out.push({
+        path: `ui/menus/${menu[1]!.toLowerCase()}.json`,
+        data: json(decodeMenuDef(file)),
+      });
+    } catch (err) {
+      out.push({
+        path: `${path}.menu.json`,
+        data: json(null),
+        warning: `menu: ${(err as Error).message}`,
+      });
+    }
+  }
   const physicsFile = /^tracks\/(t\d\d)\/physics\/([^/]+)\.xds$/i.exec(path);
   if (physicsFile) {
     const name = physicsFile[2]!.toLowerCase();

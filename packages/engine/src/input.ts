@@ -4,6 +4,11 @@
 /*
  * Input layer: keyboard and gamepads (W3C Gamepad API, "standard" mapping) mapped to game actions,
  * with controller-family detection for button prompts and rebindable, serializable bindings.
+ *
+ * The actions and the gamepad defaults follow the original's PS2 action map and pad layer
+ * (docs/executable/player-input.md): the same buttons, a dead zone of a quarter of the travel on
+ * the left stick and half on the right, and no rescaling past the dead zone. The keyboard
+ * defaults are ours (the PS2 game has no keyboard).
  */
 
 export const ACTIONS = [
@@ -11,7 +16,19 @@ export const ACTIONS = [
   "brake",
   "steerLeft",
   "steerRight",
+  "strafeLeft",
+  "strafeRight",
   "boost",
+  "shuntLeft",
+  "shuntRight",
+  "spin",
+  "handBrake",
+  "jackForward",
+  "jackBack",
+  "jackLeft",
+  "jackRight",
+  "jumpJack",
+  "lifeSupport",
   "camera",
   "reset",
   "pause",
@@ -24,7 +41,8 @@ export type ControllerFamily = "keyboard" | "xbox" | "playstation" | "switch" | 
 export type Binding =
   | { device: "key"; code: string }
   | { device: "button"; index: number }
-  | { device: "axis"; index: number; direction: 1 | -1 };
+  /** `deadZone` defaults to `axisDeadZone(index)`. */
+  | { device: "axis"; index: number; direction: 1 | -1; deadZone?: number };
 
 export interface Bindings {
   keyboard: Record<Action, Binding[]>;
@@ -35,7 +53,80 @@ const key = (code: string): Binding => ({ device: "key", code });
 const button = (index: number): Binding => ({ device: "button", index });
 const axis = (index: number, direction: 1 | -1): Binding => ({ device: "axis", index, direction });
 
-/** Default bindings. Gamepad indices follow the standard mapping (0 = bottom face button). */
+/** Standard-mapping button numbers, by their PlayStation names. */
+export const PAD = {
+  cross: 0,
+  circle: 1,
+  square: 2,
+  triangle: 3,
+  l1: 4,
+  r1: 5,
+  l2: 6,
+  r2: 7,
+  select: 8,
+  start: 9,
+  l3: 10,
+  r3: 11,
+  up: 12,
+  down: 13,
+  left: 14,
+  right: 15,
+} as const;
+
+/** Standard-mapping axes: left stick X/Y, right stick X/Y (−1 is left or up). */
+export const AXIS = { leftX: 0, leftY: 1, rightX: 2, rightY: 3 } as const;
+
+/**
+ * The original's stick dead zones, as fractions of full travel. Its pad layer (`0x00157340`)
+ * scales each stick axis to ±4000 and zeroes a value smaller in size than the input's threshold:
+ * 1000 by default and 2000 for the right stick's two axes (both set in `0x003d61d0`).
+ */
+export const LEFT_STICK_DEAD_ZONE = 1000 / 4000;
+export const RIGHT_STICK_DEAD_ZONE = 2000 / 4000;
+/**
+ * An action counts as held above this value (ours). The original's threshold for buttons is 1 on
+ * its 0–4000 scale (`0x003d61d0`), but its buttons read 0 or 4000 unless pressure mode is on
+ * (not traced), while a browser's analog triggers can rest or drift a little above 0. A tenth of
+ * the travel keeps that drift from holding the throttle or pressing boost; sticks are 0 below
+ * their dead zones anyway, and keys are 0 or 1.
+ */
+export const HELD_THRESHOLD = 0.1;
+
+/**
+ * Whether a binding is used on a pad. On a pad without the standard mapping (a steering wheel, an
+ * unmapped pad) the axis numbers mean something else, and axes past the first are often pedals or
+ * triggers resting at ±1: the default bindings on those axes would hold the jack jumps on every
+ * frame, which zeroes the throttle and the steering. So there only the default axis bindings on
+ * axis 0 (steering, the wheel's or the stick's) are used, unless the player rebound the action
+ * (ours). A rebinding identical to the default counts as the default.
+ */
+export function bindingApplies(
+  pad: GamepadSnapshot,
+  action: Action,
+  b: Binding,
+  bindings: Bindings["gamepad"],
+): boolean {
+  if (pad.mapping === "standard" || b.device !== "axis" || b.index === 0) return true;
+  return !sameBindings(bindings[action], defaultBindings().gamepad[action]);
+}
+
+function sameBindings(a: readonly Binding[], b: readonly Binding[]): boolean {
+  return a.length === b.length && a.every((x, i) => JSON.stringify(x) === JSON.stringify(b[i]));
+}
+
+/** The original's dead zone for a standard-mapping axis (the left stick's for other axes). */
+export function axisDeadZone(index: number): number {
+  return index === AXIS.rightX || index === AXIS.rightY
+    ? RIGHT_STICK_DEAD_ZONE
+    : LEFT_STICK_DEAD_ZONE;
+}
+
+/**
+ * Default bindings. The gamepad's are the original's PS2 action map
+ * (`resourcesets/sr_default_action_map_ps2.xds`) on the standard mapping, plus reset on the
+ * d-pad's down (ours: the original has no reset button, and the d-pad's up and down do nothing in
+ * a race). The keyboard's are ours; the car-fu actions get no key until the handling has car-fu.
+ */
 export function defaultBindings(): Bindings {
   return {
     keyboard: {
@@ -43,22 +134,64 @@ export function defaultBindings(): Bindings {
       brake: [key("KeyS"), key("ArrowDown")],
       steerLeft: [key("KeyA"), key("ArrowLeft")],
       steerRight: [key("KeyD"), key("ArrowRight")],
+      strafeLeft: [key("KeyQ")],
+      strafeRight: [key("KeyE")],
       boost: [key("Space")],
+      shuntLeft: [],
+      shuntRight: [],
+      spin: [],
+      handBrake: [],
+      jackForward: [],
+      jackBack: [],
+      jackLeft: [],
+      jackRight: [],
+      jumpJack: [],
+      lifeSupport: [],
       camera: [key("KeyC")],
       reset: [key("KeyR")],
       pause: [key("Escape")],
     },
     gamepad: {
-      accelerate: [button(7), button(0)],
-      brake: [button(6), button(2)],
-      steerLeft: [axis(0, -1), button(14)],
-      steerRight: [axis(0, 1), button(15)],
-      boost: [button(5), button(1)],
-      camera: [button(3)],
-      reset: [button(8)],
-      pause: [button(9)],
+      accelerate: [button(PAD.r2)],
+      brake: [button(PAD.r1)],
+      steerLeft: [axis(AXIS.leftX, -1)],
+      steerRight: [axis(AXIS.leftX, 1)],
+      strafeLeft: [button(PAD.left)],
+      strafeRight: [button(PAD.right)],
+      boost: [button(PAD.l2)],
+      shuntLeft: [button(PAD.square)],
+      shuntRight: [button(PAD.circle)],
+      spin: [button(PAD.cross)],
+      handBrake: [button(PAD.triangle)],
+      jackForward: [axis(AXIS.rightY, -1)],
+      jackBack: [axis(AXIS.rightY, 1)],
+      jackLeft: [axis(AXIS.rightX, -1)],
+      jackRight: [axis(AXIS.rightX, 1)],
+      jumpJack: [button(PAD.r3)],
+      lifeSupport: [button(PAD.l1)],
+      camera: [button(PAD.select)],
+      reset: [button(PAD.down)],
+      pause: [button(PAD.start)],
     },
   };
+}
+
+/**
+ * Saved bindings laid over the defaults action by action, so actions added since they were saved
+ * get their defaults. Anything that isn't a list is ignored.
+ */
+export function mergeBindings(saved: unknown): Bindings {
+  const out = defaultBindings();
+  if (!saved || typeof saved !== "object") return out;
+  for (const device of ["keyboard", "gamepad"] as const) {
+    const d: unknown = (saved as Record<string, unknown>)[device];
+    if (!d || typeof d !== "object") continue;
+    for (const a of ACTIONS) {
+      const list: unknown = (d as Record<string, unknown>)[a];
+      if (Array.isArray(list)) out[device][a] = list as Binding[];
+    }
+  }
+  return out;
 }
 
 /** Guesses the controller family from a `Gamepad.id` string (vendor ID or product name). */
@@ -78,17 +211,19 @@ export interface GamepadSnapshot {
   axes: readonly number[];
 }
 
-export const STICK_DEADZONE = 0.18;
-
-/** Value (0..1) of one binding on a gamepad. */
+/**
+ * Value (0..1) of one binding on a gamepad. A stick's value below its dead zone is 0, and above
+ * it is the stick's own value, not rescaled (the original's pad layer, `0x00157340`): the
+ * steering jumps from 0 to a quarter at the dead zone's edge.
+ */
 export function gamepadValue(pad: GamepadSnapshot, b: Binding): number {
   if (b.device === "button") {
     const btn = pad.buttons[b.index];
     return btn ? Math.max(btn.value, btn.pressed ? 1 : 0) : 0;
   }
   if (b.device === "axis") {
-    const v = (pad.axes[b.index] ?? 0) * b.direction;
-    return v <= STICK_DEADZONE ? 0 : (v - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+    const v = Math.min(1, (pad.axes[b.index] ?? 0) * b.direction);
+    return v < (b.deadZone ?? axisDeadZone(b.index)) ? 0 : v;
   }
   return 0;
 }
@@ -96,9 +231,11 @@ export function gamepadValue(pad: GamepadSnapshot, b: Binding): number {
 export interface InputFrame {
   /** Current value of every action, 0..1. */
   values: Record<Action, number>;
-  /** Actions that went from released to pressed this frame. */
+  /** Actions held this frame (value above `HELD_THRESHOLD`). */
+  held: Set<Action>;
+  /** Actions that went from released to held this frame. */
   pressed: Set<Action>;
-  /** Steering in −1 (left) .. 1 (right). */
+  /** Steering in −1 (left) .. 1 (right): the stick's value past its dead zone, or ±1 from keys. */
   steer: number;
   /** The device family that most recently produced input. */
   family: ControllerFamily;
@@ -106,7 +243,8 @@ export interface InputFrame {
   padId: string | undefined;
 }
 
-const PRESS_THRESHOLD = 0.5;
+/** A pad input above this switches the prompts to that pad (ours). */
+const PAD_ACTIVE_THRESHOLD = 0.2;
 
 function emptyValues(): Record<Action, number> {
   return Object.fromEntries(ACTIONS.map((a) => [a, 0])) as Record<Action, number>;
@@ -187,8 +325,9 @@ export class InputManager {
       }
       if (pad) {
         for (const b of this.bindings.gamepad[a]) {
+          if (!bindingApplies(pad, a, b, this.bindings.gamepad)) continue;
           const pv = gamepadValue(pad, b);
-          if (pv > 0.2) padActive = true;
+          if (pv > PAD_ACTIVE_THRESHOLD) padActive = true;
           v = Math.max(v, pv);
         }
       }
@@ -199,12 +338,12 @@ export class InputManager {
       this.padId = pad.id;
     }
     if (this.capture) values.pause = 0; // don't toggle menus while rebinding
-    const pressed = new Set<Action>(
-      ACTIONS.filter((a) => values[a] >= PRESS_THRESHOLD && this.previous[a] < PRESS_THRESHOLD),
-    );
+    const held = new Set<Action>(ACTIONS.filter((a) => values[a] > HELD_THRESHOLD));
+    const pressed = new Set<Action>([...held].filter((a) => this.previous[a] <= HELD_THRESHOLD));
     this.previous = values;
     return {
       values,
+      held,
       pressed,
       steer: values.steerRight - values.steerLeft,
       family: this.family,

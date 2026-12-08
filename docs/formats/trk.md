@@ -32,7 +32,7 @@ All roots, in this order: one `SRTrackPieceSaveData` per piece, then per segment
 | offset       | f32  | distance offset within the piece (not established)                                                               |
 | surface      | u8   | **1 road, 2 start grid, 3 tunnel**                                                                               |
 
-Counts over all layouts: 11,686 road, 246 start-grid and 540 tunnel segments. The start grid is a run of 4–12 segments on the start straight, depending on the track (Thunderhead 12, Onuris 5, Fuji 7, Aurora 6, Grand Prix 4, Skorost 7), so segments aren't grid slots. Its front edge is at distance 0 of the layout's driving line, which makes that the start/finish line; see [../race-flow.md](../gameplay/race-flow.md).
+Counts over all layouts: 11,686 road, 246 start-grid and 540 tunnel segments. The start grid is a run of 4–12 segments on the start straight, depending on the track (Thunderhead 12, Onuris 5, Fuji 7, Aurora 6, Grand Prix 4, Skorost 7), so segments aren't grid slots. Its front edge is at distance 0 of the layout's driving line; the original's start/finish line is 0.1 of the start piece before it ([../executable/race-rules.md](../executable/race-rules.md)); see [../race-flow.md](../gameplay/race-flow.md).
 
 ### `SRTrackPieceSaveData` (8 bytes)
 

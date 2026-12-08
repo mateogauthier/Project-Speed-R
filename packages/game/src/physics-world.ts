@@ -10,6 +10,8 @@ import {
   type PhysicsShape,
   type Vec3,
 } from "@speed-r/formats";
+import { RoadSurface } from "./road-u.ts";
+import type { Scenery } from "./scenery.ts";
 
 export type Rapier = typeof RAPIER;
 
@@ -30,26 +32,55 @@ export function loadRapier(): Promise<Rapier> {
 export interface CollisionMesh {
   positions: Float32Array;
   indices: Uint32Array;
+  /**
+   * The road's texture U per vertex, as exported (glTF `TEXCOORD_0`). It gives the position
+   * across the road that the original's edge code reads (road-u.ts); NaN where a vertex has none.
+   */
+  textureU?: Float32Array;
 }
 
-/** Collision groups: the road surface, everything else in the environment, and cars. */
+/** The road surfaces of the worlds made by `createTrackWorld`, for `roadSurface`. */
+const surfaces = new WeakMap<RAPIER.World, RoadSurface>();
+
+/**
+ * The road's surface with its cross-section coordinate `u` (road-u.ts), when the road meshes
+ * given to `createTrackWorld` carried texture U; else undefined.
+ */
+export const roadSurface = (world: RAPIER.World): RoadSurface | undefined => surfaces.get(world);
+
+/**
+ * Collision groups: the road surface, the scenery other than terrain, cars' capsules, the two
+ * spheres with which a car touches the scenery, and the terrain heightfields. Scenery that
+ * wrecks a car on contact is also in `GROUP_WRECKS`. As in the original (`0x0043a3d0`), a car's
+ * capsules touch only the road and other cars, and only its scenery spheres touch the scenery.
+ */
 export const GROUP_ROAD = 0x0001;
 export const GROUP_ENVIRONMENT = 0x0002;
 export const GROUP_CAR = 0x0004;
+export const GROUP_WRECKS = 0x0008;
+export const GROUP_CAR_SCENERY = 0x0010;
+export const GROUP_TERRAIN = 0x0020;
+
+/** Restitution of the original's scenery contacts that bounce (`0x0043ae70`). */
+const SCENERY_BOUNCE = 0.5;
 
 /** Packs Rapier interaction groups (membership in the high 16 bits, filter in the low 16). */
 export const groups = (member: number, filter: number) => ((member << 16) | filter) >>> 0;
 
 /**
  * Creates a physics world with no global gravity (cars apply their own, along the road's up
- * vector) and adds the track's static colliders.
+ * vector) and adds the track's static colliders: the road, and the scenery as the original's
+ * contact callback treats each kind (`Scenery`). None of them has friction there; Rapier has no
+ * per-contact softness, so `nohurt` scenery is an ordinary hard contact here.
  */
 export function createTrackWorld(
   rapier: Rapier,
   road: readonly CollisionMesh[],
-  environment: readonly PhysicsObject[] = [],
+  scenery: readonly Scenery[] = [],
 ): RAPIER.World {
   const world = new rapier.World({ x: 0, y: 0, z: 0 });
+  const roadU = RoadSurface.fromMeshes(road);
+  if (roadU) surfaces.set(world, roadU);
   const ground = world.createRigidBody(rapier.RigidBodyDesc.fixed());
   for (const mesh of road) {
     if (mesh.indices.length < 3) continue;
@@ -65,12 +96,21 @@ export function createTrackWorld(
       ground,
     );
   }
-  for (const object of environment) {
-    for (const shape of object.shapes) {
+  for (const { physics, kind } of scenery) {
+    const bounce = kind === "wreck" || kind === "concrete" ? SCENERY_BOUNCE : 0;
+    for (const shape of physics.shapes) {
+      const surface = shape.type === "HEIGHTFIELD" ? GROUP_TERRAIN : GROUP_ENVIRONMENT;
+      const member = kind === "wreck" ? surface | GROUP_WRECKS : surface;
       const desc = shapeCollider(rapier, shape);
       if (desc) {
         world.createCollider(
-          desc.setFriction(0.2).setCollisionGroups(groups(GROUP_ENVIRONMENT, 0xffff)),
+          desc
+            .setSensor(kind === "water")
+            .setFriction(0)
+            .setFrictionCombineRule(rapier.CoefficientCombineRule.Min)
+            .setRestitution(bounce)
+            .setRestitutionCombineRule(rapier.CoefficientCombineRule.Max)
+            .setCollisionGroups(groups(member, 0xffff)),
           ground,
         );
       }

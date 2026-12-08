@@ -12,8 +12,16 @@
 
     <div id="hud" hidden>
       <div id="speed"><span id="speed-value">0</span><small>km/h</small></div>
+      <div id="gear"></div>
+      <div id="bars">
+        <div class="bar" id="boost-bar" title="Boost bar"><span></span></div>
+        <div class="bar" id="health-bar" title="Health"><span></span></div>
+      </div>
       <div id="grind" hidden>GRIND</div>
       <div id="progress"></div>
+      <div id="lights" hidden>
+        <span class="red"></span><span class="amber"></span><span class="green"></span>
+      </div>
       <div id="banner" aria-live="assertive"></div>
       <div id="prompts" aria-label="Controls"></div>
     </div>
@@ -52,6 +60,17 @@
             <option value="1">1</option>
             <option value="2" selected>2</option>
             <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="opponents">Opponents</label>
+          <select id="opponents">
+            <option value="0">0</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3" selected>3</option>
             <option value="4">4</option>
             <option value="5">5</option>
           </select>

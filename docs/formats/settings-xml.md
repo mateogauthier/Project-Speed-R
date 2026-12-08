@@ -34,15 +34,15 @@ Vehicle settings fall into groups by key prefix:
 
 An `SRVehicleCameraUpdater` root with a `camera_configs` list. Each `SRVehicleCameraUpdaterConfig` wraps a `camera_config` with:
 
-| Element                                           | Meaning                                                                     |
-| ------------------------------------------------- | --------------------------------------------------------------------------- |
-| `name`                                            | e.g. `External`, `ExternalMedium`                                           |
-| `eye_offset`, `foc_offset`                        | Camera and look-at positions, `x,y,z` in the car's frame; the car faces −Z  |
-| `lagr_mul`                                        | Three follow rates, `x,y,z` (used as per-axis lag rates in the car's frame) |
-| `fov_deg`, `near_clip`, `far_clip`                | Projection                                                                  |
-| `fov_boost_modifier`                              | Extra field of view while boosting                                          |
-| `fov_slope`, `fov_offset`, `fov_base`, `fov_exp`  | Speed-dependent field of view, probably; the formula is unknown             |
-| `selectable`, `mode`, `camera_size`, `time_scale` | Whether players can pick it; the rest is unknown                            |
+| Element                                           | Meaning                                                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `name`                                            | e.g. `External`, `ExternalMedium`                                                                                |
+| `eye_offset`, `foc_offset`                        | Ideal eye in the car's frame (the car faces −Z); look-at offset in the view frame                                |
+| `lagr_mul`                                        | Follow rates per second: x direction, y up vector, z distance                                                    |
+| `fov_deg`, `near_clip`, `far_clip`                | Projection (`fov_deg` is vertical)                                                                               |
+| `fov_boost_modifier`                              | Degrees added per unit of boost                                                                                  |
+| `fov_slope`, `fov_offset`, `fov_base`, `fov_exp`  | Speed widening and its blend; formulas in [camera.md](../executable/camera.md#field-of-view-0x004c48a0)          |
+| `selectable`, `mode`, `camera_size`, `time_scale` | Pickable with "change camera"; `mode` 1 = rigid; minimum eye height above the ground plane; `time_scale` unknown |
 
 The −Z facing follows from the offsets: the eye sits at positive Z, behind the focus point.
 
@@ -50,4 +50,3 @@ The −Z facing follows from the offsets: the eye sits at positive Z, behind the
 
 - The formulas behind almost every vehicle key. These are in the executable; see [vehicle-physics.md](../gameplay/vehicle-physics.md) for what the prototype assumes.
 - Units: speeds look like metres per second (the Mach 6's class top speeds of about 79–110 would be 280–400 km/h), but that's unconfirmed.
-- The speed-dependent field-of-view formula in `cameras.xml`.
