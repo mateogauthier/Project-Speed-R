@@ -55,14 +55,16 @@ Measured on the first run (2026-12-06): 14,508 functions, 14,389 decompiled with
 
 ### The loop (`pnpm re`)
 
-A local model (any OpenAI-compatible endpoint; `RE_MODEL_URL`, `RE_MODEL`) does the bulk reading, text in and text out. It gets no tools: the loop reads and writes the files, all inside `re-workspace/loop/`.
+A local model (any OpenAI-compatible endpoint; `RE_MODEL_URL`, `RE_MODEL`) does the bulk reading, text in and text out. It gets no tools: the loop reads and writes the files, all inside `re-workspace/loop/`. Each function's prompt also lists the text at the addresses its code uses (immediates, `DAT_`/`s_` labels, pointers to strings, and globals the startup code sets to a string), read from the executable by `tools/re/image.ts`; without it the model can't tell, for example, that a lookup key is `Layer`.
 
 1. **`survey <subsystem>`** lists the entry points (functions using the subsystem's class names or settings keys, plus the methods of their classes' virtual-method tables; without `vtables.jsonl`, the uncalled functions next to them, which are likely virtual methods) and the functions to study, leaves first. Library code and helpers called from many places are skipped. Subsystems are defined in `tools/re/subsystems.ts`. With `fieldEntries`, the functions that read the fields a settings loader fills count as entry points too, which is how the handling code is found ([vehicle-handling.md](vehicle-handling.md#how-the-code-was-found)).
 2. **`annotate <subsystem>`** sends one decompiled function per call and gets back a structured note in our own words (name, summary, fields, constants, settings, steps, confidence, open questions). Notes that carry decompiler names are sent back with the problems listed. Callers see their callees' notes, so later notes build on earlier ones.
 3. **`page <subsystem>`** drafts the subsystem page **from the notes only**, never from the code.
 4. A reviewer checks the draft against the export, fixes it and commits it; the implementation is then written from the page. Code drafted by the model is only run inside `tools/re/sandbox.ts` (bubblewrap: no network, read-only system, a throwaway copy of the repository).
 
-Every call is bounded (prompt budget, `max_tokens`, medium reasoning effort) and logged in `re-workspace/loop/calls.jsonl`. A `STOP` or `PAUSE` file in `re-workspace/loop/`, a GPU above 83 °C or a new NVIDIA Xid error stops or holds the loop. On a 27B model, a function takes about 10 s.
+Every call is bounded (prompt budget, `max_tokens`, reasoning effort) and logged in `re-workspace/loop/calls.jsonl`. `RE_EFFORT` sets the first look's reasoning effort (`low`, `medium` or `high`; default `medium`), and a second look goes one level higher. A `STOP` or `PAUSE` file in `re-workspace/loop/`, a GPU above 83 °C (nvidia-smi, or the amdgpu "edge" sensor) or a new NVIDIA Xid error stops or holds the loop. On a 27B model, a function takes about 10 s.
+
+Measured with Qwen4 35B-A3B (Q4_K_M) in LM Studio on a Radeon RX 9060 XT (2026-12-08): at `medium` it ran out of its 8,000 tokens reasoning on half of 8 test functions; at `low` all 8, and then all 37 functions of the `scenery` subsystem, got notes, in 10–220 s each (about 1 min typical). The notes' mechanics were right; their interpretations weren't always (it took the scenery loader for an atmosphere loader), so review the meaning against the code. Its settings: `RE_MODEL_URL=http://127.0.0.1:1234/v1/chat/completions RE_MODEL=qwen/qwen4-35b-a3b RE_EFFORT=low`.
 
 ## Order of work
 

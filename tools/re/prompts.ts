@@ -70,6 +70,8 @@ export function annotatePrompt(args: {
    * table): it was reached only as a callee, so it is likely a generic helper.
    */
   linked?: boolean;
+  /** The strings at addresses the code uses that the export doesn't list (see image.ts). */
+  addressText?: string[];
   code: string;
 }): string {
   const callees = args.callees.length
@@ -88,7 +90,7 @@ export function annotatePrompt(args: {
   return `Subsystem being studied: ${args.subsystem}${reach}
 Function: ${args.addr} (current label ${args.name})
 Strings it references: ${args.strings.length ? JSON.stringify(args.strings) : "none"}
-Called from: ${args.callers.slice(0, 20).join(", ") || "unknown"}${args.callers.length > 20 ? ` and ${args.callers.length - 20} more` : ""}
+${args.addressText?.length ? `Text at addresses the code uses (facts from the executable; they often say what an object or value is):\n${args.addressText.map((t) => `- ${t}`).join("\n")}\n` : ""}Called from: ${args.callers.slice(0, 20).join(", ") || "unknown"}${args.callers.length > 20 ? ` and ${args.callers.length - 20} more` : ""}
 What its callees do (from earlier notes):
 ${callees}
 ${fields}${vtables}
