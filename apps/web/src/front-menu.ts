@@ -151,6 +151,8 @@ export class FrontMenu {
   private slides: { name: string; el: HTMLDivElement }[] = [];
   private slide = { x: 0, y: 0, separation: 0, sideScale: 1, shown: 3, wrap: false };
   private labelEls = new Map<string, HTMLDivElement>();
+  /** The stat bars (the character screen's pies), filled by `meters`. */
+  private meterEls: HTMLImageElement[] = [];
 
   private constructor(
     private readonly actions: FrontMenuActions,
@@ -158,6 +160,8 @@ export class FrontMenu {
     private readonly back?: () => void,
     /** Texts the screen shows for the focused item, by label window ("TrackEnvironmentName"). */
     private readonly labels?: (item: string) => Record<string, string>,
+    /** The focused item's stat values (0 to 1), in the order of the screen's stat bars. */
+    private readonly meters?: (item: string) => readonly number[],
   ) {
     this.element = document.createElement("div");
     this.element.className = "front";
@@ -171,8 +175,9 @@ export class FrontMenu {
     actions: FrontMenuActions,
     back?: () => void,
     labels?: (item: string) => Record<string, string>,
+    meters?: (item: string) => readonly number[],
   ): Promise<FrontMenu> {
-    const menu = new FrontMenu(actions, back, labels);
+    const menu = new FrontMenu(actions, back, labels, meters);
     const [windows, textures, strings] = await Promise.all([
       json<MenuWindow[]>(assets, `ui/menus/${screen}.json`),
       json<Record<string, string>>(assets, "ui/menus/textures-4x3.json"),
@@ -229,7 +234,7 @@ export class FrontMenu {
 
     // Plain image labels (the logo, a background in tiles): each image at the window's position
     // plus its own, in file order. The windows handled below are left out.
-    // CharacterStats: the pies' fill per car isn't read yet, so they aren't drawn.
+    // CharacterStats: drawn with the carousel (its bars follow the focused item).
     const special =
       /^(Arrow|MousePointer|BgVideo|Model|BGModel|Breadcrumb|MenuTitle|SelectionBox|CharacterStats)/;
     for (const [key, w] of by) {
@@ -412,7 +417,27 @@ export class FrontMenu {
       el.style.color = rgba(w.widgets[0]?.properties.colour);
       this.labelEls.set(w.path.split("/").at(-1)!, el);
     }
-    void strings;
+    // The stats (CharacterStats): each caption and bar centred on its offset (alignment 0.5). The
+    // bar is cut to the item's value (ours: how the original fills its pies isn't read).
+    const stats = windows.find((w) => w.path.endsWith("/CharacterStats"));
+    if (stats && this.meters) {
+      const [sx, sy] = pos("CharacterStats");
+      for (const widget of stats.widgets) {
+        const [ox, oy] = num(widget.properties.relative_position);
+        const url = await this.image(assets, textures, widget.properties.image_file);
+        if (url) {
+          const img = at(document.createElement("img"), sx! + ox!, sy! + oy!) as HTMLImageElement;
+          img.src = url;
+          img.className = "front-meter";
+          this.meterEls.push(img);
+        } else if (widget.properties.text_string) {
+          const el = at(document.createElement("div"), sx! + ox!, sy! + oy!);
+          el.className = "front-stat";
+          el.style.color = rgba(widget.properties.colour);
+          el.textContent = menuText(widget.properties.text_string, strings);
+        }
+      }
+    }
   }
 
   /** Moves the carousel's focus by one, wrapping if the screen does. */
@@ -575,6 +600,11 @@ export class FrontMenu {
     const name = this.slides[this.focus]!.name;
     const texts = this.labels?.(name) ?? {};
     for (const [key, el] of this.labelEls) el.textContent = texts[key] ?? "";
+    const values = this.meters?.(name) ?? [];
+    this.meterEls.forEach((img, k) => {
+      const v = Math.max(0, Math.min(1, values[k] ?? 0));
+      img.style.clipPath = `inset(0 ${(1 - v) * 100}% 0 0)`;
+    });
   }
 
   private activate(): void {

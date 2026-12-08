@@ -129,6 +129,8 @@ interface CarEntry {
   name: string;
   model: string;
   settings: string;
+  /** The registry's four ratings (0 to 1): the character screen's stat bars. */
+  ratings: readonly number[];
 }
 
 let manifest: AssetManifest;
@@ -144,13 +146,13 @@ async function loadCatalogue(): Promise<void> {
     dir: t.id.toLowerCase(),
   }));
   const registry = await json<{
-    vehicles: { id: string; carName: string; vehicleModel: string }[];
+    vehicles: { id: string; carName: string; vehicleModel: string; ratings: number[] }[];
   }>("game/vehicles.json");
   cars = registry.vehicles.flatMap((v) => {
     const model = findCarModel(paths, v.vehicleModel);
     const settings = `game/vehicle_settings_${v.id}.xml`;
     if (!model || !paths.has(settings)) return [];
-    return [{ id: v.id, name: v.carName, model, settings }];
+    return [{ id: v.id, name: v.carName, model, settings, ratings: v.ratings }];
   });
   cameraConfigs = parseVehicleCameras(await text("game/cameras.xml")).filter((c) => c.selectable);
 
@@ -981,6 +983,9 @@ async function openFrontMenu(): Promise<void> {
       carActions,
       () => showScreen(speed),
       (item) => ({ CharacterName: cars.find((c) => c.id === item)?.name ?? "" }),
+      // The ratings in the order of the bars (speed, acceleration, handling, strength): deduced
+      // from their count and order, not read from the executable.
+      (item) => cars.find((c) => c.id === item)?.ratings ?? [],
     );
     // The speed class.
     const classAction = (c: string) => () => {

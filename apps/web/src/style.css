@@ -515,3 +515,16 @@ td button.listening {
     sans-serif;
   text-transform: uppercase;
 }
+
+.front-meter,
+.front-stat {
+  transform: translateX(-50%);
+}
+
+.front-stat {
+  font:
+    700 12px system-ui,
+    sans-serif;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
