@@ -24,4 +24,9 @@ A window's members are its property array and, when it draws something, its widg
 - **Behaviour** is Lua 5.0 in properties named after events: `oncreate`, `onfocus`, `onfocuslost`, `onclick`, `onlocked`, `onunlocked`. They call engine functions (play a sound event, change screen, start a mode, read or set object parameters) and set script globals.
 - The main menu: a background video, the logo, a title, a list box of seven items (single player, multiplayer, options, track editor, tutorial, replay, and a PC-only quit), a preview list box that slides in a picture for the focused item, up/down arrows bound to the list, a help line with the accept button's icon, and a mouse pointer.
 
+## Texts and images
+
+- **Texts**: `ui/language/<language>.xds` (and the tutorial, tip, speech and subtitle files there) are string tables: one object per string, an id then its text (Latin-1). A menu's `[ID_<id>]` looks up `<id>` (`decodeStringTable`, `menuText`); the extractor writes `ui/language/<file>.strings.json`. Eleven files in that folder have another shape and are skipped. Languages include `spanishamerican`.
+- **Images**: a widget's `image_file` is a texture name; the resource sets (`resourcesets/ntsc4x3/*.xml`, `ntsc16x9/`) map each name to a NIF under `ui/images/`, which holds only the texture. The extractor writes those NIFs as PNG too and the maps as `ui/menus/textures-4x3.json` / `-16x9.json` (name -> PNG). 235 of the 244 names resolve; the tutorial help images don't decode yet, and a few names the menus use (e.g. the main menu's up arrow) are in no resource set of those folders.
+
 Read from the data only; how the engine lays out and animates these (the classes above in the executable) is in the RE loop's notes for the `ui` subsystem.

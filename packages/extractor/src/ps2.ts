@@ -6,6 +6,7 @@ import {
   encodePng,
   decodeTrackLayout,
   decodeMenuDef,
+  decodeStringTable,
   decodeTrackRegistry,
   decodeVehicleRegistry,
   nif,
@@ -331,6 +332,18 @@ async function convertXds(
   ];
   const typed = XDS_DECODERS[path.toLowerCase()];
   if (typed) out.push({ path: typed.output, data: json(typed.decode(file)) });
+  // String tables (the menus' texts per language); files of another shape are skipped.
+  const strings = /^ui\/language\/([^/]+)\.xds$/i.exec(path);
+  if (strings) {
+    try {
+      out.push({
+        path: `ui/language/${strings[1]!.toLowerCase()}.strings.json`,
+        data: json(decodeStringTable(file)),
+      });
+    } catch {
+      // Not a string table.
+    }
+  }
   // Menu screens (srpupdefs.xds, in the same folder, is another format).
   const menu = /^ui\/menudefs\/(?!srpupdefs\.)([^/]+)\.xds$/i.exec(path);
   if (menu) {

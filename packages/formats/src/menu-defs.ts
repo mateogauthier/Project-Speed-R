@@ -55,6 +55,28 @@ function properties(o: XdsObject, elementSize: number): Record<string, string> {
   return out;
 }
 
+/**
+ * A language's string table (`ui/language/<language>.xds` and the other string files there): one
+ * object per string, an id then its text. A menu's `[ID_<id>]` looks up `<id>`.
+ */
+export function decodeStringTable(file: XdsFile): Record<string, string> {
+  const table: Record<string, string> = {};
+  for (const o of file.sections.flatMap((s) => s.objects)) {
+    const [id, value] = o.members.flatMap((m) => (m.kind === "string" ? [m.value] : []));
+    if (o.raw.length !== 8 || id === undefined || value === undefined) {
+      throw new Error("not a string table");
+    }
+    table[id] = value;
+  }
+  return table;
+}
+
+/** Looks up a menu text: `[ID_<id>]` from the table, anything else as written. */
+export function menuText(text: string, table: Record<string, string>): string {
+  const m = /^\[ID_([^\]]+)\]$/.exec(text.trim());
+  return m ? (table[m[1]!] ?? text) : text;
+}
+
 /** A screen's windows, in file order (parents before their children). */
 export function decodeMenuDef(file: XdsFile): MenuWindow[] {
   return file.sections

@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { decodeMenuDef, parseXds } from "../src/index.ts";
+import { decodeMenuDef, decodeStringTable, menuText, parseXds } from "../src/index.ts";
 import { hasPs2Data, PS2_DATA } from "./helpers.ts";
 
 const MENUS = resolve(PS2_DATA, "ui/menudefs");
@@ -56,5 +56,15 @@ describe.skipIf(!hasPs2Data)("menu definitions (PS2 game data)", () => {
         properties: { relative_position: "0,0,0", image_file: "ui_mainmenu_spr_logo" },
       },
     ]);
+  });
+
+  it("looks up the menus' texts in a language's string table", () => {
+    const table = decodeStringTable(
+      parseXds(new Uint8Array(readFileSync(resolve(PS2_DATA, "ui/language/spanishamerican.xds")))),
+    );
+    expect(Object.keys(table).length).toBeGreaterThan(300);
+    expect(menuText("[ID_SINGLE_PLAYER]", table)).toBe("Un jugador");
+    expect(menuText("[ID_NO_SUCH_STRING]", table)).toBe("[ID_NO_SUCH_STRING]");
+    expect(menuText("plain", table)).toBe("plain");
   });
 });
