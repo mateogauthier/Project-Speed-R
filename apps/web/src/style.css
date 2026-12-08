@@ -383,8 +383,10 @@ td button.listening {
   position: absolute;
 }
 
+/* Right-justified in its box; a longer title overflows to the left (flex-end). */
 .front-title {
-  text-align: right;
+  display: flex;
+  justify-content: flex-end;
   font-weight: 900;
   font-style: italic;
   letter-spacing: 0.02em;
@@ -483,4 +485,33 @@ td button.listening {
   font:
     700 14px system-ui,
     sans-serif;
+}
+
+.front-slide {
+  transition: transform 0.2s ease-out;
+}
+
+.front-slide[hidden] {
+  display: none;
+}
+
+.front-slide img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+}
+
+.front-slide.unavailable {
+  filter: grayscale(1) brightness(0.6);
+}
+
+.front-label {
+  width: 400px;
+  transform: translateX(-50%);
+  text-align: center;
+  font:
+    700 16px system-ui,
+    sans-serif;
+  text-transform: uppercase;
 }

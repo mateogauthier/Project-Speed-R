@@ -31,7 +31,12 @@ export interface FrontMenuActions {
 
 type Strings = Record<string, string>;
 
-const num = (s: string | undefined) => (s ?? "").split(",").map((x) => Number(x.trim()) || 0);
+/** A comma-separated vector; missing components are 0. */
+const num = (s: string | undefined) => {
+  const v = (s ?? "").split(",").map((x) => Number(x.trim()) || 0);
+  while (v.length < 3) v.push(0);
+  return v;
+};
 const rgba = (s: string | undefined) => {
   const [r = 1, g = 1, b = 1, a = 1] = (s ?? "").split(",").map((x) => Number(x.trim()));
   return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a})`;
@@ -42,7 +47,7 @@ async function json<T>(assets: AssetSource, path: string): Promise<T> {
 }
 
 /** The language's string table: Latin American Spanish for Spanish browsers, else American. */
-async function loadStrings(assets: AssetSource): Promise<Strings> {
+export async function loadStrings(assets: AssetSource): Promise<Strings> {
   const spanish = navigator.languages.some((l) => l.toLowerCase().startsWith("es"));
   return json<Strings>(
     assets,
@@ -67,11 +72,17 @@ export class FrontMenu {
   private cursor!: HTMLDivElement;
   private arrows: HTMLDivElement[] = [];
   private readonly urls: string[] = [];
+  /** A carousel screen's items, its geometry and its text labels (e.g. the track's name). */
+  private slides: { name: string; el: HTMLDivElement }[] = [];
+  private slide = { x: 0, y: 0, separation: 0, sideScale: 1, shown: 3, wrap: false };
+  private labelEls = new Map<string, HTMLDivElement>();
 
   private constructor(
     private readonly actions: FrontMenuActions,
     /** The screen's back action (Escape); none on the main menu. */
     private readonly back?: () => void,
+    /** Texts the screen shows for the focused item, by label window ("TrackEnvironmentName"). */
+    private readonly labels?: (item: string) => Record<string, string>,
   ) {
     this.element = document.createElement("div");
     this.element.className = "front";
@@ -84,8 +95,9 @@ export class FrontMenu {
     screen: string,
     actions: FrontMenuActions,
     back?: () => void,
+    labels?: (item: string) => Record<string, string>,
   ): Promise<FrontMenu> {
-    const menu = new FrontMenu(actions, back);
+    const menu = new FrontMenu(actions, back, labels);
     const [windows, textures, strings] = await Promise.all([
       json<MenuWindow[]>(assets, `ui/menus/${screen}.json`),
       json<Record<string, string>>(assets, "ui/menus/textures-4x3.json"),
@@ -140,16 +152,19 @@ export class FrontMenu {
       panel.style.background = rgba(tint?.properties.colour);
     }
 
-    // The logo.
-    const [lx, ly] = pos("SRLogo");
-    const logoUrl = await this.image(
-      assets,
-      textures,
-      by.get("SRLogo")?.widgets[0]?.properties.image_file,
-    );
-    if (logoUrl) {
-      const logo = at(document.createElement("img"), lx!, ly!);
-      (logo as HTMLImageElement).src = logoUrl;
+    // Plain image labels (the logo, a background in tiles): each image at the window's position
+    // plus its own, in file order. The windows handled below are left out.
+    const special = /^(Arrow|MousePointer|BgVideo|Model|BGModel|Breadcrumb|MenuTitle|SelectionBox)/;
+    for (const [key, w] of by) {
+      if (w.className !== "MabUIBaseLabel" || key.includes("/") || special.test(key)) continue;
+      const [x, y] = pos(key);
+      for (const widget of w.widgets) {
+        const url = await this.image(assets, textures, widget.properties.image_file);
+        if (!url) continue;
+        const [ox, oy] = num(widget.properties.relative_position);
+        const img = at(document.createElement("img"), x! + ox!, y! + oy!) as HTMLImageElement;
+        img.src = url;
+      }
     }
 
     // The title, right-justified in its box.
@@ -166,8 +181,169 @@ export class FrontMenu {
       el.textContent = menuText(title.properties.text_string ?? "", strings);
     }
 
+    // A carousel screen (track, track type) instead of a list.
+    const carousel = windows.find((w) => w.className === "SRUICarouselContainer");
+    if (carousel) await this.buildCarousel(assets, windows, textures, strings, carousel, at, pos);
+
     // The list box: the cursor (a red square with the arrow) and the items.
     const box = by.get("SelectionBox");
+    if (box) await this.buildList(assets, windows, textures, strings, box, at, pos);
+    // The help line: the prompts (back, confirm), dark text on light boxes, in a row from the
+    // container's position; a lone right-justified prompt ends at its own offset.
+    const helps = windows.filter(
+      (w) => w.className === "SRUIHelpText" && w.path.includes("/HelpText/"),
+    );
+    if (helps.length) {
+      const [hx, hy] = pos("HelpText");
+      // An auto-spacing container lays its prompts out in a row; otherwise each prompt sits at
+      // its own offset, a right-justified one ending there.
+      const container = by.get("HelpText");
+      const auto = container?.className === "SRUIAutoSpacingContainer";
+      const row = auto ? at(document.createElement("div"), hx!, hy!) : undefined;
+      if (row) {
+        row.className = "front-help-row";
+        row.style.gap = `${Number(container?.properties.separation) || 10}px`;
+      }
+      for (const help of helps) {
+        const el = document.createElement("div");
+        el.className = "front-help";
+        el.style.color = rgba(help.properties.text_colour);
+        el.style.background = rgba(help.properties.bg_colour);
+        const label = document.createElement("span");
+        label.textContent = menuText(help.properties.text ?? "", strings);
+        const glyph = document.createElement("span");
+        glyph.className = "glyph";
+        // The keyboard's keys for the original's accept and return actions (ours).
+        glyph.textContent = /RETURN|BACK|CANCEL/.test(help.properties.icon ?? "") ? "Esc" : "Enter";
+        if (help.properties.icon_side === "right") el.append(label, glyph);
+        else el.append(glyph, label);
+        if (row) {
+          row.append(el);
+          continue;
+        }
+        const [ox, oy] = num(help.properties.relative_position);
+        at(el, hx! + ox!, hy! + oy!);
+        if (help.properties.base_flags?.includes("right_justify")) {
+          el.style.transform = "translateX(-100%)";
+        }
+      }
+    }
+
+    this.setFocus(0);
+    this.fit();
+    window.addEventListener("resize", () => this.fit());
+    window.addEventListener("keydown", (e) => {
+      // A key another screen already used (e.g. the Enter that opened this one) isn't ours.
+      if (this.element.hidden || e.defaultPrevented) return;
+      if (this.slides.length && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        this.step(e.key === "ArrowLeft" ? -1 : 1);
+      } else if (this.slides.length && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
+      else if (e.key === "ArrowDown")
+        this.setFocus(Math.min(this.focus + 1, this.items.length - 1));
+      else if (e.key === "ArrowUp") this.setFocus(Math.max(this.focus - 1, 0));
+      else if (e.key === "Enter" || e.key === " ") this.activate();
+      else if (e.key === "Escape" && this.back) this.back();
+      else return;
+      e.preventDefault();
+    });
+  }
+
+  /**
+   * A carousel (`SRUICarouselContainer`): the focused item at the container's position at full
+   * scale, its neighbours `custom_separation` to each side at `first_degree_scale`, wrapping when
+   * the container says so; left and right arrows; and the label windows the caller fills.
+   */
+  private async buildCarousel(
+    assets: AssetSource,
+    windows: MenuWindow[],
+    textures: Record<string, string>,
+    strings: Strings,
+    container: MenuWindow,
+    at: (el: HTMLElement, x: number, y: number) => HTMLElement,
+    pos: (key: string) => number[],
+  ): Promise<void> {
+    const p = container.properties;
+    const [x, y] = num(p.relative_position);
+    this.slide = {
+      x: x!,
+      y: y!,
+      separation: Number(p.custom_separation) || 114,
+      sideScale: Number(p.first_degree_scale) || 0.6,
+      shown: Number(p.num_display_objects) || 3,
+      wrap: (p.base_flags ?? "").includes("wrap_selections"),
+    };
+    for (const w of windows.filter((w) => w.className === "SRUICarouselItem")) {
+      const el = at(document.createElement("div"), x!, y!) as HTMLDivElement;
+      el.className = "front-slide";
+      for (const widget of w.widgets) {
+        const url = await this.image(assets, textures, widget.properties.image_file);
+        if (!url) continue;
+        const img = document.createElement("img");
+        img.src = url;
+        el.append(img);
+      }
+      const name = w.path.split("/").at(-1)!;
+      if (!this.actions[name]) el.classList.add("unavailable");
+      const index = this.slides.length;
+      el.addEventListener("click", () =>
+        index === this.focus ? this.activate() : this.setFocus(index),
+      );
+      this.slides.push({ name, el });
+    }
+    // Left and right arrows: a white box with the black arrow, the left one turned (ours).
+    for (const [key, turn] of [
+      ["ArrowLeft", 180],
+      ["ArrowRight", 0],
+    ] as const) {
+      const w = windows.find((w) => w.path.endsWith(`/${key}`));
+      if (!w) continue;
+      const [ax, ay] = pos(key);
+      const [box, arrow] = w.widgets;
+      const [bw, bh] = num(box?.properties.dimensions);
+      const el = at(document.createElement("div"), ax!, ay!) as HTMLDivElement;
+      el.className = "front-arrow";
+      el.style.width = `${bw || 24}px`;
+      el.style.height = `${bh || 32}px`;
+      el.style.transform = `rotate(${turn}deg)`;
+      const url = await this.image(assets, textures, arrow?.properties.image_file);
+      if (url) {
+        const img = document.createElement("img");
+        img.src = url;
+        el.append(img);
+      }
+      el.addEventListener("click", () => this.step(key === "ArrowLeft" ? -1 : 1));
+    }
+    // The text labels (track name, track type): white text centred on their position (ours).
+    for (const w of windows.filter((w) => /Name$/.test(w.path))) {
+      const [lx, ly] = pos(w.path.split("/").slice(2).join("/"));
+      const el = at(document.createElement("div"), lx!, ly!) as HTMLDivElement;
+      el.className = "front-label";
+      el.style.color = rgba(w.widgets[0]?.properties.colour);
+      this.labelEls.set(w.path.split("/").at(-1)!, el);
+    }
+    void strings;
+  }
+
+  /** Moves the carousel's focus by one, wrapping if the screen does. */
+  private step(by: number): void {
+    const n = this.slides.length;
+    let next = this.focus + by;
+    if (this.slide.wrap) next = (next + n) % n;
+    else next = Math.max(0, Math.min(n - 1, next));
+    this.setFocus(next);
+  }
+
+  /** The list box, its up and down arrows and the items' previews. */
+  private async buildList(
+    assets: AssetSource,
+    windows: MenuWindow[],
+    textures: Record<string, string>,
+    strings: Strings,
+    box: MenuWindow,
+    at: (el: HTMLElement, x: number, y: number) => HTMLElement,
+    pos: (key: string) => number[],
+  ): Promise<void> {
+    const by = new Map(windows.map((w) => [w.path.split("/").slice(2).join("/"), w]));
     const [bx, byy] = pos("SelectionBox");
     this.rows = Number(box?.properties.num_display_objects) || DEFAULT_ROWS;
     this.cursor = at(document.createElement("div"), bx!, byy!) as HTMLDivElement;
@@ -254,52 +430,6 @@ export class FrontMenu {
       }
       this.previews.push(holder);
     }
-
-    // The help line: the prompts (back, confirm), dark text on light boxes, in a row from the
-    // container's position; a lone right-justified prompt ends at its own offset.
-    const helps = windows.filter(
-      (w) => w.className === "SRUIHelpText" && w.path.includes("/HelpText/"),
-    );
-    if (helps.length) {
-      const [hx, hy] = pos("HelpText");
-      const row = at(document.createElement("div"), hx!, hy!);
-      row.className = "front-help-row";
-      row.style.gap = `${Number(by.get("HelpText")?.properties.separation) || 10}px`;
-      const lone = helps.length === 1 ? helps[0]! : undefined;
-      if (lone?.properties.base_flags?.includes("right_justify")) {
-        row.style.width = `${num(lone.properties.relative_position)[0]}px`;
-        row.style.justifyContent = "flex-end";
-      }
-      for (const help of helps) {
-        const el = document.createElement("div");
-        el.className = "front-help";
-        el.style.color = rgba(help.properties.text_colour);
-        el.style.background = rgba(help.properties.bg_colour);
-        const label = document.createElement("span");
-        label.textContent = menuText(help.properties.text ?? "", strings);
-        const glyph = document.createElement("span");
-        glyph.className = "glyph";
-        // The keyboard's keys for the original's accept and return actions (ours).
-        glyph.textContent = /RETURN|BACK|CANCEL/.test(help.properties.icon ?? "") ? "Esc" : "Enter";
-        if (help.properties.icon_side === "right") el.append(label, glyph);
-        else el.append(glyph, label);
-        row.append(el);
-      }
-    }
-
-    this.setFocus(0);
-    this.fit();
-    window.addEventListener("resize", () => this.fit());
-    window.addEventListener("keydown", (e) => {
-      // A key another screen already used (e.g. the Enter that opened this one) isn't ours.
-      if (this.element.hidden || e.defaultPrevented) return;
-      if (e.key === "ArrowDown") this.setFocus(Math.min(this.focus + 1, this.items.length - 1));
-      else if (e.key === "ArrowUp") this.setFocus(Math.max(this.focus - 1, 0));
-      else if (e.key === "Enter" || e.key === " ") this.activate();
-      else if (e.key === "Escape" && this.back) this.back();
-      else return;
-      e.preventDefault();
-    });
   }
 
   /** Scales the 640 × 480 screen to the window, keeping its shape. */
@@ -312,6 +442,10 @@ export class FrontMenu {
   private setFocus(index: number): void {
     if (index < 0) return;
     this.focus = index;
+    if (this.slides.length) {
+      this.placeSlides();
+      return;
+    }
     if (index < this.top) this.top = index;
     if (index >= this.top + this.rows) this.top = index - this.rows + 1;
     const y0 = Number.parseFloat(this.cursor.style.top) || 0;
@@ -332,13 +466,39 @@ export class FrontMenu {
     this.previews.forEach((p, k) => p.classList.toggle("shown", k === index));
   }
 
+  /** The carousel around its focused item, and the labels for it. */
+  private placeSlides(): void {
+    const n = this.slides.length;
+    const { separation, sideScale, shown, wrap } = this.slide;
+    const half = Math.floor(shown / 2);
+    this.slides.forEach((s, k) => {
+      let d = k - this.focus;
+      if (wrap) d = ((((d + n / 2) % n) + n) % n) - n / 2;
+      const visible = Math.abs(d) <= half;
+      s.el.hidden = !visible;
+      const scale = d === 0 ? 1 : sideScale;
+      s.el.style.transform = `translate(-50%, -50%) translateX(${d * separation}px) scale(${scale})`;
+      s.el.style.zIndex = String(10 - Math.abs(Math.round(d)));
+      s.el.classList.toggle("focused", d === 0);
+    });
+    const name = this.slides[this.focus]!.name;
+    const texts = this.labels?.(name) ?? {};
+    for (const [key, el] of this.labelEls) el.textContent = texts[key] ?? "";
+  }
+
   private activate(): void {
+    if (this.slides.length) {
+      this.actions[this.slides[this.focus]!.name]?.();
+      return;
+    }
     const item = this.items[this.focus];
     const action = item && this.actions[item.name];
     if (action) action();
   }
 
   show(): void {
+    // The labels may depend on an earlier screen's choice (the track's name on the type screen).
+    if (this.slides.length) this.placeSlides();
     this.element.hidden = false;
   }
 

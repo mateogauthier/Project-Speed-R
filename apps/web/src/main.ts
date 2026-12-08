@@ -69,7 +69,7 @@ import {
   type VehicleControls,
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
-import { FrontMenu } from "./front-menu.ts";
+import { FrontMenu, loadStrings } from "./front-menu.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
 
@@ -920,27 +920,80 @@ function openSetup(opponents?: number): void {
 }
 
 async function openFrontMenu(): Promise<void> {
-  let main: FrontMenu;
+  // The chain of a single race: main → single player → track → track type → our race setup
+  // (car, laps, opponents), with the track and layout already picked.
+  let main: FrontMenu, single: FrontMenu, trackEnv: FrontMenu, trackType: FrontMenu;
+  let timeTrial = false;
+  let chosen: TrackEntry | undefined;
+  const byId = (id: string) => tracks.find((t) => t.dir === id.toLowerCase());
   try {
-    const single = await FrontMenu.create(
+    const strings = await loadStrings(assets);
+    const typeText = (item: string) => {
+      const length = /^(Short|Medium|Long)/.exec(item)?.[1]?.toUpperCase();
+      return length ? (strings[length] ?? length) : "";
+    };
+    const pickType = (layout: string) => () => {
+      $<HTMLSelectElement>("track").value = chosen!.dir;
+      $<HTMLSelectElement>("layout").value = layout;
+      openSetup(timeTrial ? 0 : undefined);
+    };
+    trackType = await FrontMenu.create(
+      assets,
+      "pregame_track_type_selection_4x3",
+      // Forward racing only (docs/gameplay/race-flow.md): the reverse types stay grey.
+      {
+        ShortForward: pickType("short"),
+        MediumForward: pickType("medium"),
+        LongForward: pickType("long"),
+      },
+      () => showScreen(trackEnv),
+      (item) => ({ TrackEnvironmentName: chosen?.name ?? "", TrackTypeName: typeText(item) }),
+    );
+    const trackActions: Record<string, () => void> = {};
+    for (const id of ["T01", "T02", "T03", "T04", "T05", "T06"]) {
+      if (!byId(id)) continue;
+      trackActions[id] = () => {
+        chosen = byId(id);
+        showScreen(trackType);
+      };
+    }
+    trackEnv = await FrontMenu.create(
+      assets,
+      "pregame_track_env_selection_4x3",
+      trackActions,
+      () => showScreen(single),
+      (item) => ({ TrackEnvironmentName: byId(item)?.name ?? "" }),
+    );
+    single = await FrontMenu.create(
       assets,
       "single_player_menu",
-      { SingleRace: () => openSetup(), TimeTrial: () => openSetup(0) },
+      {
+        SingleRace: () => {
+          timeTrial = false;
+          showScreen(trackEnv);
+        },
+        TimeTrial: () => {
+          timeTrial = true;
+          showScreen(trackEnv);
+        },
+      },
       () => showScreen(main),
     );
     main = await FrontMenu.create(assets, "main_menu", {
       SinglePlayer: () => showScreen(single),
       Options: openControls,
     });
-    screens.push(main, single);
-    frontMenu = single;
+    screens.push(main, single, trackEnv, trackType);
+    frontMenu = trackType;
   } catch {
     return;
   }
   document.body.append(...screens.map((s) => s.element));
-  // `#front=single` opens the single player menu (for screenshots).
+  // `#front=<screen>` opens one of them (for screenshots): single, track, type.
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
-  showScreen(first === "single" ? frontMenu! : main);
+  if (first === "type") chosen = tracks[0];
+  const start = { single, track: trackEnv, type: trackType }[first ?? ""] ?? main;
+  showScreen(start);
 }
 
 // Escape on the race setup goes back to the single player menu.
