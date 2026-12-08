@@ -17,5 +17,6 @@ export * from "./catalogue.ts";
 export * from "./circuit.ts";
 export * from "./race.ts";
 export * from "./profile-section.ts";
+export * from "./road-shape.ts";
 export * from "./road-u.ts";
 export * from "./recovery.ts";

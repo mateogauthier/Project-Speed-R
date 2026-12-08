@@ -49,6 +49,14 @@ import {
   type WreckCause,
 } from "./recovery.ts";
 import { enclosedAt, profileSection, slotFrame } from "./profile-section.ts";
+import {
+  capsuleShapeContacts,
+  castShapeRay,
+  type RoadShape,
+  roadShapeAt,
+  type ShapeContact,
+  solveRoadContacts,
+} from "./road-shape.ts";
 import { CONTACT_MAX_DISTANCE, type RoadSurface } from "./road-u.ts";
 import type { GuideFrame, GuideQuery, PathPoint, TrackGuide } from "./track-guide.ts";
 import { vehicleTuning, type VehicleTuning } from "./tuning.ts";
@@ -119,6 +127,8 @@ const TARGET_RANGE = 100;
 const TARGET_AHEAD_CONE = Math.PI / 4;
 /** What a car's capsules collide with: the road and other cars (`0x0043a3d0`). */
 const CAPSULE_FILTER = GROUP_ROAD | GROUP_CAR;
+/** Steps that put the road's shape's section through the car (`shapeAtCar`, ours). */
+const SHAPE_PROJECTIONS = 2;
 const NO_CONTROLS: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 
 /**
@@ -173,8 +183,35 @@ const up3 = new THREE.Vector3();
 const arm3 = new THREE.Vector3();
 const omega3 = new THREE.Vector3();
 const point3 = new THREE.Vector3();
+const rot3 = new THREE.Matrix4();
+const mat3 = new THREE.Matrix3();
+const rT3 = new THREE.Matrix3();
+const diag3 = new THREE.Matrix3();
+const invI3 = new THREE.Matrix3();
+const lin3 = new THREE.Vector3();
+const ang3 = new THREE.Vector3();
+const impulse3 = new THREE.Vector3();
+const angularImpulse3 = new THREE.Vector3();
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/**
+ * Where the latest step's change in speed along the track's up came from (m/s), for finding
+ * kicks (the web app's `telemetry` flag; ours).
+ */
+export interface StepTelemetry {
+  /** The handling's forces and set velocities (springs, gravity, downforce, the edge…). */
+  handling: number;
+  /** The road shape's contacts (`pushOutOfRoad`). */
+  push: number;
+  /** Rapier's step: other cars, the scenery, the road mesh where there's no shape. */
+  step: number;
+  /** The road shape's contacts and the deepest. */
+  contacts: number;
+  maxDepth: number;
+  /** Whether the car was on the road's shape (else the mesh). */
+  onShape: boolean;
+}
 
 export interface VehicleState {
   /** Pose of the car model's origin: the body's pose, `MODEL_DROP` model units lower. */
@@ -254,6 +291,29 @@ export class Vehicle {
   readonly recovery: Recovery;
   /** The capsules: they touch the road and other cars. */
   private readonly colliders: RAPIER.Collider[] = [];
+  /** Each capsule's axis ends in the body's space, and its radius. */
+  private readonly capsuleAxes: { a: THREE.Vector3; b: THREE.Vector3 }[] = [];
+  /**
+   * The road's shape at the car this tick (`SRTrackSplineGeom`, road-shape.ts), or null where
+   * there is none (no profiles, a jump piece): there the capsules and rays meet the road mesh.
+   */
+  private roadShape: RoadShape | null = null;
+  /** The capsules' contacts with the road's shape this tick. */
+  private shapeContacts: ShapeContact[] = [];
+  /** The latest step's speed changes along the track's up (`StepTelemetry`). */
+  readonly telemetry: StepTelemetry = {
+    handling: 0,
+    push: 0,
+    step: 0,
+    contacts: 0,
+    maxDepth: 0,
+    onShape: false,
+  };
+  /** The track's up and the body's speed along it at the latest step's stages. */
+  private readonly telemetryUp = new THREE.Vector3();
+  private telemetrySpeed = 0;
+  /** The capsules' collision filter now (`updateCapsuleFilter`). */
+  private capsuleFilter = CAPSULE_FILTER;
   /** The two spheres that touch the scenery (`car+0x774`, `+0x778`). */
   private readonly sceneryColliders: RAPIER.Collider[] = [];
   /** Whether the scenery spheres touch the terrain now (`setTerrainContact`). */
@@ -372,6 +432,13 @@ export class Vehicle {
         .setRestitution(0)
         .setCollisionGroups(groups(GROUP_CAR, CAPSULE_FILTER));
       this.colliders.push(this.world.createCollider(desc, this.body));
+      const half = new THREE.Vector3(
+        axis === "x" ? halfLength : 0,
+        0,
+        axis === "z" ? halfLength : 0,
+      );
+      const centre = new THREE.Vector3(x, s.capsuleY, z);
+      this.capsuleAxes.push({ a: centre.clone().sub(half), b: centre.clone().add(half) });
     };
     const side = s.box.width / 2 - radius;
     const end = s.box.length / 2 - radius;
@@ -525,12 +592,16 @@ export class Vehicle {
     handling.body.read(body.translation(), body.rotation(), body.linvel(), body.angvel());
     const guide = this.guide.nearest(handling.body.position.toArray() as Vec3, this.guideIndex);
     this.guideIndex = guide.index;
+    this.telemetryUp.set(...guide.up);
+    this.telemetrySpeed = this.upSpeed();
     this.lastDt = dt;
     const driver = "driver" in controls;
     // The original's steering is positive to the left.
     this.steering = Math.max(-1, Math.min(1, driver ? controls.steering : -controls.steer));
 
     const frame = this.trackFrame(guide);
+    this.updateCapsuleFilter();
+    this.shapeContacts = this.capsuleContacts();
     handling.racing = !wrecked && !destroyed;
     handling.destroyed = destroyed;
     handling.targets = this.carfuTargets(frame);
@@ -572,6 +643,15 @@ export class Vehicle {
     if (b.newPosition) body.setTranslation(b.newPosition, true);
     body.applyImpulse(v3.copy(b.force).multiplyScalar(dt), true);
     body.applyTorqueImpulse(v3.copy(b.torque).multiplyScalar(dt), true);
+    const t = this.telemetry;
+    const afterHandling = this.upSpeed();
+    t.handling = afterHandling - this.telemetrySpeed;
+    this.pushOutOfRoad(dt);
+    this.telemetrySpeed = this.upSpeed();
+    t.push = this.telemetrySpeed - afterHandling;
+    t.contacts = this.shapeContacts.length;
+    t.maxDepth = this.shapeContacts.reduce((m, c) => Math.max(m, c.depth), 0);
+    t.onShape = !!this.roadShape;
 
     const hs = handling.state;
     const s = this.state;
@@ -594,6 +674,13 @@ export class Vehicle {
     s.rpm = handling.engine.rpm;
   }
 
+  /** The body's speed along the track's up at the latest step's start (`telemetry`). */
+  private upSpeed(): number {
+    const v = this.body.linvel();
+    const u = this.telemetryUp;
+    return v.x * u.x + v.y * u.y + v.z * u.z;
+  }
+
   /** The driver is racing (driver state 2): neither destroyed nor wrecked. */
   private get racing(): boolean {
     return !this.recovery.wrecked && !this.recovery.destroyed;
@@ -602,6 +689,7 @@ export class Vehicle {
   /** Reads back the body after `world.step()` and respawns lost cars. */
   afterStep(): void {
     const s = this.state;
+    this.telemetry.step = this.upSpeed() - this.telemetrySpeed;
     this.readState();
     this.updateWheels(this.lastDt);
 
@@ -792,8 +880,88 @@ export class Vehicle {
   /** Lets the car pass through other cars (`seconds` > 0) or not. */
   private setGhost(seconds: number): void {
     this.ghostTime = seconds;
-    const filter = seconds > 0 ? CAPSULE_FILTER & ~GROUP_CAR : CAPSULE_FILTER;
+    this.updateCapsuleFilter();
+  }
+
+  /**
+   * Sets what the capsules collide with: other cars unless the car is a ghost, and the road mesh
+   * only where the road has no shape (`roadShape`).
+   */
+  private updateCapsuleFilter(): void {
+    let filter = CAPSULE_FILTER;
+    if (this.ghostTime > 0) filter &= ~GROUP_CAR;
+    if (this.roadShape) filter &= ~GROUP_ROAD;
+    if (filter === this.capsuleFilter) return;
+    this.capsuleFilter = filter;
     for (const collider of this.colliders) collider.setCollisionGroups(groups(GROUP_CAR, filter));
+  }
+
+  /**
+   * The road's shape with its cross-section through the car (`roadShapeAt`). The original's
+   * follower projects the car onto the track; our guide's distance runs about a metre off the
+   * frame's by arc length, so the place is moved along the frame's direction by the car's offset
+   * along it, twice (ours). It matters: the contacts' depths are corrected by their distance from
+   * the section's plane (`0x00472470`), which grows with that distance on a vertical curve.
+   */
+  private shapeAtCar(distance: number, frame: GuideFrame): RoadShape | null {
+    const p = this.handling.body.position;
+    let place = distance;
+    let f = frame;
+    for (let i = 0; i < SHAPE_PROJECTIONS; i++) {
+      const along =
+        (p.x - f.position[0]) * f.forward[0] +
+        (p.y - f.position[1]) * f.forward[1] +
+        (p.z - f.position[2]) * f.forward[2];
+      if (Math.abs(along) < 1e-3) break;
+      place += along;
+      f = this.guide.frameAt(place);
+    }
+    return roadShapeAt(this.guide, place, f);
+  }
+
+  /** The capsules' contacts with the road's shape at the body's pose now (`0x0043a3d0`). */
+  private capsuleContacts(): ShapeContact[] {
+    const contacts: ShapeContact[] = [];
+    const shape = this.roadShape;
+    if (!shape) return contacts;
+    const b = this.handling.body;
+    for (const { a, b: end } of this.capsuleAxes) {
+      const wa = b.toWorld(a.x, a.y, a.z).add(b.position);
+      const wb = b.toWorld(end.x, end.y, end.z).add(b.position);
+      capsuleShapeContacts(shape, wa, wb, this.settings.capsuleRadius, contacts);
+    }
+    return contacts;
+  }
+
+  /**
+   * The road's push on the capsules this tick (`0x00439a80`: soft, frictionless contacts against
+   * the static world, solved as ODE's QuickStep would; road-shape.ts), as impulses on the body
+   * before its step, against the velocities the step's forces would give it.
+   */
+  private pushOutOfRoad(dt: number): void {
+    if (this.shapeContacts.length === 0) return;
+    const { roll, yaw, pitch } = this.handling.inertia;
+    const rotation = rot3.makeRotationFromQuaternion(tmpQ.copy(this.body.rotation()));
+    const r = mat3.setFromMatrix4(rotation);
+    const inverseInertia = invI3
+      .copy(r)
+      .multiply(diag3.set(1 / pitch, 0, 0, 0, 1 / yaw, 0, 0, 0, 1 / roll))
+      .multiply(rT3.copy(r).transpose());
+    // Rapier applied the step's force and torque impulses to the velocities at once.
+    const linvel = this.body.linvel();
+    const angvel = this.body.angvel();
+    const mass = this.settings.mass;
+    const linear = lin3.set(linvel.x, linvel.y, linvel.z);
+    const angular = ang3.set(angvel.x, angvel.y, angvel.z);
+    solveRoadContacts(
+      this.shapeContacts,
+      { mass, centre: this.handling.body.position, inverseInertia, linear, angular },
+      dt,
+      impulse3,
+      angularImpulse3,
+    );
+    this.body.applyImpulse(impulse3, true);
+    this.body.applyTorqueImpulse(angularImpulse3, true);
   }
 
   /**
@@ -834,7 +1002,9 @@ export class Vehicle {
     const roof = s.capsuleY + ROOF_CONTACT_RADII * s.capsuleRadius;
     const inverse = tmpQ.copy(this.body.rotation()).invert();
     const origin = this.body.translation();
-    let touching = false;
+    let touching = this.shapeContacts.some(
+      (c) => v3.copy(c.point).sub(origin).applyQuaternion(inverse).y > roof,
+    );
     for (const collider of this.colliders) {
       this.world.contactPairsWith(collider, (other) => {
         if (touching) return;
@@ -866,8 +1036,18 @@ export class Vehicle {
     const b = this.handling.body;
     const down = b.up.clone().negate();
     const hits: WheelHit[] = [];
+    const shape = this.roadShape;
     for (let i = 0; i < 4; i++) {
       const origin = b.toWorld(...wheelAnchor(this.settings, i)).add(b.position);
+      if (shape) {
+        const hit = castShapeRay(shape, origin, down, this.rayLength);
+        hits.push(
+          hit
+            ? { ...hit, point: origin.clone().addScaledVector(down, hit.distance) }
+            : { distance: NO_HIT, normal: new THREE.Vector3(0, 1, 0), u: 1 },
+        );
+        continue;
+      }
       const hit = this.world.castRayAndGetNormal(
         new this.rapier.Ray(origin, down),
         this.rayLength,
@@ -906,6 +1086,9 @@ export class Vehicle {
    * eight a tick; the handling drops the rest.
    */
   private roadContacts(frame: TrackFrame): RoadContact[] {
+    if (this.roadShape) {
+      return this.shapeContacts.map(({ point, normal, u }) => ({ point, normal, u }));
+    }
     const contacts: RoadContact[] = [];
     for (const collider of this.colliders) {
       this.world.contactPairsWith(collider, (other) => {
@@ -952,6 +1135,8 @@ export class Vehicle {
     // Not held, `base` is the car's own distance: the section reuses the frame there.
     const frame = held ? null : this.guide.frameAt(base);
     const section = frame && profileSection(this.guide, base, frame);
+    // The road's shape at the car's place (the follower's: none while a jump holds it).
+    this.roadShape = frame && this.shapeAtCar(base, frame);
     return {
       here: sample(frame ?? this.guide.pathAt(piece, j.progress)),
       ahead: (distance) => {
