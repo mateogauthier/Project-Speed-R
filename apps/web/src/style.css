@@ -528,3 +528,8 @@ td button.listening {
   white-space: nowrap;
   text-transform: uppercase;
 }
+
+.front.over-game {
+  background: rgb(0 0 0 / 0.45);
+  z-index: 10;
+}

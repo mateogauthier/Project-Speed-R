@@ -99,6 +99,17 @@ function startPadPolling(): void {
   requestAnimationFrame(poll);
 }
 
+export interface FrontMenuOptions {
+  /** The screen's back action (Escape, B); none on the main and pause menus. */
+  back?: () => void;
+  /** Texts the screen shows for the focused item, by label window ("TrackEnvironmentName"). */
+  labels?: (item: string) => Record<string, string>;
+  /** The focused item's stat values (0 to 1), in the order of the screen's stat bars. */
+  meters?: (item: string) => readonly number[];
+  /** Windows left out, by the last part of their path (items of modes the port doesn't have). */
+  omit?: string[];
+}
+
 export interface FrontMenuActions {
   /** Items the port has, by the window's last path part ("SinglePlayer", "Options"…). */
   [item: string]: (() => void) | undefined;
@@ -173,16 +184,20 @@ export class FrontMenu {
     assets: AssetSource,
     screen: string,
     actions: FrontMenuActions,
-    back?: () => void,
-    labels?: (item: string) => Record<string, string>,
-    meters?: (item: string) => readonly number[],
+    options: FrontMenuOptions = {},
   ): Promise<FrontMenu> {
+    const { back, labels, meters, omit = [] } = options;
     const menu = new FrontMenu(actions, back, labels, meters);
-    const [windows, textures, strings] = await Promise.all([
+    const [all, textures, strings] = await Promise.all([
       json<MenuWindow[]>(assets, `ui/menus/${screen}.json`),
       json<Record<string, string>>(assets, "ui/menus/textures-4x3.json"),
       loadStrings(assets),
     ]);
+    const windows = all.filter((w) => !omit.includes(w.path.split("/").at(-1)!));
+    // A screen with no background of its own (the pause menu) is drawn over the game.
+    if (!windows.some((w) => /\/(BgVideo|BG|BGImage)$/.test(w.path))) {
+      menu.element.classList.add("over-game");
+    }
     await menu.build(assets, windows, textures, strings);
     return menu;
   }

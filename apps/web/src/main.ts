@@ -645,7 +645,10 @@ function renderBindings(): void {
 
 function setPaused(value: boolean): void {
   paused = value;
-  pauseMenu.hidden = !value;
+  if (pauseScreen) {
+    if (value) pauseScreen.show();
+    else pauseScreen.hide();
+  } else pauseMenu.hidden = !value;
   if (!value) controlsMenu.hidden = true;
 }
 
@@ -681,7 +684,7 @@ const quit = () => {
   setPaused(false);
   stop();
   history.replaceState(null, "", location.pathname);
-  if (frontMenu) frontMenu.show();
+  if (mainScreen) showScreen(mainScreen);
   else menu.hidden = false;
 };
 $("restart").addEventListener("click", restart);
@@ -905,6 +908,13 @@ function ordinal(n: number): string {
  */
 let frontMenu: FrontMenu | undefined;
 const screens: FrontMenu[] = [];
+/** The original's main menu, where quitting a race returns. */
+let mainScreen: FrontMenu | undefined;
+/**
+ * The original's pause menu, drawn over the race instead of ours. It has no back action: the
+ * pause button closes it, as in the original (and Escape is that button on the keyboard).
+ */
+let pauseScreen: FrontMenu | undefined;
 
 function showScreen(screen: FrontMenu): void {
   for (const s of screens) s.hide();
@@ -950,8 +960,13 @@ async function openFrontMenu(): Promise<void> {
         MediumForward: pickType("medium"),
         LongForward: pickType("long"),
       },
-      () => showScreen(trackEnv),
-      (item) => ({ TrackEnvironmentName: chosen?.name ?? "", TrackTypeName: typeText(item) }),
+      {
+        back: () => showScreen(trackEnv),
+        labels: (item) => ({
+          TrackEnvironmentName: chosen?.name ?? "",
+          TrackTypeName: typeText(item),
+        }),
+      },
     );
     const trackActions: Record<string, () => void> = {};
     for (const id of ["T01", "T02", "T03", "T04", "T05", "T06"]) {
@@ -961,15 +976,11 @@ async function openFrontMenu(): Promise<void> {
         showScreen(trackType);
       };
     }
-    trackEnv = await FrontMenu.create(
-      assets,
-      "pregame_track_env_selection_4x3",
-      trackActions,
-      () => showScreen(character),
-      (item) => ({ TrackEnvironmentName: byId(item)?.name ?? "" }),
-    );
-    // The character (car): the carousel's items are the vehicle ids. The stats' pies aren't
-    // drawn yet (where their fill comes from isn't read).
+    trackEnv = await FrontMenu.create(assets, "pregame_track_env_selection_4x3", trackActions, {
+      back: () => showScreen(character),
+      labels: (item) => ({ TrackEnvironmentName: byId(item)?.name ?? "" }),
+    });
+    // The character (car): the carousel's items are the vehicle ids.
     const carActions: Record<string, () => void> = {};
     for (const car of cars) {
       carActions[car.id] = () => {
@@ -977,16 +988,13 @@ async function openFrontMenu(): Promise<void> {
         showScreen(trackEnv);
       };
     }
-    character = await FrontMenu.create(
-      assets,
-      "pregame_character_selection_4x3",
-      carActions,
-      () => showScreen(speed),
-      (item) => ({ CharacterName: cars.find((c) => c.id === item)?.name ?? "" }),
-      // The ratings in the order of the bars (speed, acceleration, handling, strength): deduced
-      // from their count and order, not read from the executable.
-      (item) => cars.find((c) => c.id === item)?.ratings ?? [],
-    );
+    character = await FrontMenu.create(assets, "pregame_character_selection_4x3", carActions, {
+      back: () => showScreen(speed),
+      labels: (item) => ({ CharacterName: cars.find((c) => c.id === item)?.name ?? "" }),
+      // The ratings in the order of the bars (speed, acceleration, handling, strength):
+      // deduced from their count and order, not read from the executable.
+      meters: (item) => cars.find((c) => c.id === item)?.ratings ?? [],
+    });
     // The speed class.
     const classAction = (c: string) => () => {
       $<HTMLSelectElement>("class").value = c;
@@ -1001,7 +1009,7 @@ async function openFrontMenu(): Promise<void> {
         SpeedClass3: classAction("3"),
         SpeedClass4: classAction("4"),
       },
-      () => showScreen(single),
+      { back: () => showScreen(single) },
     );
     single = await FrontMenu.create(
       assets,
@@ -1016,24 +1024,35 @@ async function openFrontMenu(): Promise<void> {
           showScreen(speed);
         },
       },
-      () => showScreen(main),
+      { back: () => showScreen(main) },
     );
     main = await FrontMenu.create(assets, "main_menu", {
       SinglePlayer: () => showScreen(single),
       Options: openControls,
     });
     screens.push(main, single, speed, character, trackEnv, trackType);
+    mainScreen = main;
+    // Championship and editor items only apply to modes the port doesn't have.
+    pauseScreen = await FrontMenu.create(
+      assets,
+      "pause_menu",
+      { ResumeGame: () => setPaused(false), Restart: restart, QuitGame: quit },
+      { omit: ["ContinueChampionship", "ReturnToEditor"] },
+    );
+    document.body.append(pauseScreen.element);
     frontMenu = trackType;
   } catch {
     return;
   }
   document.body.append(...screens.map((s) => s.element));
-  // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type.
+  // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type,
+  // pause (over the main menu).
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
   if (first === "type") chosen = tracks[0];
   const start =
     { single, speed, car: character, track: trackEnv, type: trackType }[first ?? ""] ?? main;
   showScreen(start);
+  if (first === "pause") pauseScreen?.show();
 }
 
 // The gamepad on the race setup (front-menu.ts sends its commands when no screen is shown):
