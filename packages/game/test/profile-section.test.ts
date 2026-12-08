@@ -150,6 +150,24 @@ describe("the cross-section from the profiles", () => {
     expect(u(5)).toBeCloseTo(1 - 0.8125 / 2, 3);
   });
 
+  it("meets a wheel ray with the profile extruded along the track (0x004725b0)", () => {
+    const section = profileSection(straightGuide(), 103)!;
+    const down = new THREE.Vector3(0, -1, 0);
+    // Straight down onto the flat top: 2 m below, the road's up, u 1 in the middle.
+    const hit = section.ray!(new THREE.Vector3(0, 2, -3), down, 3)!;
+    expect(hit.distance).toBeCloseTo(2);
+    expect(hit.normal.y).toBeCloseTo(1);
+    expect(hit.u).toBeCloseTo(1);
+    // A ray slanted along the track meets the same extruded surface: the distance grows with it.
+    const slanted = new THREE.Vector3(0, -1, -1).normalize();
+    expect(section.ray!(new THREE.Vector3(0, 2, -3), slanted, 4)!.distance).toBeCloseTo(
+      2 * Math.SQRT2,
+    );
+    // Too short, or pointing away: no hit.
+    expect(section.ray!(new THREE.Vector3(0, 2, -3), down, 1)).toBeNull();
+    expect(section.ray!(new THREE.Vector3(0, 2, -3), new THREE.Vector3(0, 1, 0), 3)).toBeNull();
+  });
+
   it("keeps edge 1 on the right on a piece driven backwards, with u turned round", () => {
     const section = profileSection(straightGuide({ forward: false }), 103)!;
     expect(section.x.x).toBeCloseTo(-1);

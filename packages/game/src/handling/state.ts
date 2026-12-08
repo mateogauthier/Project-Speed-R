@@ -51,6 +51,18 @@ export interface CrossSection {
   edge7: THREE.Vector3 | null;
   /** The profile's `u` at a world point near the section (`SRTrackSplineGeom`), if known. */
   u?: (point: THREE.Vector3) => number | null;
+  /**
+   * A wheel ray against the road as the original's `SRTrackSplineGeom` sees it (`0x004725b0`):
+   * the section's profile extruded along the track direction. Null when the ray misses it.
+   */
+  ray?: (origin: THREE.Vector3, direction: THREE.Vector3, length: number) => SectionHit | null;
+}
+
+/** Where a ray meets the extruded profile: distance along it, the road's normal and its `u`. */
+export interface SectionHit {
+  distance: number;
+  normal: THREE.Vector3;
+  u: number;
 }
 
 /** A point of the track's driving line with its frame. */

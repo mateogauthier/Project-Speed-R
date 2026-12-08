@@ -227,7 +227,7 @@ Read in part. This is the collision callback: it makes up to 3 contact joints fo
 Read (`0x004fe6d0`, a method of the world object, vtable `0x005ea650`). For a tick of length `dt`:
 
 1. For every car, `0x004bda60` → `0x004e1a70`: place the four wheel rays and clear the per-tick flags.
-2. `0x0043a3d0`: collision. The rays are tested against the road, which is a custom geom (`SRTrackSplineGeom`), and fill each wheel's hit distance, ground normal and position across the road.
+2. `0x0043a3d0`: collision. The rays are tested against the road, which is a custom geom (`SRTrackSplineGeom`), and fill each wheel's hit distance, ground normal and position across the road. The ray test itself (`0x004725b0`, read): both ends of the ray go into the cross-section's frame that the geom keeps for the car (`0x004731a0`: the two profile keys around the car, their vertices lerped); the 2D segment between them is tested against the outline's segments (the main profile, then a tube's roof profile if any); the distance is the 2D hit's, with the along-track part added in proportion to the ray's slant, i.e. the profile **extruded along the track direction**; the normal is the hit segment's 2D normal turned back into 3D by the frame; the segment parameter gives the `u`. There are no triangles: along the track the surface is as smooth as the frame.
 3. For every car, `0x004bd190` → `0x004e23f0`: the handling update described below. It also receives a tick counter.
 4. `0x0043a390` → `0x0033a510`: the ODE world step. Deduced to be QuickStep, from its shape and from the QuickStep parameters set at start-up.
 5. For every car, `0x004bac80` and `0x004bce70` → `0x004e1350`: after the step ([After the step](#after-the-step-0x004e1350)).

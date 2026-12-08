@@ -104,6 +104,15 @@ export interface VehicleOptions {
    * and back. Defaults to true.
    */
   player?: boolean;
+  /**
+   * The wheel rays meet the road as the original's do: the cross-section's profile extruded along
+   * the track (`0x004725b0`), falling back to the road mesh where it has no profile or misses.
+   * The mesh alone makes the suspension bounce on bends and slopes (its triangle seams). Defaults
+   * to false for now: the baked mesh lies up to 0.37 m above the profile in loops (Fuji short,
+   * 2020-2150 m), and the car's body still collides with the mesh, so on the profile the wheels
+   * lose the road there (docs/gameplay/vehicle-physics.md).
+   */
+  profileWheelRays?: boolean;
 }
 
 /** Height above its resting height at which a car is put on the grid (ours). */
@@ -167,6 +176,8 @@ const WHEEL_FOLLOW_MIN_SPEED = 0.5;
 /** …and the wheel has moved at least this far (m) in the step. */
 const WHEEL_FOLLOW_MIN_MOVE = 0.001;
 
+/** Ours: a wheel this far (m) along the track from the car's section gets a section of its own. */
+const WHEEL_SECTION_MIN = 0.05;
 const v3 = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 const up3 = new THREE.Vector3();
@@ -263,6 +274,9 @@ export class Vehicle {
   /** The road's `u` from its texture coordinates, when the road meshes carried them. */
   private readonly surface?: RoadSurface;
   private readonly rayLength: number;
+  private readonly profileWheelRays: boolean;
+  /** Lap distance of the latest track frame's cross-section, for the wheels' own sections. */
+  private sectionBase: number | null = null;
   private readonly roadFilter = groups(0xffff, GROUP_ROAD);
   private guideIndex = 0;
   private boostHeld = false;
@@ -285,6 +299,7 @@ export class Vehicle {
     this.tuning = vehicleTuning(settings);
     this.handling = new Handling(s);
     this.handling.player = options.player ?? true;
+    this.profileWheelRays = options.profileWheelRays ?? false;
     this.surface = roadSurface(world);
     this.rayLength = s.suspensionLength + s.wheelRaysExtraLength;
     // At rest the four springs carry the standard gravity: 4 · stiffness · compression² = g.
@@ -866,8 +881,28 @@ export class Vehicle {
     const b = this.handling.body;
     const down = b.up.clone().negate();
     const hits: WheelHit[] = [];
+    const section = this.profileWheelRays ? frame.section : undefined;
     for (let i = 0; i < 4; i++) {
       const origin = b.toWorld(...wheelAnchor(this.settings, i)).add(b.position);
+      // Ours: each wheel meets the profile at its own place along the track (the original uses
+      // the car's one section, a straight prism; on a concave climb its front wheels then miss
+      // the road ahead and the car flies off, which ours did on Fuji's walls).
+      const along =
+        section && this.sectionBase !== null
+          ? v3.copy(origin).sub(section.origin).dot(section.z)
+          : 0;
+      const wheelSection =
+        section && this.sectionBase !== null && Math.abs(along) > WHEEL_SECTION_MIN
+          ? (profileSection(this.guide, this.sectionBase + along) ?? section)
+          : section;
+      const onProfile = wheelSection?.ray?.(origin, down, this.rayLength);
+      if (onProfile) {
+        const normal = onProfile.normal;
+        if (normal.dot(down) > 0) normal.negate();
+        const point = origin.clone().addScaledVector(down, onProfile.distance);
+        hits.push({ distance: onProfile.distance, normal, u: onProfile.u, point });
+        continue;
+      }
       const hit = this.world.castRayAndGetNormal(
         new this.rapier.Ray(origin, down),
         this.rayLength,
@@ -952,6 +987,7 @@ export class Vehicle {
     // Not held, `base` is the car's own distance: the section reuses the frame there.
     const frame = held ? null : this.guide.frameAt(base);
     const section = frame && profileSection(this.guide, base, frame);
+    this.sectionBase = section ? base : null;
     return {
       here: sample(frame ?? this.guide.pathAt(piece, j.progress)),
       ahead: (distance) => {
