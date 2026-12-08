@@ -77,11 +77,10 @@ const ASSETS = resolve(import.meta.dirname, "../../../extracted/assets");
 describe.skipIf(!existsSync(resolve(ASSETS, "game/profiles.json")))(
   "end caps on the PS2 data",
   () => {
-    const profiles: Record<string, TrackProfile> = JSON.parse(
-      readFileSync(resolve(ASSETS, "game/profiles.json"), "utf8"),
-    );
-
     it("never caps the road a layout drives", () => {
+      const profiles: Record<string, TrackProfile> = JSON.parse(
+        readFileSync(resolve(ASSETS, "game/profiles.json"), "utf8"),
+      );
       for (const t of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
         const track: TrackLayout = JSON.parse(
           readFileSync(resolve(ASSETS, `tracks/${t}/layout.json`), "utf8"),
