@@ -154,7 +154,9 @@ export class FrontMenu {
 
     // Plain image labels (the logo, a background in tiles): each image at the window's position
     // plus its own, in file order. The windows handled below are left out.
-    const special = /^(Arrow|MousePointer|BgVideo|Model|BGModel|Breadcrumb|MenuTitle|SelectionBox)/;
+    // CharacterStats: the pies' fill per car isn't read yet, so they aren't drawn.
+    const special =
+      /^(Arrow|MousePointer|BgVideo|Model|BGModel|Breadcrumb|MenuTitle|SelectionBox|CharacterStats)/;
     for (const [key, w] of by) {
       if (w.className !== "MabUIBaseLabel" || key.includes("/") || special.test(key)) continue;
       const [x, y] = pos(key);

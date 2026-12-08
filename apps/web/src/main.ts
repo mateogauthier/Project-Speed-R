@@ -920,9 +920,11 @@ function openSetup(opponents?: number): void {
 }
 
 async function openFrontMenu(): Promise<void> {
-  // The chain of a single race: main → single player → track → track type → our race setup
-  // (car, laps, opponents), with the track and layout already picked.
-  let main: FrontMenu, single: FrontMenu, trackEnv: FrontMenu, trackType: FrontMenu;
+  // The chain of a single race: main → single player → speed → character → track → track type
+  // → our race setup
+  // (laps, opponents), with the class, car, track and layout already picked.
+  let main: FrontMenu, single: FrontMenu, speed: FrontMenu, character: FrontMenu;
+  let trackEnv: FrontMenu, trackType: FrontMenu;
   let timeTrial = false;
   let chosen: TrackEntry | undefined;
   const byId = (id: string) => tracks.find((t) => t.dir === id.toLowerCase());
@@ -961,8 +963,40 @@ async function openFrontMenu(): Promise<void> {
       assets,
       "pregame_track_env_selection_4x3",
       trackActions,
-      () => showScreen(single),
+      () => showScreen(character),
       (item) => ({ TrackEnvironmentName: byId(item)?.name ?? "" }),
+    );
+    // The character (car): the carousel's items are the vehicle ids. The stats' pies aren't
+    // drawn yet (where their fill comes from isn't read).
+    const carActions: Record<string, () => void> = {};
+    for (const car of cars) {
+      carActions[car.id] = () => {
+        $<HTMLSelectElement>("car").value = car.id;
+        showScreen(trackEnv);
+      };
+    }
+    character = await FrontMenu.create(
+      assets,
+      "pregame_character_selection_4x3",
+      carActions,
+      () => showScreen(speed),
+      (item) => ({ CharacterName: cars.find((c) => c.id === item)?.name ?? "" }),
+    );
+    // The speed class.
+    const classAction = (c: string) => () => {
+      $<HTMLSelectElement>("class").value = c;
+      showScreen(character);
+    };
+    speed = await FrontMenu.create(
+      assets,
+      "pregame_speed_selection",
+      {
+        SpeedClass1: classAction("1"),
+        SpeedClass2: classAction("2"),
+        SpeedClass3: classAction("3"),
+        SpeedClass4: classAction("4"),
+      },
+      () => showScreen(single),
     );
     single = await FrontMenu.create(
       assets,
@@ -970,11 +1004,11 @@ async function openFrontMenu(): Promise<void> {
       {
         SingleRace: () => {
           timeTrial = false;
-          showScreen(trackEnv);
+          showScreen(speed);
         },
         TimeTrial: () => {
           timeTrial = true;
-          showScreen(trackEnv);
+          showScreen(speed);
         },
       },
       () => showScreen(main),
@@ -983,16 +1017,17 @@ async function openFrontMenu(): Promise<void> {
       SinglePlayer: () => showScreen(single),
       Options: openControls,
     });
-    screens.push(main, single, trackEnv, trackType);
+    screens.push(main, single, speed, character, trackEnv, trackType);
     frontMenu = trackType;
   } catch {
     return;
   }
   document.body.append(...screens.map((s) => s.element));
-  // `#front=<screen>` opens one of them (for screenshots): single, track, type.
+  // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type.
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
   if (first === "type") chosen = tracks[0];
-  const start = { single, track: trackEnv, type: trackType }[first ?? ""] ?? main;
+  const start =
+    { single, speed, car: character, track: trackEnv, type: trackType }[first ?? ""] ?? main;
   showScreen(start);
 }
 
