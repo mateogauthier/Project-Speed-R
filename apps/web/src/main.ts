@@ -32,7 +32,9 @@ import {
   type ControllerFamily,
 } from "@speed-r/engine";
 import {
+  modelAssetPath,
   parseGameSettings,
+  parseModelResources,
   parsePhysicsResources,
   parseVehicleCameras,
   physicsFileKey,
@@ -44,7 +46,9 @@ import {
 } from "@speed-r/formats";
 import {
   autopilotSteer,
+  capMatrix,
   createTrackWorld,
+  endCaps,
   findCarModel,
   formatRaceTime,
   gridSlot,
@@ -117,6 +121,37 @@ async function loadModel(path: string): Promise<THREE.Group> {
 
 const text = async (path: string) => new TextDecoder().decode(await assets.read(path));
 const json = async <T>(path: string) => JSON.parse(await text(path)) as T;
+
+/**
+ * The caps the original puts on the layout's open road ends and tunnel mouths (`endCaps`), with
+ * the models the track's resource list names `track_endcap` and `track_tunnelcap`.
+ */
+async function trackCaps(
+  dir: string,
+  layout: TrackLayout,
+  variant: string,
+  profiles: Record<string, TrackProfile>,
+): Promise<THREE.Group> {
+  const group = new THREE.Group();
+  group.name = "caps";
+  const models = parseModelResources(await text(`${dir}/resources.xml`));
+  const load = async (name: string) => {
+    const path = models.get(name);
+    return path ? loadModel(modelAssetPath(path)).catch(() => null) : null;
+  };
+  const [end, tunnel] = await Promise.all([load("track_endcap"), load("track_tunnelcap")]);
+  for (const cap of endCaps(layout, variant)) {
+    const model = cap.kind === "end" ? end : tunnel;
+    const piece = layout.pieces.find((p) => p.name === cap.piece);
+    const m = model && piece ? capMatrix(piece, cap, profiles) : null;
+    if (!m) continue;
+    const copy = model!.clone();
+    copy.matrixAutoUpdate = false;
+    copy.matrix.fromArray(m);
+    group.add(copy);
+  }
+  return group;
+}
 
 // --- Catalogue ---------------------------------------------------------------------------------
 
@@ -353,6 +388,7 @@ async function start(setup: Setup): Promise<void> {
     await nextFrame();
     const world = new THREE.Group();
     world.add(road, env);
+    if (profiles) world.add(await trackCaps(dir, layout, setup.layout, profiles));
     scene.add(world);
     world.updateMatrixWorld(true);
     const roadMeshes: CollisionMesh[] = meshesFromScene(road);
