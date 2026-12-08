@@ -24,6 +24,7 @@ import {
   glyphLabel,
   HttpAssetSource,
   InputManager,
+  Jumbotron,
   mergeBindings,
   pairLabel,
   type Action,
@@ -264,6 +265,8 @@ interface Session {
   world: THREE.Group;
   chase: ChaseCamera;
   cameraIndex: number;
+  /** The stadium screens showing a piece of the screen (`jumbotrn`). */
+  jumbotron: Jumbotron;
 }
 
 let session: Session | undefined;
@@ -459,6 +462,8 @@ async function start(setup: Setup): Promise<void> {
     const vehicles = carList.map((c) => c.vehicle);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
+    const jumbotron = new Jumbotron(renderer);
+    jumbotron.attach(world);
     // The track's environment id (`T01`…), for the fastest-time key.
     const environmentId = track.id.toUpperCase();
     session = {
@@ -477,6 +482,7 @@ async function start(setup: Setup): Promise<void> {
       world,
       chase,
       cameraIndex: 0,
+      jumbotron,
     };
     writeHash(setup, true);
     status.textContent = "";
@@ -501,6 +507,7 @@ function stop(): void {
     if (c.scan) scene.remove(c.scan);
   }
   session.sim.world.free();
+  session.jumbotron.dispose();
   session = undefined;
   hud.hidden = true;
   resultsMenu.hidden = true;
@@ -815,6 +822,7 @@ function frameUpdate(now: number): void {
       syncCars(alpha);
       const { state } = vehicle;
       session.chase.update(dt, view);
+      session.jumbotron.update(dt);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
       // One label for the car's state at the road edge or past the tyres' grip.
@@ -832,6 +840,7 @@ function frameUpdate(now: number): void {
     }
   }
   renderer.render(scene, camera);
+  session?.jumbotron.capture();
 }
 
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
