@@ -11,12 +11,12 @@
  * plays a video.
  */
 
-import type { AssetSource } from "@speed-r/engine";
+import { detectFamily, glyphLabel, type AssetSource, type ControllerFamily } from "@speed-r/engine";
 import { menuText, type MenuWindow } from "@speed-r/formats";
 
 /** The 4:3 screens' coordinate space (the background video's panel is 480 high). */
-const SCREEN_W = 640;
-const SCREEN_H = 480;
+export const SCREEN_W = 640;
+export const SCREEN_H = 480;
 /** The colour the original's locked items take (their onlocked handlers). */
 const LOCKED = "rgb(128 128 128 / 1)";
 /** Ours: the distance between the list box's rows (each item is 33 high). */
@@ -55,10 +55,39 @@ const REPEAT_FIRST = 0.4;
 const REPEAT_NEXT = 0.12;
 let padPolling = false;
 
+/**
+ * The help prompts' button glyphs follow the last device used: Enter/Esc on the keyboard, the
+ * pad's own buttons (A/B, ✕/○…, through the engine's glyph table) on a gamepad.
+ */
+let menuFamily: ControllerFamily = "keyboard";
+const helpGlyphs: { el: HTMLElement; command: "accept" | "back" }[] = [];
+
+function glyphText(command: "accept" | "back", family: ControllerFamily): string {
+  if (family === "keyboard") return command === "back" ? "Esc" : "Enter";
+  return glyphLabel({ device: "button", index: command === "back" ? 1 : 0 }, family);
+}
+
+/** A help prompt's glyph element, kept in step with the device in use. */
+export function registerHelpGlyph(el: HTMLElement, command: "accept" | "back"): void {
+  el.textContent = glyphText(command, menuFamily);
+  el.className = `glyph ${menuFamily}`;
+  helpGlyphs.push({ el, command });
+}
+
+export function setMenuFamily(family: ControllerFamily): void {
+  if (family === menuFamily) return;
+  menuFamily = family;
+  for (const { el, command } of helpGlyphs) {
+    el.textContent = glyphText(command, family);
+    el.className = `glyph ${family}`;
+  }
+}
+
 function padCommands(): Set<MenuCommand> {
   const held = new Set<MenuCommand>();
   for (const pad of navigator.getGamepads?.() ?? []) {
     if (!pad) continue;
+    const before = held.size;
     for (const [button, command] of PAD_BUTTONS)
       if (pad.buttons[button]?.pressed) held.add(command);
     const [x = 0, y = 0] = pad.axes;
@@ -66,6 +95,7 @@ function padCommands(): Set<MenuCommand> {
     if (x > STICK_DEAD) held.add("right");
     if (y < -STICK_DEAD) held.add("up");
     if (y > STICK_DEAD) held.add("down");
+    if (held.size > before) setMenuFamily(detectFamily(pad.id));
   }
   return held;
 }
@@ -99,6 +129,17 @@ function startPadPolling(): void {
   requestAnimationFrame(poll);
 }
 
+export interface FrontMenuOptions {
+  /** The screen's back action (Escape, B); none on the main and pause menus. */
+  back?: () => void;
+  /** Texts the screen shows for the focused item, by label window ("TrackEnvironmentName"). */
+  labels?: (item: string) => Record<string, string>;
+  /** The focused item's stat values (0 to 1), in the order of the screen's stat bars. */
+  meters?: (item: string) => readonly number[];
+  /** Windows left out, by the last part of their path (items of modes the port doesn't have). */
+  omit?: string[];
+}
+
 export interface FrontMenuActions {
   /** Items the port has, by the window's last path part ("SinglePlayer", "Options"…). */
   [item: string]: (() => void) | undefined;
@@ -107,17 +148,17 @@ export interface FrontMenuActions {
 type Strings = Record<string, string>;
 
 /** A comma-separated vector; missing components are 0. */
-const num = (s: string | undefined) => {
+export const num = (s: string | undefined) => {
   const v = (s ?? "").split(",").map((x) => Number(x.trim()) || 0);
   while (v.length < 3) v.push(0);
   return v;
 };
-const rgba = (s: string | undefined) => {
+export const rgba = (s: string | undefined) => {
   const [r = 1, g = 1, b = 1, a = 1] = (s ?? "").split(",").map((x) => Number(x.trim()));
   return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a})`;
 };
 
-async function json<T>(assets: AssetSource, path: string): Promise<T> {
+export async function json<T>(assets: AssetSource, path: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(await assets.read(path))) as T;
 }
 
@@ -151,6 +192,8 @@ export class FrontMenu {
   private slides: { name: string; el: HTMLDivElement }[] = [];
   private slide = { x: 0, y: 0, separation: 0, sideScale: 1, shown: 3, wrap: false };
   private labelEls = new Map<string, HTMLDivElement>();
+  /** The stat bars (the character screen's pies), filled by `meters`. */
+  private meterEls: HTMLImageElement[] = [];
 
   private constructor(
     private readonly actions: FrontMenuActions,
@@ -158,6 +201,8 @@ export class FrontMenu {
     private readonly back?: () => void,
     /** Texts the screen shows for the focused item, by label window ("TrackEnvironmentName"). */
     private readonly labels?: (item: string) => Record<string, string>,
+    /** The focused item's stat values (0 to 1), in the order of the screen's stat bars. */
+    private readonly meters?: (item: string) => readonly number[],
   ) {
     this.element = document.createElement("div");
     this.element.className = "front";
@@ -169,15 +214,20 @@ export class FrontMenu {
     assets: AssetSource,
     screen: string,
     actions: FrontMenuActions,
-    back?: () => void,
-    labels?: (item: string) => Record<string, string>,
+    options: FrontMenuOptions = {},
   ): Promise<FrontMenu> {
-    const menu = new FrontMenu(actions, back, labels);
-    const [windows, textures, strings] = await Promise.all([
+    const { back, labels, meters, omit = [] } = options;
+    const menu = new FrontMenu(actions, back, labels, meters);
+    const [all, textures, strings] = await Promise.all([
       json<MenuWindow[]>(assets, `ui/menus/${screen}.json`),
       json<Record<string, string>>(assets, "ui/menus/textures-4x3.json"),
       loadStrings(assets),
     ]);
+    const windows = all.filter((w) => !omit.includes(w.path.split("/").at(-1)!));
+    // A screen with no background of its own (the pause menu) is drawn over the game.
+    if (!windows.some((w) => /\/(BgVideo|BG|BGImage)$/.test(w.path))) {
+      menu.element.classList.add("over-game");
+    }
     await menu.build(assets, windows, textures, strings);
     return menu;
   }
@@ -229,7 +279,7 @@ export class FrontMenu {
 
     // Plain image labels (the logo, a background in tiles): each image at the window's position
     // plus its own, in file order. The windows handled below are left out.
-    // CharacterStats: the pies' fill per car isn't read yet, so they aren't drawn.
+    // CharacterStats: drawn with the carousel (its bars follow the focused item).
     const special =
       /^(Arrow|MousePointer|BgVideo|Model|BGModel|Breadcrumb|MenuTitle|SelectionBox|CharacterStats)/;
     for (const [key, w] of by) {
@@ -289,9 +339,11 @@ export class FrontMenu {
         const label = document.createElement("span");
         label.textContent = menuText(help.properties.text ?? "", strings);
         const glyph = document.createElement("span");
-        glyph.className = "glyph";
-        // The keyboard's keys for the original's accept and return actions (ours).
-        glyph.textContent = /RETURN|BACK|CANCEL/.test(help.properties.icon ?? "") ? "Esc" : "Enter";
+        // The original's accept and return actions, as the device in use shows them (ours).
+        registerHelpGlyph(
+          glyph,
+          /RETURN|BACK|CANCEL/.test(help.properties.icon ?? "") ? "back" : "accept",
+        );
         if (help.properties.icon_side === "right") el.append(label, glyph);
         else el.append(glyph, label);
         if (row) {
@@ -313,6 +365,7 @@ export class FrontMenu {
       // A key another screen already used (e.g. the Enter that opened this one) isn't ours.
       if (this.element.hidden || e.defaultPrevented) return;
       const command = KEYS[e.key];
+      if (command) setMenuFamily("keyboard");
       if (command && this.command(command)) e.preventDefault();
     });
     FrontMenu.all.push(this);
@@ -412,7 +465,27 @@ export class FrontMenu {
       el.style.color = rgba(w.widgets[0]?.properties.colour);
       this.labelEls.set(w.path.split("/").at(-1)!, el);
     }
-    void strings;
+    // The stats (CharacterStats): each caption and bar centred on its offset (alignment 0.5). The
+    // bar is cut to the item's value (ours: how the original fills its pies isn't read).
+    const stats = windows.find((w) => w.path.endsWith("/CharacterStats"));
+    if (stats && this.meters) {
+      const [sx, sy] = pos("CharacterStats");
+      for (const widget of stats.widgets) {
+        const [ox, oy] = num(widget.properties.relative_position);
+        const url = await this.image(assets, textures, widget.properties.image_file);
+        if (url) {
+          const img = at(document.createElement("img"), sx! + ox!, sy! + oy!) as HTMLImageElement;
+          img.src = url;
+          img.className = "front-meter";
+          this.meterEls.push(img);
+        } else if (widget.properties.text_string) {
+          const el = at(document.createElement("div"), sx! + ox!, sy! + oy!);
+          el.className = "front-stat";
+          el.style.color = rgba(widget.properties.colour);
+          el.textContent = menuText(widget.properties.text_string, strings);
+        }
+      }
+    }
   }
 
   /** Moves the carousel's focus by one, wrapping if the screen does. */
@@ -575,6 +648,11 @@ export class FrontMenu {
     const name = this.slides[this.focus]!.name;
     const texts = this.labels?.(name) ?? {};
     for (const [key, el] of this.labelEls) el.textContent = texts[key] ?? "";
+    const values = this.meters?.(name) ?? [];
+    this.meterEls.forEach((img, k) => {
+      const v = Math.max(0, Math.min(1, values[k] ?? 0));
+      img.style.clipPath = `inset(0 ${(1 - v) * 100}% 0 0)`;
+    });
   }
 
   private activate(): void {

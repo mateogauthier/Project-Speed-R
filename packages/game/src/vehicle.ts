@@ -638,6 +638,7 @@ export class Vehicle {
       wheelsOnGround: hs.wheels.reduce((n, w) => n + (w.grounded ? 1 : 0), 0),
       inJump: hs.jump.active,
       offEdgeTime: hs.offRoadTime,
+      carUp: this.handling.body.up,
       roofContact: () => this.roofContact(),
     });
     s.wrecked = this.recovery.wrecked;

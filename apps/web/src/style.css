@@ -515,3 +515,34 @@ td button.listening {
     sans-serif;
   text-transform: uppercase;
 }
+
+.front-meter,
+.front-stat {
+  transform: translateX(-50%);
+}
+
+.front-stat {
+  font:
+    700 12px system-ui,
+    sans-serif;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+
+.front.over-game {
+  background: rgb(0 0 0 / 0.45);
+  z-index: 10;
+}
+
+/* The race placings (race-summary.ts). */
+.front-summary-text {
+  font:
+    italic 700 15px system-ui,
+    sans-serif;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.front-summary-text.player {
+  color: var(--accent) !important;
+}

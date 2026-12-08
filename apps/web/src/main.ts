@@ -70,6 +70,7 @@ import {
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
 import { FrontMenu, loadStrings } from "./front-menu.ts";
+import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
 
@@ -129,6 +130,8 @@ interface CarEntry {
   name: string;
   model: string;
   settings: string;
+  /** The registry's four ratings (0 to 1): the character screen's stat bars. */
+  ratings: readonly number[];
 }
 
 let manifest: AssetManifest;
@@ -144,13 +147,13 @@ async function loadCatalogue(): Promise<void> {
     dir: t.id.toLowerCase(),
   }));
   const registry = await json<{
-    vehicles: { id: string; carName: string; vehicleModel: string }[];
+    vehicles: { id: string; carName: string; vehicleModel: string; ratings: number[] }[];
   }>("game/vehicles.json");
   cars = registry.vehicles.flatMap((v) => {
     const model = findCarModel(paths, v.vehicleModel);
     const settings = `game/vehicle_settings_${v.id}.xml`;
     if (!model || !paths.has(settings)) return [];
-    return [{ id: v.id, name: v.carName, model, settings }];
+    return [{ id: v.id, name: v.carName, model, settings, ratings: v.ratings }];
   });
   cameraConfigs = parseVehicleCameras(await text("game/cameras.xml")).filter((c) => c.selectable);
 
@@ -204,6 +207,8 @@ function wheelNodes(model: THREE.Object3D): WheelNode[][] {
 
 /** A car in the scene: its vehicle, model and wheel nodes, and its AI for an opponent. */
 interface Car {
+  /** The car's name (the race summary's name column). */
+  name: string;
   vehicle: Vehicle;
   model: THREE.Object3D;
   wheels: WheelNode[][];
@@ -283,6 +288,8 @@ function applyHash(): boolean {
 }
 
 async function start(setup: Setup): Promise<void> {
+  raceSummary?.hide();
+  endScreen?.hide();
   document.body.dataset.ready = "false";
   menu.hidden = true;
   stop();
@@ -335,6 +342,7 @@ async function start(setup: Setup): Promise<void> {
       opponents.length ? text(aiFile) : Promise.resolve(""),
       Promise.all(
         opponents.map(async (c) => ({
+          name: c.name,
           settings: await text(c.settings),
           model: await loadModel(c.model),
         })),
@@ -371,7 +379,9 @@ async function start(setup: Setup): Promise<void> {
     // The original draws the model at the car's `magical_scale`.
     carModel.scale.setScalar(vehicle.modelScale);
     scene.add(carModel);
-    const carList: Car[] = [{ vehicle, model: carModel, wheels: wheelNodes(carModel) }];
+    const carList: Car[] = [
+      { name: car.name, vehicle, model: carModel, wheels: wheelNodes(carModel) },
+    ];
     if (rivals.length) {
       const { settings: ai, missing } = parseAiSettings(parseGameSettings(aiText));
       if (missing.length) console.warn(`${aiFile}: missing ${missing.join(", ")}`);
@@ -394,6 +404,7 @@ async function start(setup: Setup): Promise<void> {
         rival.model.scale.setScalar(opponent.modelScale);
         scene.add(rival.model);
         const entry: Car = {
+          name: rival.name,
           vehicle: opponent,
           model: rival.model,
           wheels: wheelNodes(rival.model),
@@ -643,7 +654,10 @@ function renderBindings(): void {
 
 function setPaused(value: boolean): void {
   paused = value;
-  pauseMenu.hidden = !value;
+  if (pauseScreen) {
+    if (value) pauseScreen.show();
+    else pauseScreen.hide();
+  } else pauseMenu.hidden = !value;
   if (!value) controlsMenu.hidden = true;
 }
 
@@ -679,7 +693,7 @@ const quit = () => {
   setPaused(false);
   stop();
   history.replaceState(null, "", location.pathname);
-  if (frontMenu) frontMenu.show();
+  if (mainScreen) showScreen(mainScreen);
   else menu.hidden = false;
 };
 $("restart").addEventListener("click", restart);
@@ -860,6 +874,19 @@ function showResults(race: Race): void {
         ? [row(`Fastest lap (${racerName(race, fastest.racer)})`, formatRaceTime(fastest.time))]
         : []),
     );
+  if (raceSummary && session) {
+    // The original's placings: every driver by place (unplaced ones after), with its car's name.
+    const rows: SummaryRow[] = race.racers.map((r, k) => ({
+      place: r.place > 0 ? r.place : race.racers.length,
+      name: session!.cars[k]?.name ?? `car ${k + 1}`,
+      ...(r.finished ? { time: r.stats.total } : {}),
+      ...(r.stats.best > 0 ? { best: r.stats.best } : {}),
+      player: k === 0,
+    }));
+    rows.sort((a, b) => a.place - b.place);
+    raceSummary.show(rows);
+    return;
+  }
   resultsMenu.hidden = false;
 }
 
@@ -903,6 +930,16 @@ function ordinal(n: number): string {
  */
 let frontMenu: FrontMenu | undefined;
 const screens: FrontMenu[] = [];
+/** The original's main menu, where quitting a race returns. */
+let mainScreen: FrontMenu | undefined;
+/**
+ * The original's pause menu, drawn over the race instead of ours. It has no back action: the
+ * pause button closes it, as in the original (and Escape is that button on the keyboard).
+ */
+let pauseScreen: FrontMenu | undefined;
+/** The original's race placings and, after them, its race end menu. */
+let raceSummary: RaceSummary | undefined;
+let endScreen: FrontMenu | undefined;
 
 function showScreen(screen: FrontMenu): void {
   for (const s of screens) s.hide();
@@ -948,8 +985,13 @@ async function openFrontMenu(): Promise<void> {
         MediumForward: pickType("medium"),
         LongForward: pickType("long"),
       },
-      () => showScreen(trackEnv),
-      (item) => ({ TrackEnvironmentName: chosen?.name ?? "", TrackTypeName: typeText(item) }),
+      {
+        back: () => showScreen(trackEnv),
+        labels: (item) => ({
+          TrackEnvironmentName: chosen?.name ?? "",
+          TrackTypeName: typeText(item),
+        }),
+      },
     );
     const trackActions: Record<string, () => void> = {};
     for (const id of ["T01", "T02", "T03", "T04", "T05", "T06"]) {
@@ -959,15 +1001,11 @@ async function openFrontMenu(): Promise<void> {
         showScreen(trackType);
       };
     }
-    trackEnv = await FrontMenu.create(
-      assets,
-      "pregame_track_env_selection_4x3",
-      trackActions,
-      () => showScreen(character),
-      (item) => ({ TrackEnvironmentName: byId(item)?.name ?? "" }),
-    );
-    // The character (car): the carousel's items are the vehicle ids. The stats' pies aren't
-    // drawn yet (where their fill comes from isn't read).
+    trackEnv = await FrontMenu.create(assets, "pregame_track_env_selection_4x3", trackActions, {
+      back: () => showScreen(character),
+      labels: (item) => ({ TrackEnvironmentName: byId(item)?.name ?? "" }),
+    });
+    // The character (car): the carousel's items are the vehicle ids.
     const carActions: Record<string, () => void> = {};
     for (const car of cars) {
       carActions[car.id] = () => {
@@ -975,13 +1013,13 @@ async function openFrontMenu(): Promise<void> {
         showScreen(trackEnv);
       };
     }
-    character = await FrontMenu.create(
-      assets,
-      "pregame_character_selection_4x3",
-      carActions,
-      () => showScreen(speed),
-      (item) => ({ CharacterName: cars.find((c) => c.id === item)?.name ?? "" }),
-    );
+    character = await FrontMenu.create(assets, "pregame_character_selection_4x3", carActions, {
+      back: () => showScreen(speed),
+      labels: (item) => ({ CharacterName: cars.find((c) => c.id === item)?.name ?? "" }),
+      // The ratings in the order of the bars (speed, acceleration, handling, strength):
+      // deduced from their count and order, not read from the executable.
+      meters: (item) => cars.find((c) => c.id === item)?.ratings ?? [],
+    });
     // The speed class.
     const classAction = (c: string) => () => {
       $<HTMLSelectElement>("class").value = c;
@@ -996,7 +1034,7 @@ async function openFrontMenu(): Promise<void> {
         SpeedClass3: classAction("3"),
         SpeedClass4: classAction("4"),
       },
-      () => showScreen(single),
+      { back: () => showScreen(single) },
     );
     single = await FrontMenu.create(
       assets,
@@ -1011,31 +1049,74 @@ async function openFrontMenu(): Promise<void> {
           showScreen(speed);
         },
       },
-      () => showScreen(main),
+      { back: () => showScreen(main) },
     );
     main = await FrontMenu.create(assets, "main_menu", {
       SinglePlayer: () => showScreen(single),
       Options: openControls,
     });
     screens.push(main, single, speed, character, trackEnv, trackType);
+    mainScreen = main;
+    // Championship and editor items only apply to modes the port doesn't have.
+    pauseScreen = await FrontMenu.create(
+      assets,
+      "pause_menu",
+      { ResumeGame: () => setPaused(false), Restart: restart, QuitGame: quit },
+      { omit: ["ContinueChampionship", "ReturnToEditor"] },
+    );
+    document.body.append(pauseScreen.element);
+    // The end of a race: the placings, then the end menu (replay greyed; the championship's
+    // next race and podium left out).
+    endScreen = await FrontMenu.create(
+      assets,
+      "game_end_menu",
+      { Restart: restart, MainMenu: quit },
+      { omit: ["NextRace", "Podium"] },
+    );
+    raceSummary = await RaceSummary.create(assets, () => {
+      raceSummary!.hide();
+      endScreen!.show();
+    });
+    document.body.append(endScreen.element, raceSummary.element);
     frontMenu = trackType;
   } catch {
     return;
   }
   document.body.append(...screens.map((s) => s.element));
-  // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type.
+  // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type,
+  // pause (over the main menu), summary (sample rows).
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
   if (first === "type") chosen = tracks[0];
   const start =
     { single, speed, car: character, track: trackEnv, type: trackType }[first ?? ""] ?? main;
   showScreen(start);
+  if (first === "pause") pauseScreen?.show();
+  if (first === "summary") {
+    // Sample rows, only for the screenshot.
+    raceSummary?.show(
+      cars.slice(0, 6).map((c, k) => ({
+        place: k + 1,
+        name: c.name,
+        ...(k < 4 ? { time: 95.3 + k * 2.71, best: 30.12 + k * 0.4 } : {}),
+        player: k === 2,
+      })),
+    );
+  }
 }
 
 // The gamepad on the race setup (front-menu.ts sends its commands when no screen is shown):
 // accept starts the race, back returns to the track type screen. Ignored anywhere else.
 window.addEventListener("front-pad", (e) => {
-  if (menu.hidden || !controlsMenu.hidden || !frontMenu) return;
   const command = (e as CustomEvent<string>).detail;
+  // The race placings: accept continues to the end menu.
+  if (raceSummary && !raceSummary.element.hidden) {
+    if (command === "accept") {
+      raceSummary.hide();
+      endScreen?.show();
+    }
+    return;
+  }
+  if (menu.hidden || !controlsMenu.hidden || !frontMenu) return;
   if (command === "accept") $<HTMLFormElement>("setup").requestSubmit();
   else if (command === "back") showScreen(frontMenu);
 });
