@@ -69,6 +69,7 @@ import {
   type VehicleControls,
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
+import { FrontMenu } from "./front-menu.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
 
@@ -678,7 +679,8 @@ const quit = () => {
   setPaused(false);
   stop();
   history.replaceState(null, "", location.pathname);
-  menu.hidden = false;
+  if (frontMenu) frontMenu.show();
+  else menu.hidden = false;
 };
 $("restart").addEventListener("click", restart);
 $("again").addEventListener("click", restart);
@@ -893,6 +895,36 @@ function ordinal(n: number): string {
   return `${n}${suffix}`;
 }
 
+// --- The original's main menu ------------------------------------------------------------------
+
+/** Set once the original's main menu is up (older extractions have no menu data: the setup stays). */
+let frontMenu: FrontMenu | undefined;
+
+async function openFrontMenu(): Promise<void> {
+  try {
+    frontMenu ??= await FrontMenu.create(assets, {
+      SinglePlayer: () => {
+        frontMenu!.hide();
+        menu.hidden = false;
+      },
+      Options: openControls,
+    });
+  } catch {
+    return;
+  }
+  if (!frontMenu.element.isConnected) document.body.append(frontMenu.element);
+  menu.hidden = true;
+  frontMenu.show();
+}
+
+// Escape on the race setup goes back to the main menu.
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !menu.hidden && controlsMenu.hidden && frontMenu) {
+    menu.hidden = true;
+    frontMenu.show();
+  }
+});
+
 // --- Boot ---------------------------------------------------------------------------------------
 
 status.textContent = "Loading…";
@@ -900,6 +932,7 @@ loadCatalogue()
   .then(() => {
     status.textContent = "";
     if (applyHash()) void start(readSetup());
+    else void openFrontMenu();
   })
   .catch((err: Error) => {
     status.textContent = err.message;

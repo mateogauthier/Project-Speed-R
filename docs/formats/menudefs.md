@@ -30,3 +30,7 @@ A window's members are its property array and, when it draws something, its widg
 - **Images**: a widget's `image_file` is a texture name; the resource sets (`resourcesets/ntsc4x3/*.xml`, `ntsc16x9/`) map each name to a NIF under `ui/images/`, which holds only the texture. The extractor writes those NIFs as PNG too and the maps as `ui/menus/textures-4x3.json` / `-16x9.json` (name -> PNG). 235 of the 244 names resolve; the tutorial help images don't decode yet, and a few names the menus use (e.g. the main menu's up arrow) are in no resource set of those folders.
 
 Read from the data only; how the engine lays out and animates these (the classes above in the executable) is in the RE loop's notes for the `ui` subsystem.
+
+## In the port
+
+`apps/web/src/front-menu.ts` builds the main menu from `ui/menus/main_menu.json`: positions on the 640 × 480 screen (the background video panel is 480 high), images through the texture map, texts in Latin American Spanish for Spanish browsers (else American), the items' light/dark swap on focus and the preview pictures. Single player opens the race setup and options the controls; the rest show in the grey of locked items. Ours: CSS fonts instead of the font atlases, the row pitch, and a tinted panel where the video plays. To confirm in PCSX2: the logo overlaps the list as drawn here, so the original may draw it smaller.
