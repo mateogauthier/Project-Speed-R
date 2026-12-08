@@ -25,6 +25,71 @@ const GLOW_SIZE = 64;
 /** Ours: the PS2 screen's height the blur's offset (in pixels) is measured against. */
 const PS2_SCREEN_HEIGHT = 448;
 
+/** Ours: the PS2 view's shape (640 × 448), which the square buffers were cut for. */
+const PS2_ASPECT = 640 / 448;
+
+/**
+ * Ours: the spread (standard deviation) of a filtered 2× enlargement, and of the smooth (B-spline)
+ * enlargement the sharp sizes use, in source texels.
+ */
+const BILINEAR_SPREAD = 0.41;
+const BSPLINE_SPREAD = 0.577;
+
+/** Ours: the widest glow blur, in texels each side. */
+const MAX_BLUR_RADIUS = 16;
+
+/** The filter's buffer sizes (width × height). */
+export interface PostSizes {
+  view: { width: number; height: number };
+  glow: { width: number; height: number };
+  /** The extra blur on the glow, in glow texels (0: none). */
+  glowBlur: number;
+  /** Lay the sum over the view with the smooth enlargement. */
+  smooth: boolean;
+}
+
+/**
+ * The buffers for a `width` × `height` view. `exact`: the original's 128 × 128 and 64 × 64.
+ * Otherwise (ours) they keep the share of the view they have on the PS2's 640 × 448 screen: as
+ * many times bigger as the view is taller than 448 lines (never smaller), and as wide as the
+ * view's shape asks. The glow then gets a blur so its halo spreads as far across the view as the
+ * original's: the original's spread comes from enlarging 64 → 128 → screen; ours adds what the
+ * bigger buffers lose, after their own enlargements (`glowBlurSigma`).
+ */
+export function postSizes(width: number, height: number, exact: boolean): PostSizes {
+  if (exact) {
+    return {
+      view: { width: VIEW_SIZE, height: VIEW_SIZE },
+      glow: { width: GLOW_SIZE, height: GLOW_SIZE },
+      glowBlur: 0,
+      smooth: false,
+    };
+  }
+  const scale = Math.max(1, height / PS2_SCREEN_HEIGHT);
+  const shape = width / Math.max(height, 1) / PS2_ASPECT;
+  // Even sizes, so the glow is exactly half the view.
+  const even = (n: number) => Math.max(2, 2 * Math.round(n / 2));
+  const view = { width: even(VIEW_SIZE * scale * shape), height: even(VIEW_SIZE * scale) };
+  return {
+    view,
+    glow: { width: view.width / 2, height: view.height / 2 },
+    glowBlur: glowBlurSigma(scale),
+    smooth: true,
+  };
+}
+
+/**
+ * Ours: the glow blur (in glow texels) that gives buffers `scale` times bigger the original's
+ * spread across the view. The original's: a 64 → 128 and a 128 → screen filtered enlargement,
+ * about 0.46 glow texels, or 1/140 of the view's height. Ours already spreads by a filtered
+ * 2× enlargement and a smooth one from the sum; the blur adds the rest.
+ */
+export function glowBlurSigma(scale: number): number {
+  const target = Math.hypot(BILINEAR_SPREAD, BILINEAR_SPREAD / 2) * scale;
+  const rest = target ** 2 - BILINEAR_SPREAD ** 2 - (BSPLINE_SPREAD / 2) ** 2;
+  return rest > 0 ? Math.sqrt(rest) : 0;
+}
+
 /** An RGBA image, rows from the top (as decoded from PNG). */
 export interface GradingImage {
   width: number;
@@ -206,6 +271,26 @@ const TRAILS_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** Ours: one direction of a Gaussian blur on the glow (sharp sizes only). */
+const BLUR_FRAGMENT = /* glsl */ `
+  uniform sampler2D source;
+  uniform vec2 texelStep;
+  uniform float sigma;
+  uniform int radius;
+  varying vec2 vUv;
+  void main() {
+    vec3 sum = texture2D(source, vUv).rgb;
+    float total = 1.0;
+    for (int i = 1; i <= ${MAX_BLUR_RADIUS}; i++) {
+      if (i > radius) break;
+      float w = exp(-float(i * i) / (2.0 * sigma * sigma));
+      sum += (texture2D(source, vUv + texelStep * float(i)).rgb + texture2D(source, vUv - texelStep * float(i)).rgb) * w;
+      total += 2.0 * w;
+    }
+    gl_FragColor = vec4(sum / total, 1.0);
+  }
+`;
+
 /** The 128 × 128 sum laid over the view: the glow and the trails, each with its alpha. */
 const SUM_FRAGMENT = /* glsl */ `
   uniform sampler2D glow;
@@ -227,10 +312,31 @@ const FINAL_FRAGMENT = /* glsl */ `
   uniform float sumAlpha;
   uniform float blurAlpha;
   uniform vec2 blurOffset;
+  uniform bool useSmooth;
+  uniform vec2 sumSize;
   varying vec2 vUv;
   ${ENCODE}
+  // Ours: a cubic B-spline enlargement in four filtered taps, for the sharp sizes.
+  vec3 smoothSum(vec2 uv) {
+    vec2 p = uv * sumSize - 0.5;
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    vec2 w3 = f3 / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = w2 + w3;
+    vec2 a = (i + 0.5 - 1.0 + w1 / g0) / sumSize;
+    vec2 b = (i + 0.5 + 1.0 + w3 / g1) / sumSize;
+    return g0.y * (g0.x * texture2D(sum, vec2(a.x, a.y)).rgb + g1.x * texture2D(sum, vec2(b.x, a.y)).rgb)
+         + g1.y * (g0.x * texture2D(sum, vec2(a.x, b.y)).rgb + g1.x * texture2D(sum, vec2(b.x, b.y)).rgb);
+  }
   vec3 view(vec2 uv) {
-    return min(vec3(1.0), encodeSrgb(texture2D(scene, uv).rgb) + texture2D(sum, uv).rgb * sumAlpha);
+    vec3 glow = useSmooth ? smoothSum(uv) : texture2D(sum, uv).rgb;
+    return min(vec3(1.0), encodeSrgb(texture2D(scene, uv).rgb) + glow * sumAlpha);
   }
   void main() {
     vec3 c = view(vUv);
@@ -249,13 +355,16 @@ function target(size: number): THREE.WebGLRenderTarget {
 
 /**
  * Draws the scene through a track's screen filter. Without settings (`configure(null)`) it draws
- * the scene as it is.
+ * the scene as it is. `exact` keeps the original's buffer sizes; otherwise they grow with the
+ * view (`postSizes`).
  */
 export class PostEffects {
+  exact = false;
   private plan: PostPlan | null = null;
   private readonly scene: THREE.WebGLRenderTarget;
   private readonly view = target(VIEW_SIZE);
   private readonly glow = target(GLOW_SIZE);
+  private readonly glowBlur = target(GLOW_SIZE);
   private trails = [target(GLOW_SIZE), target(GLOW_SIZE)];
   private readonly sum = target(VIEW_SIZE);
   private readonly palette: THREE.DataTexture;
@@ -265,7 +374,7 @@ export class PostEffects {
   private readonly quadScene = new THREE.Scene();
   private readonly quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly materials: Record<
-    "view" | "glow" | "trails" | "sum" | "final",
+    "view" | "glow" | "blur" | "trails" | "sum" | "final",
     THREE.ShaderMaterial
   >;
   private readonly size = new THREE.Vector2();
@@ -300,6 +409,12 @@ export class PostEffects {
         burnIn: { value: 0 },
         keep: { value: 1 },
       }),
+      blur: material(BLUR_FRAGMENT, {
+        source: { value: null },
+        texelStep: { value: new THREE.Vector2() },
+        sigma: { value: 1 },
+        radius: { value: 0 },
+      }),
       trails: material(TRAILS_FRAGMENT, {
         previous: { value: null },
         glow: { value: this.glow.texture },
@@ -318,6 +433,8 @@ export class PostEffects {
         sumAlpha: { value: 0 },
         blurAlpha: { value: 0 },
         blurOffset: { value: new THREE.Vector2() },
+        useSmooth: { value: false },
+        sumSize: { value: new THREE.Vector2(VIEW_SIZE, VIEW_SIZE) },
       }),
     };
     const triangle = new THREE.BufferGeometry();
@@ -371,17 +488,30 @@ export class PostEffects {
     if (this.scene.width !== this.size.x || this.scene.height !== this.size.y) {
       this.scene.setSize(this.size.x, this.size.y);
     }
+    const sizes = postSizes(this.size.x, this.size.y, this.exact);
+    this.resize(sizes);
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera);
 
     if (plan.glow) {
-      materials.view.uniforms.footprint!.value.set(1 / VIEW_SIZE, 1 / VIEW_SIZE);
+      materials.view.uniforms.footprint!.value.set(1 / sizes.view.width, 1 / sizes.view.height);
       this.pass(materials.view, this.view);
       materials.glow.uniforms.gradientAlpha!.value = plan.grading ? plan.gradientAlpha : 0;
       materials.glow.uniforms.burnIn!.value = plan.burnIn;
       materials.glow.uniforms.keep!.value = 1 - plan.blackPoint;
       this.pass(materials.glow, this.glow);
+      if (sizes.glowBlur > 0) {
+        const blur = materials.blur.uniforms;
+        blur.sigma!.value = sizes.glowBlur;
+        blur.radius!.value = Math.min(MAX_BLUR_RADIUS, Math.ceil(3 * sizes.glowBlur));
+        blur.source!.value = this.glow.texture;
+        blur.texelStep!.value.set(1 / sizes.glow.width, 0);
+        this.pass(materials.blur, this.glowBlur);
+        blur.source!.value = this.glowBlur.texture;
+        blur.texelStep!.value.set(0, 1 / sizes.glow.height);
+        this.pass(materials.blur, this.glow);
+      }
     }
     if (plan.persistence) {
       const [old, next] = this.trails as [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
@@ -402,10 +532,28 @@ export class PostEffects {
     const final = materials.final.uniforms;
     final.sumAlpha!.value = lit ? 1 : 0;
     final.blurAlpha!.value = plan.blurAlpha;
+    final.useSmooth!.value = sizes.smooth;
+    final.sumSize!.value.set(sizes.view.width, sizes.view.height);
     // PS2 pixels, from the top left; our UVs run from the bottom.
     const pixels = (plan.blurSize * this.size.y) / PS2_SCREEN_HEIGHT;
     final.blurOffset!.value.set(pixels / this.size.x, -pixels / this.size.y);
     this.pass(materials.final, previous);
+  }
+
+  /** Gives the buffers their sizes; the trails start again from black when theirs change. */
+  private resize(sizes: PostSizes): void {
+    const fit = (t: THREE.WebGLRenderTarget, size: { width: number; height: number }) => {
+      if (t.width === size.width && t.height === size.height) return false;
+      t.setSize(size.width, size.height);
+      return true;
+    };
+    fit(this.view, sizes.view);
+    fit(this.sum, sizes.view);
+    fit(this.glow, sizes.glow);
+    fit(this.glowBlur, sizes.glow);
+    let changed = false;
+    for (const t of this.trails) changed = fit(t, sizes.glow) || changed;
+    if (changed) this.trailsReset = true;
   }
 
   private pass(material: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null): void {
@@ -415,7 +563,9 @@ export class PostEffects {
   }
 
   dispose(): void {
-    for (const t of [this.scene, this.view, this.glow, this.sum, ...this.trails]) t.dispose();
+    for (const t of [this.scene, this.view, this.glow, this.glowBlur, this.sum, ...this.trails]) {
+      t.dispose();
+    }
     this.palette.dispose();
     for (const m of Object.values(this.materials)) m.dispose();
     this.quad.geometry.dispose();

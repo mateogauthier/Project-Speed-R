@@ -308,6 +308,7 @@ let paused = false;
 /** `#…&demo`: the car drives itself along the driving line. */
 let demo = false;
 let noPost = false;
+let ps2Post = false;
 /** `#…&at=<metres>`: start this far along the lap instead of at its start. */
 let startAt = 0;
 /** `#…&aiDebug`: draw each opponent's scan ahead. */
@@ -337,7 +338,7 @@ function writeHash(setup: Setup, go: boolean): void {
     opp: String(setup.opponents),
     seed: String(setup.seed),
   });
-  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}`;
+  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}${ps2Post ? "&ps2post" : ""}`;
   history.replaceState(null, "", `#${p}${flags}`);
 }
 
@@ -357,6 +358,7 @@ function applyHash(): boolean {
   aiDebug = p.has("aiDebug");
   demo = p.has("demo");
   noPost = p.has("nopost");
+  ps2Post = p.has("ps2post");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
 }
@@ -502,6 +504,8 @@ async function start(setup: Setup): Promise<void> {
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     const jumbotron = new Jumbotron(renderer);
     jumbotron.attach(world);
+    // `ps2post`: the original's buffer sizes (low resolution on today's screens).
+    post.exact = ps2Post;
     post.configure(noPost ? null : postSettings, grading);
     // The track's environment id (`T01`…), for the fastest-time key.
     const environmentId = track.id.toUpperCase();

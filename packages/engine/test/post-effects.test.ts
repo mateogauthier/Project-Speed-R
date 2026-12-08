@@ -3,7 +3,14 @@
 
 import { DEFAULT_POST_SETTINGS, type PostSettings } from "@speed-r/formats";
 import { describe, expect, it } from "vitest";
-import { burnIn, gradingPalette, postPlan, type GradingImage } from "../src/index.ts";
+import {
+  burnIn,
+  glowBlurSigma,
+  gradingPalette,
+  postPlan,
+  postSizes,
+  type GradingImage,
+} from "../src/index.ts";
 
 /** A 256 × 2 test image: row 0 a grey ramp, row 1 a fixed orange. */
 function image(): GradingImage {
@@ -110,5 +117,44 @@ describe("burnIn", () => {
     // 128 is 1 as an alpha: it stays.
     expect(burnIn(128 / 255, 3)).toBeCloseTo(128 / 255);
     expect(burnIn(0.25, 2)).toBeLessThan(burnIn(0.25, 1));
+  });
+});
+
+describe("postSizes", () => {
+  it("keeps the original's buffers when exact", () => {
+    const s = postSizes(2560, 1440, true);
+    expect(s.view).toEqual({ width: 128, height: 128 });
+    expect(s.glow).toEqual({ width: 64, height: 64 });
+    expect(s.glowBlur).toBe(0);
+    expect(s.smooth).toBe(false);
+  });
+
+  it("grows them with the view's height and shape, the glow half the view", () => {
+    const s = postSizes(2560, 1440, false);
+    expect(s.view.height).toBe(412);
+    expect(s.view.width).toBe(512);
+    expect(s.glow).toEqual({ width: s.view.width / 2, height: s.view.height / 2 });
+    expect(s.smooth).toBe(true);
+  });
+
+  it("never goes under the original's size", () => {
+    expect(postSizes(640, 448, false).view.height).toBe(128);
+    expect(postSizes(320, 200, false).view.height).toBe(128);
+  });
+});
+
+describe("glowBlurSigma", () => {
+  it("adds no blur at the original's scale and more as the buffers grow", () => {
+    expect(glowBlurSigma(1)).toBe(0);
+    expect(glowBlurSigma(3)).toBeGreaterThan(1);
+    expect(glowBlurSigma(6)).toBeGreaterThan(glowBlurSigma(3));
+  });
+
+  it("keeps the halo's spread across the view near the original's", () => {
+    // Glow texels times the glow's height share: about 0.46 / 64 of the view.
+    for (const scale of [3, 5, 8]) {
+      const total = Math.hypot(glowBlurSigma(scale), 0.41, 0.577 / 2) / (64 * scale);
+      expect(total).toBeCloseTo(Math.hypot(0.41, 0.205) / 64, 4);
+    }
   });
 });
