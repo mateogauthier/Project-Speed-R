@@ -15,8 +15,8 @@ import type { AssetSource } from "@speed-r/engine";
 import { menuText, type MenuWindow } from "@speed-r/formats";
 
 /** The 4:3 screens' coordinate space (the background video's panel is 480 high). */
-const SCREEN_W = 640;
-const SCREEN_H = 480;
+export const SCREEN_W = 640;
+export const SCREEN_H = 480;
 /** The colour the original's locked items take (their onlocked handlers). */
 const LOCKED = "rgb(128 128 128 / 1)";
 /** Ours: the distance between the list box's rows (each item is 33 high). */
@@ -118,17 +118,17 @@ export interface FrontMenuActions {
 type Strings = Record<string, string>;
 
 /** A comma-separated vector; missing components are 0. */
-const num = (s: string | undefined) => {
+export const num = (s: string | undefined) => {
   const v = (s ?? "").split(",").map((x) => Number(x.trim()) || 0);
   while (v.length < 3) v.push(0);
   return v;
 };
-const rgba = (s: string | undefined) => {
+export const rgba = (s: string | undefined) => {
   const [r = 1, g = 1, b = 1, a = 1] = (s ?? "").split(",").map((x) => Number(x.trim()));
   return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a})`;
 };
 
-async function json<T>(assets: AssetSource, path: string): Promise<T> {
+export async function json<T>(assets: AssetSource, path: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(await assets.read(path))) as T;
 }
 

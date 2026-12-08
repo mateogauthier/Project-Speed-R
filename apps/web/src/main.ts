@@ -70,6 +70,7 @@ import {
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
 import { FrontMenu, loadStrings } from "./front-menu.ts";
+import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
 
@@ -206,6 +207,8 @@ function wheelNodes(model: THREE.Object3D): WheelNode[][] {
 
 /** A car in the scene: its vehicle, model and wheel nodes, and its AI for an opponent. */
 interface Car {
+  /** The car's name (the race summary's name column). */
+  name: string;
   vehicle: Vehicle;
   model: THREE.Object3D;
   wheels: WheelNode[][];
@@ -285,6 +288,8 @@ function applyHash(): boolean {
 }
 
 async function start(setup: Setup): Promise<void> {
+  raceSummary?.hide();
+  endScreen?.hide();
   document.body.dataset.ready = "false";
   menu.hidden = true;
   stop();
@@ -337,6 +342,7 @@ async function start(setup: Setup): Promise<void> {
       opponents.length ? text(aiFile) : Promise.resolve(""),
       Promise.all(
         opponents.map(async (c) => ({
+          name: c.name,
           settings: await text(c.settings),
           model: await loadModel(c.model),
         })),
@@ -373,7 +379,9 @@ async function start(setup: Setup): Promise<void> {
     // The original draws the model at the car's `magical_scale`.
     carModel.scale.setScalar(vehicle.modelScale);
     scene.add(carModel);
-    const carList: Car[] = [{ vehicle, model: carModel, wheels: wheelNodes(carModel) }];
+    const carList: Car[] = [
+      { name: car.name, vehicle, model: carModel, wheels: wheelNodes(carModel) },
+    ];
     if (rivals.length) {
       const { settings: ai, missing } = parseAiSettings(parseGameSettings(aiText));
       if (missing.length) console.warn(`${aiFile}: missing ${missing.join(", ")}`);
@@ -396,6 +404,7 @@ async function start(setup: Setup): Promise<void> {
         rival.model.scale.setScalar(opponent.modelScale);
         scene.add(rival.model);
         const entry: Car = {
+          name: rival.name,
           vehicle: opponent,
           model: rival.model,
           wheels: wheelNodes(rival.model),
@@ -865,6 +874,19 @@ function showResults(race: Race): void {
         ? [row(`Fastest lap (${racerName(race, fastest.racer)})`, formatRaceTime(fastest.time))]
         : []),
     );
+  if (raceSummary && session) {
+    // The original's placings: every driver by place (unplaced ones after), with its car's name.
+    const rows: SummaryRow[] = race.racers.map((r, k) => ({
+      place: r.place > 0 ? r.place : race.racers.length,
+      name: session!.cars[k]?.name ?? `car ${k + 1}`,
+      ...(r.finished ? { time: r.stats.total } : {}),
+      ...(r.stats.best > 0 ? { best: r.stats.best } : {}),
+      player: k === 0,
+    }));
+    rows.sort((a, b) => a.place - b.place);
+    raceSummary.show(rows);
+    return;
+  }
   resultsMenu.hidden = false;
 }
 
@@ -915,6 +937,9 @@ let mainScreen: FrontMenu | undefined;
  * pause button closes it, as in the original (and Escape is that button on the keyboard).
  */
 let pauseScreen: FrontMenu | undefined;
+/** The original's race placings and, after them, its race end menu. */
+let raceSummary: RaceSummary | undefined;
+let endScreen: FrontMenu | undefined;
 
 function showScreen(screen: FrontMenu): void {
   for (const s of screens) s.hide();
@@ -1040,26 +1065,58 @@ async function openFrontMenu(): Promise<void> {
       { omit: ["ContinueChampionship", "ReturnToEditor"] },
     );
     document.body.append(pauseScreen.element);
+    // The end of a race: the placings, then the end menu (replay greyed; the championship's
+    // next race and podium left out).
+    endScreen = await FrontMenu.create(
+      assets,
+      "game_end_menu",
+      { Restart: restart, MainMenu: quit },
+      { omit: ["NextRace", "Podium"] },
+    );
+    raceSummary = await RaceSummary.create(assets, () => {
+      raceSummary!.hide();
+      endScreen!.show();
+    });
+    document.body.append(endScreen.element, raceSummary.element);
     frontMenu = trackType;
   } catch {
     return;
   }
   document.body.append(...screens.map((s) => s.element));
   // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type,
-  // pause (over the main menu).
+  // pause (over the main menu), summary (sample rows).
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
   if (first === "type") chosen = tracks[0];
   const start =
     { single, speed, car: character, track: trackEnv, type: trackType }[first ?? ""] ?? main;
   showScreen(start);
   if (first === "pause") pauseScreen?.show();
+  if (first === "summary") {
+    // Sample rows, only for the screenshot.
+    raceSummary?.show(
+      cars.slice(0, 6).map((c, k) => ({
+        place: k + 1,
+        name: c.name,
+        ...(k < 4 ? { time: 95.3 + k * 2.71, best: 30.12 + k * 0.4 } : {}),
+        player: k === 2,
+      })),
+    );
+  }
 }
 
 // The gamepad on the race setup (front-menu.ts sends its commands when no screen is shown):
 // accept starts the race, back returns to the track type screen. Ignored anywhere else.
 window.addEventListener("front-pad", (e) => {
-  if (menu.hidden || !controlsMenu.hidden || !frontMenu) return;
   const command = (e as CustomEvent<string>).detail;
+  // The race placings: accept continues to the end menu.
+  if (raceSummary && !raceSummary.element.hidden) {
+    if (command === "accept") {
+      raceSummary.hide();
+      endScreen?.show();
+    }
+    return;
+  }
+  if (menu.hidden || !controlsMenu.hidden || !frontMenu) return;
   if (command === "accept") $<HTMLFormElement>("setup").requestSubmit();
   else if (command === "back") showScreen(frontMenu);
 });

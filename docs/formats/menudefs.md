@@ -40,3 +40,5 @@ The single race chain in the port: main menu → single player (single race, tim
 Gamepad (ours; the original's front-end action map isn't read): on the standard mapping, the d-pad or left stick moves (held directions repeat after 0.4 s, then every 0.12 s), the bottom face button accepts and the right one goes back; on our race setup, accept starts the race and back returns to the track type screen. Not yet tried with a real pad. The help prompts still show the keyboard keys.
 
 The pause menu (`pause_menu`) has no background, so it is drawn over the race; resume, restart and quit work, and the championship and editor items (modes the port doesn't have) are left out. It has no back action: the pause button closes it.
+
+The end of a race: the placings (`singlerace_summary` with its row template `singlerace_summary_labeltemplate`: bands, title, column headers, one row per driver at the list box's pitch, its height over its rows) and then the race end menu (`game_end_menu`: restart and main menu work; replay grey; the championship's next race and podium left out). Ours: "--" for a time a driver didn't set, and the player's row in the accent colour.
