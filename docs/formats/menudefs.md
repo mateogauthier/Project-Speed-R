@@ -1,0 +1,27 @@
+# Menu definitions (`ui/menudefs/*.xds`)
+
+The original's front end is data-driven: each screen (main menu, options, championship screens, the in-game HUD, loading, credits…) is one XDS file in `ui/menudefs/`, 118 on the PS2 disc. Most screens come in a 4:3 and a 16:9 version (`_4x3`, `_16x9`). `srpupdefs.xds` in the same folder has a different root struct (72 bytes) and is not a screen; it isn't decoded yet.
+
+Decoded by `decodeMenuDef` (`packages/formats/src/menu-defs.ts`); the extractor writes `ui/menus/<screen>.json`.
+
+## Layout
+
+One section of root objects (class id 12), one per **window**, in file order, parents before their children:
+
+| Part                    | Size      | Content                                                                                                                                                                         |
+| ----------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Window (root struct)    | 208 bytes | the window's path in the first 128 bytes (slash-separated, e.g. a `RootMenuWindow/<screen>Window/…` chain; one path on the disc ends in a slash), its class name in the last 80 |
+| Property (array member) | 68 bytes  | the property's name in the first 64 bytes, then a pointer; its value is the element's string tail, always text (numbers, comma-separated vectors, flag lists, Lua code)         |
+| Widget (array member)   | 104 bytes | the widget's type in the first 96 bytes, then its property count and a pointer; its properties are a nested property array                                                      |
+
+A window's members are its property array and, when it draws something, its widget array; the two are told apart by element size (68 and 104).
+
+## What the data shows
+
+- **Window classes** (count over all screens): mostly plain labels and windows; then carousel items, help texts, arrow pairs, menu items (`SRUIMenuItem`, in list boxes), buttons, breadcrumb displays, auto-spacing containers, preview list boxes, option items, unlockable list boxes, and a few one-offs (code entry, credits, split times).
+- **Widget types**: images (by far the most, `image_file` names a texture), text and text containers, time displays, 3D models (`SRUIClumpWidget`), videos, gradients, image animations and text columns.
+- **Common properties**: `relative_position` / `absolute_position` (x, y[, z] in screen units; the 4:3 screens use about 640 × 448), `base_flags` (`visible`, `active`, `selectable`, `right_justify`, `poll_unlockables`…), `dimensions`, `max_widgets`, `num_display_objects` (rows shown by a list box), colours as four floats (`button_colour_dark`/`_light`, `text_colour`, `bg_colour`), `font_name`, `text` (a string id in brackets, looked up in `ui/language/`), and `unlockable` (a game-state condition that greys or locks an item).
+- **Behaviour** is Lua 5.0 in properties named after events: `oncreate`, `onfocus`, `onfocuslost`, `onclick`, `onlocked`, `onunlocked`. They call engine functions (play a sound event, change screen, start a mode, read or set object parameters) and set script globals.
+- The main menu: a background video, the logo, a title, a list box of seven items (single player, multiplayer, options, track editor, tutorial, replay, and a PC-only quit), a preview list box that slides in a picture for the focused item, up/down arrows bound to the list, a help line with the accept button's icon, and a mouse pointer.
+
+Read from the data only; how the engine lays out and animates these (the classes above in the executable) is in the RE loop's notes for the `ui` subsystem.

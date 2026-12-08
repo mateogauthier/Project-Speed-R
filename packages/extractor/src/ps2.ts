@@ -4,6 +4,7 @@
 import {
   decodePhysics,
   decodeTrackLayout,
+  decodeMenuDef,
   decodeTrackRegistry,
   decodeVehicleRegistry,
   nif,
@@ -260,6 +261,22 @@ async function convertXds(
   ];
   const typed = XDS_DECODERS[path.toLowerCase()];
   if (typed) out.push({ path: typed.output, data: json(typed.decode(file)) });
+  // Menu screens (srpupdefs.xds, in the same folder, is another format).
+  const menu = /^ui\/menudefs\/(?!srpupdefs\.)([^/]+)\.xds$/i.exec(path);
+  if (menu) {
+    try {
+      out.push({
+        path: `ui/menus/${menu[1]!.toLowerCase()}.json`,
+        data: json(decodeMenuDef(file)),
+      });
+    } catch (err) {
+      out.push({
+        path: `${path}.menu.json`,
+        data: json(null),
+        warning: `menu: ${(err as Error).message}`,
+      });
+    }
+  }
   const physicsFile = /^tracks\/(t\d\d)\/physics\/([^/]+)\.xds$/i.exec(path);
   if (physicsFile) {
     const name = physicsFile[2]!.toLowerCase();
