@@ -68,16 +68,26 @@ export class FrontMenu {
   private arrows: HTMLDivElement[] = [];
   private readonly urls: string[] = [];
 
-  private constructor(private readonly actions: FrontMenuActions) {
+  private constructor(
+    private readonly actions: FrontMenuActions,
+    /** The screen's back action (Escape); none on the main menu. */
+    private readonly back?: () => void,
+  ) {
     this.element = document.createElement("div");
-    this.element.id = "front";
     this.element.className = "front";
+    this.element.hidden = true;
   }
 
-  static async create(assets: AssetSource, actions: FrontMenuActions): Promise<FrontMenu> {
-    const menu = new FrontMenu(actions);
+  /** A list screen of the original (`screen` as in ui/menus/<screen>.json). */
+  static async create(
+    assets: AssetSource,
+    screen: string,
+    actions: FrontMenuActions,
+    back?: () => void,
+  ): Promise<FrontMenu> {
+    const menu = new FrontMenu(actions, back);
     const [windows, textures, strings] = await Promise.all([
-      json<MenuWindow[]>(assets, "ui/menus/main_menu.json"),
+      json<MenuWindow[]>(assets, `ui/menus/${screen}.json`),
       json<Record<string, string>>(assets, "ui/menus/textures-4x3.json"),
       loadStrings(assets),
     ]);
@@ -245,31 +255,48 @@ export class FrontMenu {
       this.previews.push(holder);
     }
 
-    // The help line: the accept prompt, right-justified, dark text on a light box.
-    const help = by.get("HelpText/HelpConfirm");
-    if (help) {
+    // The help line: the prompts (back, confirm), dark text on light boxes, in a row from the
+    // container's position; a lone right-justified prompt ends at its own offset.
+    const helps = windows.filter(
+      (w) => w.className === "SRUIHelpText" && w.path.includes("/HelpText/"),
+    );
+    if (helps.length) {
       const [hx, hy] = pos("HelpText");
-      const [ox, oy] = num(help.properties.relative_position);
-      const el = at(document.createElement("div"), hx! + ox!, hy! + oy!);
-      el.className = "front-help";
-      el.style.color = rgba(help.properties.text_colour);
-      el.style.background = rgba(help.properties.bg_colour);
-      const label = document.createElement("span");
-      label.textContent = menuText(help.properties.text ?? "", strings);
-      const glyph = document.createElement("span");
-      glyph.className = "glyph";
-      glyph.textContent = "Enter";
-      el.append(label, glyph);
+      const row = at(document.createElement("div"), hx!, hy!);
+      row.className = "front-help-row";
+      row.style.gap = `${Number(by.get("HelpText")?.properties.separation) || 10}px`;
+      const lone = helps.length === 1 ? helps[0]! : undefined;
+      if (lone?.properties.base_flags?.includes("right_justify")) {
+        row.style.width = `${num(lone.properties.relative_position)[0]}px`;
+        row.style.justifyContent = "flex-end";
+      }
+      for (const help of helps) {
+        const el = document.createElement("div");
+        el.className = "front-help";
+        el.style.color = rgba(help.properties.text_colour);
+        el.style.background = rgba(help.properties.bg_colour);
+        const label = document.createElement("span");
+        label.textContent = menuText(help.properties.text ?? "", strings);
+        const glyph = document.createElement("span");
+        glyph.className = "glyph";
+        // The keyboard's keys for the original's accept and return actions (ours).
+        glyph.textContent = /RETURN|BACK|CANCEL/.test(help.properties.icon ?? "") ? "Esc" : "Enter";
+        if (help.properties.icon_side === "right") el.append(label, glyph);
+        else el.append(glyph, label);
+        row.append(el);
+      }
     }
 
     this.setFocus(0);
     this.fit();
     window.addEventListener("resize", () => this.fit());
     window.addEventListener("keydown", (e) => {
-      if (this.element.hidden) return;
+      // A key another screen already used (e.g. the Enter that opened this one) isn't ours.
+      if (this.element.hidden || e.defaultPrevented) return;
       if (e.key === "ArrowDown") this.setFocus(Math.min(this.focus + 1, this.items.length - 1));
       else if (e.key === "ArrowUp") this.setFocus(Math.max(this.focus - 1, 0));
       else if (e.key === "Enter" || e.key === " ") this.activate();
+      else if (e.key === "Escape" && this.back) this.back();
       else return;
       e.preventDefault();
     });

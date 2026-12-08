@@ -471,8 +471,11 @@ td button.listening {
   color: #fff;
 }
 
+.front-help-row {
+  display: flex;
+}
+
 .front-help {
-  transform: translateX(-100%);
   display: flex;
   align-items: center;
   gap: 8px;

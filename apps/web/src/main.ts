@@ -897,31 +897,57 @@ function ordinal(n: number): string {
 
 // --- The original's main menu ------------------------------------------------------------------
 
-/** Set once the original's main menu is up (older extractions have no menu data: the setup stays). */
+/**
+ * The original's screens the port has: the main menu and the single player menu. `frontMenu` is
+ * the one the race setup goes back to; unset with older extractions (no menu data: the setup stays).
+ */
 let frontMenu: FrontMenu | undefined;
+const screens: FrontMenu[] = [];
+
+function showScreen(screen: FrontMenu): void {
+  for (const s of screens) s.hide();
+  menu.hidden = true;
+  screen.show();
+}
+
+/** The race setup, from the single player menu (`opponents` 0 for the time trial). */
+function openSetup(opponents?: number): void {
+  for (const s of screens) s.hide();
+  const select = $<HTMLSelectElement>("opponents");
+  const byDefault = [...select.options].find((o) => o.defaultSelected)?.value ?? select.value;
+  select.value = opponents === undefined ? byDefault : String(opponents);
+  menu.hidden = false;
+}
 
 async function openFrontMenu(): Promise<void> {
+  let main: FrontMenu;
   try {
-    frontMenu ??= await FrontMenu.create(assets, {
-      SinglePlayer: () => {
-        frontMenu!.hide();
-        menu.hidden = false;
-      },
+    const single = await FrontMenu.create(
+      assets,
+      "single_player_menu",
+      { SingleRace: () => openSetup(), TimeTrial: () => openSetup(0) },
+      () => showScreen(main),
+    );
+    main = await FrontMenu.create(assets, "main_menu", {
+      SinglePlayer: () => showScreen(single),
       Options: openControls,
     });
+    screens.push(main, single);
+    frontMenu = single;
   } catch {
     return;
   }
-  if (!frontMenu.element.isConnected) document.body.append(frontMenu.element);
-  menu.hidden = true;
-  frontMenu.show();
+  document.body.append(...screens.map((s) => s.element));
+  // `#front=single` opens the single player menu (for screenshots).
+  const first = new URLSearchParams(location.hash.slice(1)).get("front");
+  showScreen(first === "single" ? frontMenu! : main);
 }
 
-// Escape on the race setup goes back to the main menu.
+// Escape on the race setup goes back to the single player menu.
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !menu.hidden && controlsMenu.hidden && frontMenu) {
-    menu.hidden = true;
-    frontMenu.show();
+    e.preventDefault();
+    showScreen(frontMenu);
   }
 });
 
