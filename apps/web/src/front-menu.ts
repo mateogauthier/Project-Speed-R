@@ -11,7 +11,7 @@
  * plays a video.
  */
 
-import type { AssetSource } from "@speed-r/engine";
+import { detectFamily, glyphLabel, type AssetSource, type ControllerFamily } from "@speed-r/engine";
 import { menuText, type MenuWindow } from "@speed-r/formats";
 
 /** The 4:3 screens' coordinate space (the background video's panel is 480 high). */
@@ -55,10 +55,39 @@ const REPEAT_FIRST = 0.4;
 const REPEAT_NEXT = 0.12;
 let padPolling = false;
 
+/**
+ * The help prompts' button glyphs follow the last device used: Enter/Esc on the keyboard, the
+ * pad's own buttons (A/B, ✕/○…, through the engine's glyph table) on a gamepad.
+ */
+let menuFamily: ControllerFamily = "keyboard";
+const helpGlyphs: { el: HTMLElement; command: "accept" | "back" }[] = [];
+
+function glyphText(command: "accept" | "back", family: ControllerFamily): string {
+  if (family === "keyboard") return command === "back" ? "Esc" : "Enter";
+  return glyphLabel({ device: "button", index: command === "back" ? 1 : 0 }, family);
+}
+
+/** A help prompt's glyph element, kept in step with the device in use. */
+export function registerHelpGlyph(el: HTMLElement, command: "accept" | "back"): void {
+  el.textContent = glyphText(command, menuFamily);
+  el.className = `glyph ${menuFamily}`;
+  helpGlyphs.push({ el, command });
+}
+
+export function setMenuFamily(family: ControllerFamily): void {
+  if (family === menuFamily) return;
+  menuFamily = family;
+  for (const { el, command } of helpGlyphs) {
+    el.textContent = glyphText(command, family);
+    el.className = `glyph ${family}`;
+  }
+}
+
 function padCommands(): Set<MenuCommand> {
   const held = new Set<MenuCommand>();
   for (const pad of navigator.getGamepads?.() ?? []) {
     if (!pad) continue;
+    const before = held.size;
     for (const [button, command] of PAD_BUTTONS)
       if (pad.buttons[button]?.pressed) held.add(command);
     const [x = 0, y = 0] = pad.axes;
@@ -66,6 +95,7 @@ function padCommands(): Set<MenuCommand> {
     if (x > STICK_DEAD) held.add("right");
     if (y < -STICK_DEAD) held.add("up");
     if (y > STICK_DEAD) held.add("down");
+    if (held.size > before) setMenuFamily(detectFamily(pad.id));
   }
   return held;
 }
@@ -309,9 +339,11 @@ export class FrontMenu {
         const label = document.createElement("span");
         label.textContent = menuText(help.properties.text ?? "", strings);
         const glyph = document.createElement("span");
-        glyph.className = "glyph";
-        // The keyboard's keys for the original's accept and return actions (ours).
-        glyph.textContent = /RETURN|BACK|CANCEL/.test(help.properties.icon ?? "") ? "Esc" : "Enter";
+        // The original's accept and return actions, as the device in use shows them (ours).
+        registerHelpGlyph(
+          glyph,
+          /RETURN|BACK|CANCEL/.test(help.properties.icon ?? "") ? "back" : "accept",
+        );
         if (help.properties.icon_side === "right") el.append(label, glyph);
         else el.append(glyph, label);
         if (row) {
@@ -333,6 +365,7 @@ export class FrontMenu {
       // A key another screen already used (e.g. the Enter that opened this one) isn't ours.
       if (this.element.hidden || e.defaultPrevented) return;
       const command = KEYS[e.key];
+      if (command) setMenuFamily("keyboard");
       if (command && this.command(command)) e.preventDefault();
     });
     FrontMenu.all.push(this);

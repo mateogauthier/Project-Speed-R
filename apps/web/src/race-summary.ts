@@ -10,7 +10,16 @@
 
 import type { AssetSource } from "@speed-r/engine";
 import { menuText, type MenuWindow } from "@speed-r/formats";
-import { json, loadStrings, num, rgba, SCREEN_H, SCREEN_W } from "./front-menu.ts";
+import {
+  json,
+  loadStrings,
+  num,
+  registerHelpGlyph,
+  rgba,
+  SCREEN_H,
+  SCREEN_W,
+  setMenuFamily,
+} from "./front-menu.ts";
 
 export interface SummaryRow {
   place: number;
@@ -96,8 +105,7 @@ export class RaceSummary {
       const label = document.createElement("span");
       label.textContent = menuText(help.properties.text ?? "", strings);
       const glyph = document.createElement("span");
-      glyph.className = "glyph";
-      glyph.textContent = "Enter";
+      registerHelpGlyph(glyph, "accept");
       el.append(label, glyph);
       el.style.cursor = "pointer";
       el.addEventListener("click", () => this.onContinue());
@@ -105,6 +113,7 @@ export class RaceSummary {
     window.addEventListener("keydown", (e) => {
       if (this.element.hidden || e.defaultPrevented) return;
       if (e.key !== "Enter" && e.key !== " ") return;
+      setMenuFamily("keyboard");
       e.preventDefault();
       this.onContinue();
     });
