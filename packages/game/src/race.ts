@@ -150,10 +150,13 @@ export class RaceStats {
   newBest = false;
   /** One-tick pulse: the final lap has begun (`+0x2a`). */
   finalLap = false;
+  /** One-tick pulse: a personal best lap in this race, the first lap's included. */
+  personalBest = false;
   /** Set by the race-over phase for cars still racing when the humans finished (flag bit 0). */
   project = false;
   private newBestSource = false;
   private finalLapSource = false;
+  private personalBestSource = false;
 
   /**
    * A crossing that counts (`0x004e5ab0`) in a race of `laps` laps; returns true when the driver
@@ -165,6 +168,7 @@ export class RaceStats {
     if (timed && this.lap > 0 && (this.current < this.best || this.best < 0)) {
       this.best = this.current;
       this.bestLap = this.lap;
+      this.personalBestSource = true;
       if (record) this.newBestSource = record(this.current);
     }
     if (laps >= 1 && this.lap >= laps) return true;
@@ -186,6 +190,8 @@ export class RaceStats {
     this.newBestSource = false;
     this.finalLap = this.finalLapSource;
     this.finalLapSource = false;
+    this.personalBest = this.personalBestSource;
+    this.personalBestSource = false;
     this.furthest = Math.max(this.furthest, distance);
   }
 }

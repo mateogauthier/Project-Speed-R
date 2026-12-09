@@ -3,7 +3,15 @@
 
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { concreteSeverity, ImpactSounds, SurfaceSounds } from "../src/index.ts";
+import {
+  boostEvent,
+  carEventSounds,
+  concreteSeverity,
+  ImpactSounds,
+  noSounds,
+  RaceSounds,
+  SurfaceSounds,
+} from "../src/index.ts";
 
 const ground = {
   sliding: false,
@@ -78,5 +86,54 @@ describe("ImpactSounds", () => {
     expect(concreteSeverity(5)).toBe(0.1);
     expect(concreteSeverity(-50)).toBeCloseTo(0.5);
     expect(concreteSeverity(500)).toBe(1);
+  });
+});
+
+describe("carEventSounds", () => {
+  const state = (o: object = {}, sounds: object = {}) => ({
+    sounds: { ...noSounds(), ...sounds },
+    boostLevelUp: 0,
+    position: new THREE.Vector3(1, 2, 3),
+    wrecked: false,
+    destroyed: false,
+    ...o,
+  });
+  const events = (s: ReturnType<typeof state>, human: boolean) =>
+    carEventSounds(s, human).map((c) => [c.event, c.at === null ? "2D" : "3D"].join(" "));
+
+  it("plays shunts, jack jumps and speed-ups at any car", () => {
+    const all = { shunt: true, jackJump: true, speedup: true, boostFull: true, healthRefill: true };
+    expect(events(state({ boostLevelUp: 2 }, all), false)).toEqual([
+      "Game/Shunt_001 3D",
+      "Game/JumpJack_001 3D",
+      "Game/Speedup_Square 3D",
+    ]);
+  });
+
+  it("gives a human the boost bursts, BoostFull while racing and HealthRefill", () => {
+    expect(
+      events(state({ boostLevelUp: 3 }, { boostFull: true, healthRefill: true }), true),
+    ).toEqual(["Game/Boost_003 3D", "Game/BoostFull 2D", "Game/HealthRefill 2D"]);
+    expect(events(state({ wrecked: true }, { boostFull: true }), true)).toEqual([]);
+    expect(boostEvent(0)).toBe("Game/Boost_001");
+    expect(boostEvent(7)).toBe("Game/Boost_004");
+  });
+});
+
+describe("RaceSounds", () => {
+  it("rings the lap record, the final lap and the finish once", () => {
+    const r = new RaceSounds();
+    const racer = (personalBest: boolean, finalLap: boolean, state: string) => ({
+      stats: { personalBest, finalLap },
+      state,
+    });
+    expect(r.tick(racer(true, true, "racing")).map((c) => c.event)).toEqual([
+      "Game/LapRecord",
+      "Game/FinalLapBell",
+    ]);
+    expect(r.tick(racer(false, false, "finished")).map((c) => c.event)).toEqual([
+      "Game/FinishRace",
+    ]);
+    expect(r.tick(racer(false, false, "finished"))).toEqual([]);
   });
 });

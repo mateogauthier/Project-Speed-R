@@ -36,6 +36,7 @@ export function fillBoostBar(h: Handling, amount: number): void {
     st.boosts++;
     st.boostFill = 0;
     st.boostFull = true;
+    st.sounds.boostFull = true;
   }
 }
 
@@ -81,6 +82,9 @@ export function changeHealth(h: Handling, amount: number): void {
  */
 export function lifeSupport(h: Handling): void {
   const { settings: s, state: st } = h;
+  // The press's sound is decided first, on its own test (`0x004da120`).
+  st.sounds.healthRefill =
+    st.health < HEALTH_REFILL_BELOW && (st.boosts > 0 || st.boostFill > HEALTH_REFILL_MIN_FILL);
   if (!(st.health < s.healthbarMaxLevel - LIFE_SUPPORT_MARGIN)) return;
   if (st.boostFill > LIFE_SUPPORT_MIN_FILL || st.boosts <= 0) {
     changeHealth(h, s.healthbarBoostToHealth * st.boostFill);
@@ -90,6 +94,11 @@ export function lifeSupport(h: Handling): void {
     st.boosts--;
   }
 }
+
+/** `Game/HealthRefill` plays on a life-support press below this health (`0x005ebfa4`)… */
+export const HEALTH_REFILL_BELOW = 0.99;
+/** …with a boost in hand or more fill than this (`gp−0x7ec8`). */
+export const HEALTH_REFILL_MIN_FILL = 0.01;
 
 /** Back to the starting health (operation 10), for a car put back after a wreck (`0x004bdd00`). */
 export function resetHealth(h: Handling): void {

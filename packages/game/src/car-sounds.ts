@@ -123,3 +123,63 @@ export class ImpactSounds {
     return out;
   }
 }
+
+export const SHUNT_EVENT = "Game/Shunt_001";
+export const JACK_JUMP_EVENT = "Game/JumpJack_001";
+export const SPEEDUP_EVENT = "Game/Speedup_Square";
+export const BOOST_FULL_EVENT = "Game/BoostFull";
+export const HEALTH_REFILL_EVENT = "Game/HealthRefill";
+export const LAP_RECORD_EVENT = "Game/LapRecord";
+export const FINAL_LAP_EVENT = "Game/FinalLapBell";
+export const FINISH_EVENT = "Game/FinishRace";
+
+/** `Game/Boost_001`…`004`: the boost burst for a level (at least 1, `0x004b8cd0`). */
+export function boostEvent(level: number): string {
+  return `Game/Boost_00${Math.min(4, Math.max(1, Math.trunc(level)))}`;
+}
+
+/** One sound to start: the event, and where (null: a 2D event, heard the same everywhere). */
+export interface SoundCue {
+  event: string;
+  at: THREE.Vector3 | null;
+}
+
+/**
+ * A car's sounds for the latest step's events (docs/executable/audio.md#race-and-car-sounds):
+ * a shunt, jack jump or speed-up at any car; for a human's car also the boost burst of each new
+ * boost level, `BoostFull` while racing and `HealthRefill`.
+ */
+export function carEventSounds(
+  s: Pick<VehicleState, "sounds" | "boostLevelUp" | "position" | "wrecked" | "destroyed">,
+  human: boolean,
+): SoundCue[] {
+  const out: SoundCue[] = [];
+  const at = s.position;
+  if (s.sounds.shunt) out.push({ event: SHUNT_EVENT, at: at.clone() });
+  if (s.sounds.jackJump) out.push({ event: JACK_JUMP_EVENT, at: at.clone() });
+  if (s.sounds.speedup) out.push({ event: SPEEDUP_EVENT, at: at.clone() });
+  if (!human) return out;
+  if (s.boostLevelUp > 0) out.push({ event: boostEvent(s.boostLevelUp), at: at.clone() });
+  if (s.sounds.boostFull && !s.wrecked && !s.destroyed)
+    out.push({ event: BOOST_FULL_EVENT, at: null });
+  if (s.sounds.healthRefill) out.push({ event: HEALTH_REFILL_EVENT, at: null });
+  return out;
+}
+
+/**
+ * A human racer's race sounds (`0x004e5ab0`, `0x004b9630`): `LapRecord` on a personal best lap,
+ * `FinalLapBell` as the final lap begins, `FinishRace` when the driver finishes.
+ */
+export class RaceSounds {
+  private finished = false;
+
+  tick(r: { stats: { personalBest: boolean; finalLap: boolean }; state: string }): SoundCue[] {
+    const out: SoundCue[] = [];
+    if (r.stats.personalBest) out.push({ event: LAP_RECORD_EVENT, at: null });
+    if (r.stats.finalLap) out.push({ event: FINAL_LAP_EVENT, at: null });
+    const finished = r.state === "finished";
+    if (finished && !this.finished) out.push({ event: FINISH_EVENT, at: null });
+    this.finished = finished;
+    return out;
+  }
+}

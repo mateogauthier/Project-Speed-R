@@ -36,7 +36,7 @@ extracted/assets/  + manifest.json               gitignored; served by the opera
                                                     ─► Vehicle (Rapier body, wheel rays)
           cameras.xml ─► ChaseCamera;  keyboard/gamepads ─► InputManager ─► prompts
           sounds/sraudio.json + sounds/game/*.opus ─► GameAudio (WebAudio) ◄─ EngineSound (rpm), MusicPlaylist,
-                                                             SurfaceSounds, ImpactSounds
+                                                             SurfaceSounds, ImpactSounds, carEventSounds, RaceSounds
                                        InputManager ─► HumanDriver ─► DriverControls ─► Vehicle
 ```
 

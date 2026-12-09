@@ -2,7 +2,7 @@
 
 How the original plays its sound through FMOD Ex: which events the car code starts and what it feeds them. The data side (the sample banks and the event file) is in [../formats/fsb.md](../formats/fsb.md).
 
-**Status:** the engine sound and the race music are read and implemented (`packages/game/src/engine-sound.ts` and `music.ts` for the rules, `packages/engine/src/audio.ts` and `fmod-event.ts` to play them with WebAudio). The skid, scrape and impact sounds are read and implemented too (`packages/game/src/car-sounds.ts`). The music's slow-motion dip, the zone mode, the menu music, speech, boost and the other effects aren't read yet. Nothing here is checked in PCSX2 yet.
+**Status:** the engine sound and the race music are read and implemented (`packages/game/src/engine-sound.ts` and `music.ts` for the rules, `packages/engine/src/audio.ts` and `fmod-event.ts` to play them with WebAudio). The skid, scrape and impact sounds and the race and car sounds (boost, shunt, jack jump, speed-up, health refill, lap and finish) are read and implemented too (`packages/game/src/car-sounds.ts`). The music's slow-motion dip, the zone mode, the menu music and speech aren't read yet. Nothing here is checked in PCSX2 yet.
 
 ## FMOD calls
 
@@ -63,6 +63,26 @@ Read and implemented (`ImpactSounds` in `car-sounds.ts`). Three places play `Gam
 
 Ours: the car's position stands in for the concrete contact point, and halfway between the two cars for the car contact point; bit 1 of `+0x4b0` isn't checked; when the event already has its most playbacks (7) a new impact is dropped (FMOD's behaviour for that, 3, isn't decoded). The concrete damage itself isn't implemented yet.
 
+## Race and car sounds
+
+Read and implemented (`carEventSounds` and `RaceSounds` in `car-sounds.ts`; the handling marks the events in `HandlingState.sounds`). "At the car" means a 3D event at the car's position (`0x004541e0`); "2D" means started without a position (`0x00454290`), and those events are 2D in the event file.
+
+| Event                  | When                                                                                                                                         | Cars                  | Where      |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------- |
+| `Game/Boost_001`…`004` | the boost level rises (`0x004d85a0`, the boost start; `0x004d82a0`, a raise); the number is the new level, at least 1 (`0x004b8cd0`)         | human, per-car flag   | at the car |
+| `Game/BoostFull`       | the bar's fill becomes a boost (`0x004e4e50`)                                                                                                | human, driver state 2 | 2D         |
+| `Game/Shunt_001`       | a shunt starts (`0x004ddab0`)                                                                                                                | any                   | at the car |
+| `Game/JumpJack_001`    | a jack jump kicks the car (`0x004de370` → `0x004b8c70`)                                                                                      | any, per-car flag     | at the car |
+| `Game/Speedup_Square`  | a source (a speed-up pad, or a whole turn in a jump) first gives the car its speed-up, moving with a speed² of at least 0.1 (`0x004d8710`)   | any, per-car flag     | at the car |
+| `Game/HealthRefill`    | a life-support press with health below 0.99 (`0x005ebfa4`) and a boost in hand or a fill above 0.01 (`0x004da120`), tested before the refill | human                 | 2D         |
+| `Game/LapRecord`       | a lap that's the driver's best in this race, the first counted lap included (`0x004e5ab0`)                                                   | human                 | 2D         |
+| `Game/FinalLapBell`    | the crossing that starts the final lap (`0x004e5ab0`)                                                                                        | human                 | 2D         |
+| `Game/FinishRace`      | the driver enters state 6, finished (`0x004b9630`)                                                                                           | human                 | 2D         |
+
+Not played by ours: `Game/Explosion_001` belongs to a world effect from `sr_world_effects` (`0x004ca2a0`, a method of the table at `0x005ea2c0`, with debris pieces; at most one every 1.5 s), and `Game/Impact_Pillar` to a breakable obstacle (`0x0045d480`, table `0x005e73d0`); neither exists in ours yet. `Game/boost_loop` and `Game/Health_Low_Warning` are named by no code or script, so the game doesn't use them.
+
+Ours: a speed-up pad's sound plays when a touch starts (the original keeps a list of sources, each giving one speed-up at a time, which ours doesn't); the boost burst follows the level going up over a step, so a hyperspin's restart of the boost at the same level (lowered by one and raised again) plays nothing; the jump's speed-up isn't implemented.
+
 ## Music
 
 Read (`SRMusic`, a single object at `0x005edb80`; `0x004376a0` builds its playlist, `0x004372c0` sets a theme, `0x00437ad0` plays the next track, `0x00438320` runs each frame, `0x00436fc0` sets the volume).
@@ -112,4 +132,4 @@ Ours: the loops start at random points so the layers don't restart together, par
 - What sets the per-car flag `+0x4b2` bit 0 (the AI's engine updates, impacts, skid and scrape all need it), and what bit 1 of `+0x4b0` is (it silences car-to-car impacts).
 - The envelope kinds other than volume (20, 21) and the curve kinds; check against the linked FMOD code.
 - The music playlist's starting position; the slow-motion dip in the music (`0x004d89c0`, unchecked: down to 0.25); the zone mode (`0x00438070`, the `Zone` subgroup's tracks).
-- Speech, boost, shunt (`Game/Shunt_001`, `0x004ddab0`), pillar impacts (`Game/Impact_Pillar`, `0x0045d480`) and menu sounds: not read yet. Leads from the automated pass, unchecked: `0x004b8cd0` (`Game/Boost_00%d`), `0x004d82a0` (boost level), `0x004d8230` (speed-up pad).
+- Speech and menu sounds: not read yet. When the world effect that plays `Game/Explosion_001` is triggered.

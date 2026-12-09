@@ -57,7 +57,19 @@ import {
   capMatrix,
   createTrackWorld,
   endCaps,
+  BOOST_FULL_EVENT,
+  boostEvent,
+  carEventSounds,
+  FINAL_LAP_EVENT,
+  FINISH_EVENT,
+  HEALTH_REFILL_EVENT,
+  JACK_JUMP_EVENT,
+  LAP_RECORD_EVENT,
+  SHUNT_EVENT,
+  SPEEDUP_EVENT,
   EngineSound,
+  RaceSounds,
+  type SoundCue,
   IMPACT_EVENT,
   ImpactSounds,
   SCRAPE_EVENT,
@@ -388,6 +400,8 @@ interface Session {
   recorder?: TraceRecorder;
   /** The impact sounds' shared wait (the original's global). */
   impacts: ImpactSounds;
+  /** The human racer's lap and finish sounds. */
+  raceSounds: RaceSounds;
 }
 
 let session: Session | undefined;
@@ -678,6 +692,7 @@ async function start(setup: Setup): Promise<void> {
       jumbotron,
       recorder: telemetry ? new TraceRecorder(vehicle, TRACE_TICKS, STEP) : undefined,
       impacts: new ImpactSounds(),
+      raceSounds: new RaceSounds(),
     };
     writeHash(setup, true);
     status.textContent = "";
@@ -1116,7 +1131,10 @@ function startEngineSounds(s: Session): void {
   void loadAudio().then(async (a) => {
     if (!a) return console.warn("No sounds in the assets: run pnpm extract with ffmpeg installed.");
     if (!paused) a.resume();
-    for (const name of [IMPACT_EVENT, SKID_EVENT, SCRAPE_EVENT]) a.preload(name);
+    const sounds = [IMPACT_EVENT, SKID_EVENT, SCRAPE_EVENT, SHUNT_EVENT, JACK_JUMP_EVENT];
+    sounds.push(SPEEDUP_EVENT, BOOST_FULL_EVENT, HEALTH_REFILL_EVENT, LAP_RECORD_EVENT);
+    sounds.push(FINAL_LAP_EVENT, FINISH_EVENT, ...[1, 2, 3, 4].map(boostEvent));
+    for (const name of sounds) a.preload(name);
     await Promise.all(
       s.cars.map(async (c) => {
         const voice = await a.playLoop(c.engine.event, { volume: c.engine.volume });
@@ -1175,6 +1193,12 @@ function carSoundsTick(s: Session): void {
     })),
   );
   for (const p of impacts) void audio?.playOnce(IMPACT_EVENT, [p.x, p.y, p.z]);
+  const cues: SoundCue[] = s.cars.flatMap((c) => carEventSounds(c.vehicle.state, c.engine.human));
+  // The player's racer is the first; its sounds are a human's (not with `demo`).
+  const player = s.race.racers[0];
+  if (player && !demo) cues.push(...s.raceSounds.tick(player));
+  for (const { event, at } of cues)
+    void audio?.playOnce(event, at ? [at.x, at.y, at.z] : undefined);
   // For headless checks: how many impact sounds started.
   if (impacts.length) {
     const body = document.body.dataset;

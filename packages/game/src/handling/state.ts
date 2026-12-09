@@ -406,6 +406,11 @@ export interface HandlingState {
   boosts: number;
   boostFill: number;
   boostFull: boolean;
+  /**
+   * Things this tick that the original plays a sound for (docs/executable/audio.md): set by the
+   * handling and the car-fu hits, read and cleared by the vehicle after each step.
+   */
+  sounds: HandlingSounds;
   /** The car-fu moves. */
   carfu: CarfuState;
 
@@ -538,9 +543,28 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     boosts: s.boostbarStartingBoosts,
     boostFill: s.boostbarStartLevel,
     boostFull: false,
+    sounds: noSounds(),
     carfu: createCarfuState(),
     jump: createJumpState(),
     jumpRefused: false,
     wrecked: false,
   };
+}
+
+/** See `HandlingState.sounds`. */
+export interface HandlingSounds {
+  /** A shunt started (`0x004ddab0`). */
+  shunt: boolean;
+  /** A jack jump kicked the car (`0x004de370`). */
+  jackJump: boolean;
+  /** The bar's fill became a boost (`0x004e4e50`). */
+  boostFull: boolean;
+  /** A life-support press that the original answers with `Game/HealthRefill` (`0x004da120`). */
+  healthRefill: boolean;
+  /** A speed-up pad's push started (ours: the start of a touch, see `Vehicle`). */
+  speedup: boolean;
+}
+
+export function noSounds(): HandlingSounds {
+  return { shunt: false, jackJump: false, boostFull: false, healthRefill: false, speedup: false };
 }

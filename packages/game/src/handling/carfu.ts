@@ -309,6 +309,7 @@ export function shunt(h: Handling): void {
     c.shuntCooldown = s.carfuShuntDuration + SHUNT_EXTRA_COOLDOWN;
     c.shuntTime = s.carfuShuntDuration;
     c.shuntLeft = asked === 1;
+    st.sounds.shunt = true;
     body.addLocalTorque(0, 0, (c.shuntLeft ? SHUNT_ROLL : -SHUNT_ROLL) * h.inertia.roll);
   }
   if (c.shuntTime > 0) {
@@ -378,6 +379,7 @@ export function jackJump(h: Handling): void {
     body.addForce(body.left, JACK_SIDE_PUSH * s.mass);
   }
   if (mask === 0) return;
+  st.sounds.jackJump = true;
   c.active = true;
   c.time = 0;
   const across = s.wheelOffsetWidth * s.scale * JACK_ARM_ACROSS;
