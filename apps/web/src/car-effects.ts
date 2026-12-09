@@ -13,9 +13,8 @@
  *   around the player's car, along its motion, shown with a boost level above 0 at 40 m/s or more,
  *   its streaks scrolling with the speed.
  *
- * Ours: the trail's length scale is the original's 2.5 for every car (the original shortens the
- * player's when the camera is close behind it), the engine counts as running, and the time is the
- * page's clock.
+ * Ours: the engine counts as running, there's no 180 m camera cut, and the time is the page's
+ * clock.
  */
 
 import * as THREE from "three";
@@ -41,6 +40,8 @@ export interface EffectCar {
   velocity: THREE.Vector3;
   /** Health over its maximum. */
   health: number;
+  /** The human player's car (its trail shortens with the camera close behind). */
+  player?: boolean;
   boostLevel: number;
   speed: number;
 }
@@ -204,9 +205,22 @@ export class EngineTrail {
     const back = forward.clone().negate();
     const against =
       car.velocity.lengthSq() > 1e-6 ? car.velocity.clone().normalize().negate() : back.clone();
+    // The length scale: 2.5, but for the player's car shorter with the camera close behind its
+    // first outlet (`0x004c5bf0`): with a the camera's distance behind it along the car and b its
+    // distance off that line, 2.5 · min(1, √((1 − a)² + (1 − b)²) / 7.5), kept in 0.5 to 2.5.
+    let scale = LENGTH_SCALE;
+    const first = this.parts[0];
+    if (car.player && first) {
+      const outlet = new THREE.Vector3(...first.outlet.centre).applyMatrix4(model.matrixWorld);
+      const eye = camera.getWorldPosition(new THREE.Vector3()).sub(outlet);
+      const a = eye.dot(back);
+      const b = eye.addScaledVector(back, -a).length();
+      const near = Math.min(1, Math.hypot(1 - a, 1 - b) / 7.5);
+      scale = Math.max(0.5, Math.min(LENGTH_SCALE, LENGTH_SCALE * near));
+    }
     // The tube uses the length stored the frame before (`trail+0x48`).
     const length = this.lengthBefore;
-    this.lengthBefore = LENGTH_SCALE * intensity;
+    this.lengthBefore = scale * intensity;
     const cameraLocal = model.worldToLocal(camera.getWorldPosition(new THREE.Vector3()));
     const point = new THREE.Vector3();
     for (const part of this.parts) {
@@ -244,7 +258,7 @@ export class EngineTrail {
       tube.geometry.computeBoundingSphere();
 
       // The diamonds: length S·I plus a flicker, brightness I·(0.85…1.15).
-      part.diamond.scale.set(1, 1, LENGTH_SCALE * intensity + 0.25 * Math.random());
+      part.diamond.scale.set(1, 1, scale * intensity + 0.25 * Math.random());
       const material = part.diamond.material as THREE.MeshBasicMaterial;
       material.color.copy(this.colour).multiplyScalar(intensity * (0.85 + 0.3 * Math.random()));
       // Turned about its length (Z) so its face looks at the camera.

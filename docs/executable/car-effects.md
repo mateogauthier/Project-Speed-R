@@ -13,7 +13,9 @@ Built for every car by the vehicle loader (`0x004bed10` → `0x004c9fb0`), updat
 - **Shot diamonds** (per outlet): a quad 3r wide (r the ring's radius) from the outlet backwards, 2.5 · I + 0.25 · random long each frame, turned about its length to face the camera; `enginetrail_shot_diamonds_texture_0` (bright end at the outlet), the health colour times I · (0.85 to 1.15) each frame, additive (one, one).
 - **Corona** (per outlet): a square 2 · (1.75r + 0.1) wide just behind the outlet, facing along the car; `corona_texture_0`, additive.
 
-Ours: the length scale is 2.5 for every car (the original shortens the player's, down to 0.5, when the camera is close behind the outlet), the engine counts as always running, and there's no camera distance cut.
+- **Length scale** S: 2.5, but for the player's car, with a the camera's distance behind the first outlet along the car and b its distance off that line, S = 2.5 · min(1, √((1 − a)² + (1 − b)²) / 7.5), kept between 0.5 and 2.5 (about 1.7 with the camera 6 m behind and 2 m off), so the near chase camera sees a shorter trail.
+
+Ours: the engine counts as always running, and there's no camera distance cut.
 
 ## Speed lines
 

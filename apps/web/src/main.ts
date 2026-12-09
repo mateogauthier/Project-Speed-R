@@ -1055,7 +1055,9 @@ function frameUpdate(now: number): void {
         boostLevel: c.vehicle.state.boostLevel,
         speed: Math.abs(c.vehicle.state.speed),
       });
-      for (const c of session.cars) c.trail?.update(effectCar(c), camera, now);
+      session.cars.forEach((c, k) =>
+        c.trail?.update({ ...effectCar(c), player: k === 0 }, camera, now),
+      );
       const player = session.cars[0];
       if (player)
         session.speedLines?.update(effectCar(player), player.model.position, dt * timeScale);
