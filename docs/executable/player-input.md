@@ -30,7 +30,7 @@ Two controllers are created (the configuration block's first word, 2). The game'
 
 ## The action map
 
-Read. The game reads inputs by **action**, not by button: `0x001537d0` (the "camera bank lookup" of the local model's draft is this) takes a controller number and an action number and returns that action's input record, or a shared empty record when the action is unbound. The actions are numbered in the order of the name table at `0x00577950` (66 names, ending with `SR_ACTIONS_MAX`); the ones the driver uses:
+Read. The game reads inputs by **action**, not by button: `0x001537d0` takes a controller number and an action number and returns that action's input record, or a shared empty record when the action is unbound. The actions are numbered in the order of the name table at `0x00577950` (66 names, ending with `SR_ACTIONS_MAX`); the ones the driver uses:
 
 | #      | Action                         | PS2 default   |
 | ------ | ------------------------------ | ------------- |
@@ -116,10 +116,6 @@ Ours, not the original's:
 | Pressure                          | The browser reports trigger pressure on R2/L2 only, and none on face buttons; only the hand brake would use it.                                                                                                                                      |
 
 `humanDriverControls` also passes the car-fu fields (jack jump, shunt, the spin's press and hold, the torpedo bit, life support and roll) as `DriverControls.carfu`, which the handling reads as the original does ([boost-and-car-fu.md](boost-and-car-fu.md)). The hand brake has no reader, in the original or here. Holding the right stick cuts the throttle and steering as in the original.
-
-## Review notes
-
-The local model's draft (`player.md` in the loop) took the action lookup `0x001537d0` for a "camera bank" and described path-direction vectors and a driving-mode cascade from it; the four values it named are the input records of actions 24–27. Its reading of `+0x4ac` as a mirror indicator is wrong (it's the 360-spin field, left at zero), and `+0x450` is the jack jump, not a driving mode. Its notes on the vehicle set-up, the wheel binding and the driver registry describe other functions and are left out of this page.
 
 ## Open questions
 

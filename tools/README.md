@@ -15,7 +15,6 @@ print to the terminal or write to a folder you choose. **Never commit their outp
 | `tools/screenshot.sh <out.png> '<hash>'` | Screenshot the running viewer (`pnpm viewer`) with headless Chromium.                                                |
 | `pnpm guard [--staged]`                  | Reject game data and decompiler output in tracked (or staged) files. Runs in CI and in `.githooks/pre-commit`.       |
 | `tools/ghidra/export.sh import\|export`  | Headless Ghidra: analyse `SLUS_218.12`, then export every function to `re-workspace/export/`.                        |
-| `pnpm re survey\|annotate\|page\|status` | The local-model reverse-engineering loop; see [docs/executable/](../docs/executable/README.md#the-loop-pnpm-re).     |
 
 For one-off investigations, a short script importing `packages/formats/src/index.ts` and run with
 `pnpm tsx` works well. `ImHex` covers what these tools don't.
