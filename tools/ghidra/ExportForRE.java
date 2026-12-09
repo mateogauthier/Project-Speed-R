@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Project Speed-R contributors
 //
-// Exports the analysed executable for the reverse-engineering loop (tools/re/).
+// Exports the analysed executable for reverse engineering.
 // Output goes to the folder given as the first argument, which must be inside the gitignored
 // re-workspace/. It is the original's code in decompiled form: never commit it.
 //

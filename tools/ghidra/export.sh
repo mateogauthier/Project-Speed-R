@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Project Speed-R contributors
 #
-# Headless Ghidra steps for the reverse-engineering loop. Everything is written under
+# Headless Ghidra steps for reverse engineering. Everything is written under
 # re-workspace/ (gitignored); never commit it.
 #
 #   tools/ghidra/export.sh import            create the project and analyse SLUS_218.12 (~2 min)
@@ -21,7 +21,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$ROOT/re-workspace"
 # Ghidra rejects project paths with a component starting with '.', so resolve symlinks (e.g. a
-# re-workspace linked into a worktree under .claude/) to the real folder.
+# re-workspace linked from another folder) to the real folder.
 WS=$(readlink -f "$ROOT/re-workspace")
 GHIDRA_HOME=${GHIDRA_HOME:-/opt/ghidra}
 HEADLESS="$GHIDRA_HOME/support/analyzeHeadless"
