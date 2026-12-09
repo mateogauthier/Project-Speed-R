@@ -10,3 +10,4 @@ export * from "./track-layout.ts";
 export * from "./track-profiles.ts";
 export * from "./physics-debug.ts";
 export * from "./audio.ts";
+export * from "./engine-trail.ts";

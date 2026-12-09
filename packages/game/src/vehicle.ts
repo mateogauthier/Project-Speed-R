@@ -249,7 +249,7 @@ export interface VehicleState {
   health: number;
   lowHealth: boolean;
   /** The latest car-fu hit this car gave or took, for the HUD, and the seconds since it. */
-  lastHit: { kind: HitKind; attacker: boolean } | null;
+  lastHit: { kind: HitKind; attacker: boolean; score: number } | null;
   sinceHit: number;
   sliding: boolean;
   drifting: boolean;
@@ -951,7 +951,7 @@ export class Vehicle {
     if (!hit) return;
     const attacker = hit.attacker === this.hitCar;
     if (!attacker && hit.victim !== this.hitCar) return;
-    this.state.lastHit = { kind: hit.kind, attacker };
+    this.state.lastHit = { kind: hit.kind, attacker, score: hit.score };
     this.state.sinceHit = 0;
   }
 

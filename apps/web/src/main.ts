@@ -109,6 +109,7 @@ import {
 import { meshesFromScene } from "./collision.ts";
 import { FrontMenu, loadStrings } from "./front-menu.ts";
 import { OriginalHud, type SplitRow } from "./original-hud.ts";
+import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "./car-effects.ts";
 import { padMeshes } from "./pad-meshes.ts";
 import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
@@ -226,6 +227,19 @@ async function trackCaps(
  * The track's screen-filter settings and its grading texture, or nulls when the files are
  * missing (the grading PNG needs an extraction from after 2026-12-08).
  */
+/** An extracted PNG as a texture (the pads' `level_speedup` and its billboard), or undefined. */
+async function assetTexture(path: string): Promise<THREE.Texture | undefined> {
+  try {
+    const data = await assets.read(path);
+    const url = URL.createObjectURL(new Blob([data], { type: "image/png" }));
+    const texture = await new THREE.TextureLoader().loadAsync(url);
+    URL.revokeObjectURL(url);
+    return texture;
+  } catch {
+    return undefined;
+  }
+}
+
 async function trackPost(dir: string): Promise<[PostSettings | null, GradingImage | null]> {
   const settings = await text(`${dir}/post_settings.xml`)
     .then(parsePostSettings)
@@ -260,6 +274,9 @@ interface TrackEntry {
 interface CarEntry {
   id: string;
   name: string;
+  /** The registry's driver name and two-letter code (the HUD's split-time portraits). */
+  driver: string;
+  code: string;
   model: string;
   settings: string;
   /** The registry's four ratings (0 to 1): the character screen's stat bars. */
@@ -279,13 +296,30 @@ async function loadCatalogue(): Promise<void> {
     dir: t.id.toLowerCase(),
   }));
   const registry = await json<{
-    vehicles: { id: string; carName: string; vehicleModel: string; ratings: number[] }[];
+    vehicles: {
+      id: string;
+      carName: string;
+      driver: string;
+      code: string;
+      vehicleModel: string;
+      ratings: number[];
+    }[];
   }>("game/vehicles.json");
   cars = registry.vehicles.flatMap((v) => {
     const model = findCarModel(paths, v.vehicleModel);
     const settings = `game/vehicle_settings_${v.id}.xml`;
     if (!model || !paths.has(settings)) return [];
-    return [{ id: v.id, name: v.carName, model, settings, ratings: v.ratings }];
+    return [
+      {
+        id: v.id,
+        name: v.carName,
+        driver: v.driver,
+        code: v.code,
+        model,
+        settings,
+        ratings: v.ratings,
+      },
+    ];
   });
   cameraConfigs = parseVehicleCameras(await text("game/cameras.xml")).filter((c) => c.selectable);
 
@@ -341,12 +375,19 @@ function wheelNodes(model: THREE.Object3D): WheelNode[][] {
 interface Car {
   /** The car's name (the race summary's name column). */
   name: string;
+  /** Its driver's name and code (the HUD's split-time list and finish notice). */
+  driver?: string;
+  /** The vehicle id (the speech portrait `portrait_<id>`). */
+  id?: string;
+  code?: string;
   vehicle: Vehicle;
   model: THREE.Object3D;
   wheels: WheelNode[][];
   ai?: VehicleAi;
   /** `aiDebug`: the scan's sample points. */
   scan?: THREE.Points;
+  /** The engine trail (car-effects.ts), when the model has exhaust outlets. */
+  trail?: EngineTrail;
   /** The original's engine sound for this car, and its playing event once loaded. */
   engine: EngineSound;
   engineVoice?: EventVoice | null;
@@ -384,8 +425,15 @@ class LoopSound {
 
 interface Session {
   setup: Setup;
-  /** Seconds left of the HUD's final-lap and best-lap notes, set by the stats' pulses. */
-  notes: { finalLap: number; best: number };
+  /** The race's results were shown (once: the placings, then the end menu, stay as left). */
+  resultsShown?: boolean;
+  /** The player's speed lines (car-effects.ts). */
+  speedLines?: SpeedLines;
+  /**
+   * Seconds left of the HUD's final-lap and best-lap notes, set by the stats' pulses, and of the
+   * original HUD's finish notice (`PlayerWins`), set once when the player finishes.
+   */
+  notes: { finalLap: number; best: number; wins: number; finished: boolean };
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
@@ -559,6 +607,9 @@ async function start(setup: Setup): Promise<void> {
       Promise.all(
         opponents.map(async (c) => ({
           name: c.name,
+          id: c.id,
+          driver: c.driver,
+          code: c.code,
           settings: await text(c.settings),
           model: await loadModel(c.model),
         })),
@@ -584,9 +635,15 @@ async function start(setup: Setup): Promise<void> {
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
     const speedupPads = SpeedupPads.fromLayout(layout);
-    // The pads drawn on the road (ours; the original's look isn't read). `&nopads` hides them.
-    if (!new URLSearchParams(location.hash.slice(1)).has("nopads"))
-      world.add(padMeshes(layout, guide));
+    // The pads drawn on the road with the track's pad texture (`level_speedup`) and the
+    // billboard (`level_speedup_billboard`), when the extraction has them. `&nopads` hides them.
+    if (!new URLSearchParams(location.hash.slice(1)).has("nopads")) {
+      const [padMap, signMap] = await Promise.all([
+        assetTexture(`${dir}/${track.dir.toLowerCase()}tspd1_colr.png`),
+        assetTexture("tracks/generic/t99tspdb1_colr.png"),
+      ]);
+      world.add(padMeshes(layout, guide, padMap, signMap));
+    }
     // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
     // (debugging) `at` metres along the lap.
     const count = 1 + rivals.length;
@@ -609,6 +666,9 @@ async function start(setup: Setup): Promise<void> {
     const carList: Car[] = [
       {
         name: car.name,
+        id: car.id,
+        driver: car.driver,
+        code: car.code,
         vehicle,
         model: carModel,
         wheels: wheelNodes(carModel),
@@ -647,6 +707,9 @@ async function start(setup: Setup): Promise<void> {
         scene.add(rival.model);
         const entry: Car = {
           name: rival.name,
+          id: rival.id,
+          driver: rival.driver,
+          code: rival.code,
           vehicle: opponent,
           model: rival.model,
           wheels: wheelNodes(rival.model),
@@ -665,6 +728,35 @@ async function start(setup: Setup): Promise<void> {
     }
     const vehicles = carList.map((c) => c.vehicle);
 
+    // The cars' engine trails (from their models' exhaust outlets) and the player's speed lines
+    // (car-effects.ts), in the race's world so they go with it.
+    const fx: EffectTextures = {
+      trail: await assetTexture("game/fx/enginetrail_texture_0.png"),
+      diamonds: await assetTexture("game/fx/enginetrail_shot_diamonds_texture_0.png"),
+      corona: await assetTexture("game/fx/corona_texture_0.png"),
+      speedLines: await assetTexture("game/fx/speedlines_0.png"),
+    };
+    await Promise.all(
+      carList.map(async (c, k) => {
+        const modelPath = k === 0 ? car.model : opponents[k - 1]?.model;
+        if (!modelPath) return;
+        try {
+          const outlets = JSON.parse(
+            new TextDecoder().decode(
+              await assets.read(modelPath.replace(/\.glb$/i, ".trail.json")),
+            ),
+          ) as TrailOutlet[];
+          c.trail = new EngineTrail(outlets, fx);
+          c.model.add(c.trail.local);
+          world.add(c.trail.world);
+        } catch {
+          // No outlets for this model in the extraction.
+        }
+      }),
+    );
+    const speedLines = new SpeedLines(fx);
+    world.add(speedLines.mesh);
+
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     const jumbotron = new Jumbotron(renderer);
     jumbotron.attach(world);
@@ -675,7 +767,8 @@ async function start(setup: Setup): Promise<void> {
     const environmentId = track.id.toUpperCase();
     session = {
       setup,
-      notes: { finalLap: 0, best: 0 },
+      speedLines,
+      notes: { finalLap: 0, best: 0, wins: 0, finished: false },
       sim: new Simulation(physicsWorld, vehicles),
       race: new Race(guide, vehicles, {
         laps: setup.laps,
@@ -1082,6 +1175,22 @@ function frameUpdate(now: number): void {
       session.chase.update(dt, view);
       updateEngineSounds(session);
       music?.fade(musicFadeIn(music.time));
+      // The cars' effects (car-effects.ts), after the camera moved: the diamonds face it.
+      const now = performance.now() / 1000;
+      const effectCar = (c: Car) => ({
+        model: c.model,
+        velocity: c.vehicle.state.velocity,
+        health: c.vehicle.state.health / c.vehicle.settings.healthbarMaxLevel,
+        boostLevel: c.vehicle.state.boostLevel,
+        speed: Math.abs(c.vehicle.state.speed),
+      });
+      chatter(session);
+      session.cars.forEach((c, k) =>
+        c.trail?.update({ ...effectCar(c), player: k === 0 }, camera, now),
+      );
+      const player = session.cars[0];
+      if (player)
+        session.speedLines?.update(effectCar(player), player.model.position, dt * timeScale);
       session.jumbotron.update(dt);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
@@ -1098,7 +1207,19 @@ function frameUpdate(now: number): void {
       healthBar.classList.toggle("low", state.lowHealth);
       if (originalHud) {
         const racer = race.racers[0]!;
+        // The finish notice: once, when the player finishes, for its 2.5 s.
+        if (racer.finished && !notes.finished) notes.wins = WINS_SECONDS;
+        notes.finished = racer.finished;
+        notes.wins = Math.max(0, notes.wins - dt);
+        const winner = race.racers.findIndex((r) => r.place === 1);
         originalHud.update({
+          wins:
+            notes.wins > 0
+              ? {
+                  player: winner === 0,
+                  winner: session.cars[winner]?.driver ?? session.cars[winner]?.name ?? "",
+                }
+              : null,
           place: racer.place > 0 ? racer.place : 1,
           racers: race.racers.length,
           lap: Math.min(Math.max(racer.stats.lap, 1), Math.max(race.laps, 1)),
@@ -1113,6 +1234,7 @@ function frameUpdate(now: number): void {
           wrongWay: racer.wrongWay,
           finalLap: notes.finalLap > 0,
           splits: splitRows(race, session.cars),
+          points: carfuPoints.points,
           newBest: notes.best > 0,
         });
       }
@@ -1307,6 +1429,74 @@ window.addEventListener("keydown", (e) => {
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 const banner = $("banner");
 const lights = $("lights");
+/** The player's car-fu points, and each car's last `sinceHit` and place (chatter() below). */
+const carfuPoints = { points: 0, session: null as Session | null };
+const lastSeen = new Map<Car, { sinceHit: number; place: number }>();
+/** The speech lines (`ui/language/speech_strings_*`), `<code>_<event>_<nn>`. */
+let speechLines: Record<string, string> | null = null;
+let speechQuiet = 0;
+
+/**
+ * The car-fu popups and points, and the rivals' speech (original-hud.ts). Ours, since the
+ * original's rules weren't read: the player's hit as attacker pops its move and score and adds the
+ * score to the points; a rival in a hit with the player says CARFUWIN or CARFULOSE, one passing or
+ * passed by the player OTSPLAY or OTBYPLAY, one taking first RIVALTAKEFIRST; one line at a time,
+ * at most one every 4 s, picked at random among the driver's lines for that event.
+ */
+function chatter(session: Session): void {
+  if (!originalHud) return;
+  if (carfuPoints.session !== session) {
+    carfuPoints.session = session;
+    carfuPoints.points = 0;
+    lastSeen.clear();
+  }
+  if (!speechLines) {
+    speechLines = {};
+    const spanish = navigator.languages.some((l) => l.toLowerCase().startsWith("es"));
+    void json<Record<string, string>>(
+      `ui/language/speech_strings_${spanish ? "spanishamerican" : "american"}.strings.json`,
+    )
+      .then((t) => (speechLines = t))
+      .catch(() => {});
+  }
+  const say = (car: Car, event: string) => {
+    if (performance.now() < speechQuiet || !car.code || !car.id || !speechLines) return;
+    const prefix = `${car.code}_${event}_`;
+    const lines = Object.keys(speechLines).filter((k) => k.startsWith(prefix));
+    if (!lines.length) return;
+    originalHud!.say(car.id, speechLines[lines[Math.floor(Math.random() * lines.length)]!]!);
+    speechQuiet = performance.now() + 4000;
+  };
+  const racers = session.race.racers;
+  const player = session.cars[0]!;
+  const playerHit = (lastSeen.get(player)?.sinceHit ?? Infinity) > player.vehicle.state.sinceHit;
+  session.cars.forEach((car, k) => {
+    const { sinceHit, lastHit } = car.vehicle.state;
+    const place = racers[k]?.place ?? 0;
+    const before = lastSeen.get(car);
+    lastSeen.set(car, { sinceHit, place });
+    if (!before) return;
+    const hit = sinceHit < before.sinceHit && lastHit;
+    if (k === 0) {
+      if (hit && lastHit.attacker) {
+        carfuPoints.points += Math.round(lastHit.score);
+        originalHud!.popup(lastHit.kind, lastHit.score);
+      }
+      return;
+    }
+    if (hit && playerHit) say(car, lastHit.attacker ? "CARFUWIN" : "CARFULOSE");
+    const me = racers[0]?.place ?? 0;
+    const mineBefore = lastSeen.get(player)?.place ?? me;
+    if (place > 0 && me > 0 && before.place > 0) {
+      if (before.place > mineBefore && place < me) say(car, "OTSPLAY");
+      else if (before.place < mineBefore && place > me) say(car, "OTBYPLAY");
+      if (place === 1 && before.place !== 1) say(car, "RIVALTAKEFIRST");
+    }
+  });
+}
+
+/** The original HUD's finish notice (s; `hide_playerwins` is queued 2.5 s after it, `0x0042ad90`). */
+const WINS_SECONDS = 2.5;
 /** The HUD's final-lap note after the final-lap pulse (s, `0x0042b540`). */
 const FINAL_LAP_SECONDS = 2.5;
 
@@ -1334,7 +1524,8 @@ function splitRows(race: Race, cars: Car[]): SplitRow[] {
         time = `${gap < 0 ? "-" : "+"}${Math.abs(gap).toFixed(2).replace(".", ",")}`;
     }
     return {
-      name: cars[k]?.name ?? `car ${k + 1}`,
+      name: cars[k]?.driver ?? cars[k]?.name ?? `car ${k + 1}`,
+      code: cars[k]?.code,
       place: r.place > 0 ? r.place : start + i + 1,
       time,
       player: k === 0,
@@ -1371,15 +1562,19 @@ function updateRaceHud(race: Race): void {
   lights.hidden = light === "off" && race.phase !== "lights";
 
   const notes = session!.notes;
-  if (racer.finished) showBanner(race.phase === "results" ? "" : "FINISH");
-  // The original HUD shows its own wrong way, final lap and new best lap.
-  else if (originalHud) showBanner("");
+  // The original HUD shows its own finish, wrong way, final lap and new best lap.
+  if (originalHud) showBanner("");
+  else if (racer.finished) showBanner(race.phase === "results" ? "" : "FINISH");
   else if (racer.wrongWay) showBanner("WRONG WAY", "warning");
   else if (notes.finalLap > 0) showBanner("FINAL LAP", "small");
   else if (notes.best > 0) showBanner("LAP RECORD", "small");
   else showBanner("");
 
-  if (race.phase === "results" && resultsMenu.hidden) showResults(race);
+  // Once per race: shown again each frame, the placings came back over the end menu.
+  if (race.phase === "results" && !session!.resultsShown) {
+    session!.resultsShown = true;
+    showResults(race);
+  }
 }
 
 function showResults(race: Race): void {
@@ -1628,13 +1823,14 @@ async function openFrontMenu(): Promise<void> {
   }
   document.body.append(...screens.map((s) => s.element));
   // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type,
-  // pause (over the main menu), summary (sample rows).
+  // pause (over the main menu), summary (sample rows), end (the race end menu).
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
   if (first === "type") chosen = tracks[0];
   const start =
     { single, speed, car: character, track: trackEnv, type: trackType }[first ?? ""] ?? main;
   showScreen(start);
   if (first === "pause") pauseScreen?.show();
+  if (first === "end") endScreen?.show();
   if (first === "summary") {
     // Sample rows, only for the screenshot.
     raceSummary?.show(

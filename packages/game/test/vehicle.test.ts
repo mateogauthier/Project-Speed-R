@@ -254,8 +254,9 @@ describe("Vehicle car-to-car contacts", () => {
 
   it("scores a hard hit above a closing speed of 50: the victim is stunned and hurt", () => {
     const { a, b, world } = crash(70);
-    expect(a.state.lastHit).toEqual({ kind: HIT.hardHit, attacker: true });
-    expect(b.state.lastHit).toEqual({ kind: HIT.hardHit, attacker: false });
+    expect(a.state.lastHit).toMatchObject({ kind: HIT.hardHit, attacker: true });
+    expect(b.state.lastHit).toMatchObject({ kind: HIT.hardHit, attacker: false });
+    expect(a.state.lastHit!.score).toBeGreaterThan(0);
     expect(b.handling.state.hitState).toBe(true);
     expect(b.state.health).toBeLessThan(b.settings.healthbarMaxLevel - 0.2);
     world.free();
