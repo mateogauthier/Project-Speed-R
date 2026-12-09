@@ -584,3 +584,9 @@ td button.listening {
 #hud.original::before {
   display: none;
 }
+
+/* A split-time row's background (hud_splittime_player / _other). */
+.split-bg {
+  width: 256px;
+  height: 64px;
+}

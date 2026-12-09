@@ -81,7 +81,7 @@ import {
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
 import { FrontMenu, loadStrings } from "./front-menu.ts";
-import { OriginalHud } from "./original-hud.ts";
+import { OriginalHud, type SplitRow } from "./original-hud.ts";
 import { padMeshes } from "./pad-meshes.ts";
 import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
@@ -965,6 +965,7 @@ function frameUpdate(now: number): void {
           gear: state.gear,
           wrongWay: racer.wrongWay,
           finalLap: notes.finalLap > 0,
+          splits: splitRows(race, session.cars),
           newBest: notes.best > 0,
         });
       }
@@ -1018,6 +1019,38 @@ const banner = $("banner");
 const lights = $("lights");
 /** The HUD's final-lap note after the final-lap pulse (s, `0x0042b540`). */
 const FINAL_LAP_SECONDS = 2.5;
+
+/**
+ * The split-time list's rows: four drivers by place around the player (the original centres the
+ * player), each with its car's name. The player's row shows its race time; a rival's shows its
+ * gap at the latest 30 m split mark both have passed on the same lap ("-" ahead of the player,
+ * "+" behind). Ours: which four, the gap's sign, and no gap across laps.
+ */
+function splitRows(race: Race, cars: Car[]): SplitRow[] {
+  const me = race.racers[0]!;
+  const order = race.racers
+    .map((r, k) => ({ r, k }))
+    .sort((a, b) => (a.r.place || 99) - (b.r.place || 99));
+  const at = order.findIndex((o) => o.k === 0);
+  const start = Math.max(0, Math.min(at - 2, order.length - 4));
+  const clock = (s: string) => s.replace(":", "'").replace(".", ",");
+  return order.slice(start, start + 4).map(({ r, k }, i) => {
+    let time = "";
+    if (k === 0) time = clock(formatRaceTime(me.stats.total));
+    else if (r.stats.lap === me.stats.lap) {
+      const mark = Math.min(me.lastSplit, r.lastSplit);
+      const gap = mark >= 0 ? r.splits[mark]! - me.splits[mark]! : NaN;
+      if (Number.isFinite(gap))
+        time = `${gap < 0 ? "-" : "+"}${Math.abs(gap).toFixed(2).replace(".", ",")}`;
+    }
+    return {
+      name: cars[k]?.name ?? `car ${k + 1}`,
+      place: r.place > 0 ? r.place : start + i + 1,
+      time,
+      player: k === 0,
+    };
+  });
+}
 /** The HUD's best-lap note after the new-record pulse (s, `0x0042b540`). */
 const BEST_LAP_SECONDS = 5;
 /** Ours: how long the green light stays up after the start (s). */

@@ -38,9 +38,34 @@ export interface HudValues {
   wrongWay: boolean;
   /** The final lap has just started (shown for a few seconds). */
   finalLap: boolean;
+  /** The split-time list's rows, top first (at most four). */
+  splits: SplitRow[];
 }
 
 type Widget = MenuWindow["widgets"][number];
+
+/** One row of the split-time list. */
+export interface SplitRow {
+  name: string;
+  place: number;
+  /** The player's race time, or a rival's gap to the player ("" when there's none yet). */
+  time: string;
+  player: boolean;
+}
+
+interface SplitRowElements {
+  box: HTMLElement;
+  bg: HTMLElement;
+  face: HTMLElement;
+  name: HTMLElement;
+  place: HTMLElement;
+  time: HTMLElement;
+  player: string;
+  other: string;
+}
+
+/** The split-time list's rows (its template is repeated this many times). */
+const SPLIT_ROWS = 4;
 
 /**
  * Ours: a font named for size N (`bullet_sc_alt_48`) is drawn this much smaller in CSS, so the
@@ -63,6 +88,72 @@ export class OriginalHud {
   private readonly clips = new Map<string, HTMLElement>();
   private readonly glyphs = new Map<string, HTMLElement>();
   private readonly urls: string[] = [];
+  private readonly splitRows: SplitRowElements[] = [];
+  private splitColours = { first: "", notFirst: "" };
+
+  /**
+   * The split-time list (`SplitTimes`, an `SRUISplitTimeContainer`): rows of the template
+   * `SplitTimes/1` every `vertical_spacing` down, the player's row on its own image tinted by
+   * `colour_player_first` / `colour_player_not_first`, the others on `hud_splittime_other`.
+   */
+  private async addSplits(
+    assets: AssetSource,
+    list: MenuWindow,
+    row: MenuWindow,
+    textures: Record<string, string>,
+  ): Promise<void> {
+    const load = async (name: string) => {
+      const path = textures[name];
+      if (!path) return "";
+      const url = URL.createObjectURL(new Blob([await assets.read(path)], { type: "image/png" }));
+      this.urls.push(url);
+      return url;
+    };
+    const [player, other, portrait] = await Promise.all([
+      load("hud_splittime_player"),
+      load("hud_splittime_other"),
+      load("hud_splittime_SP"),
+    ]);
+    const rgb = (s: string | undefined) => `rgb(${(s ?? "255,255,255").split(",").join(" ")})`;
+    this.splitColours = {
+      first: rgb(list.properties.colour_player_first),
+      notFirst: rgb(list.properties.colour_player_not_first),
+    };
+    const [lx, ly] = num(list.properties.relative_position);
+    const pitch = Number(list.properties.vertical_spacing) || 40;
+    const texts = row.widgets.filter((w) => w.type !== "GbMabUIImageWidget");
+    const at = (w: Widget | undefined) => num(w?.properties.relative_position);
+    for (let i = 0; i < SPLIT_ROWS; i++) {
+      const box = document.createElement("div");
+      box.style.left = `${lx}px`;
+      box.style.top = `${ly! + i * pitch}px`;
+      const bg = document.createElement("div");
+      bg.className = "original-hud-image split-bg";
+      const face = document.createElement("div");
+      face.className = "original-hud-image";
+      const [px, py] = at(row.widgets.find((w) => w.properties.image_file === "hud_splittime_SP"));
+      face.style.left = `${px}px`;
+      face.style.top = `${py}px`;
+      face.style.width = face.style.height = "64px";
+      face.style.backgroundImage = `url(${portrait})`;
+      box.append(bg, face);
+      const [name, place, time] = texts.map((w, k) => {
+        const [x, y] = at(w);
+        return box.appendChild(this.text(`split.${i}.${k}`, w, x!, y!, {}));
+      });
+      this.stage.append(box);
+      this.splitRows.push({
+        box,
+        bg,
+        face,
+        name: name!,
+        place: place!,
+        time: time!,
+        player,
+        other,
+      });
+    }
+  }
 
   static async create(assets: AssetSource): Promise<OriginalHud> {
     const hud = new OriginalHud();
@@ -76,6 +167,9 @@ export class OriginalHud {
       const w = by.get(name);
       if (w) await hud.addWindow(assets, name, w, textures, strings);
     }
+    const list = by.get("SplitTimes");
+    const row = windows.find((w) => w.path.endsWith("/SplitTimes/1"));
+    if (list && row) await hud.addSplits(assets, list, row, textures);
     hud.labels({
       lap: strings.LAP ?? "Lap",
       kmh: strings.HUD_KMH ?? "km/h",
@@ -205,6 +299,27 @@ export class OriginalHud {
     // The race's notices: wrong way (`WrongWay`) and the final lap (`FinalLap`, mid-screen).
     this.set("WrongWay.0", v.wrongWay ? (this.texts.get("WrongWay.0")?.dataset.label ?? "") : "");
     this.set("FinalLap.0", v.finalLap ? (this.texts.get("FinalLap.0")?.dataset.label ?? "") : "");
+    this.splitRows.forEach((el, i) => {
+      const row = v.splits[i];
+      el.box.style.visibility = row ? "visible" : "hidden";
+      if (!row) return;
+      const look = row.player
+        ? `${row.place === 1 ? this.splitColours.first : this.splitColours.notFirst}|${el.player}`
+        : `|${el.other}`;
+      if (el.bg.dataset.look !== look) {
+        el.bg.dataset.look = look;
+        const [tint, url] = look.split("|");
+        el.bg.style.backgroundImage = `url(${url})`;
+        el.bg.style.backgroundColor = tint || "";
+        el.bg.style.maskImage = tint ? `url(${url})` : "";
+        el.bg.style.backgroundBlendMode = tint ? "multiply" : "";
+      }
+      el.face.style.visibility = row.player ? "inherit" : "hidden";
+      if (el.name.textContent !== row.name) el.name.textContent = row.name;
+      const place = `${row.place}:`;
+      if (el.place.textContent !== place) el.place.textContent = place;
+      if (el.time.textContent !== row.time) el.time.textContent = row.time;
+    });
   }
 
   /** Remembers the texts the updater swaps in and out, and sets the label the definition leaves empty. */
