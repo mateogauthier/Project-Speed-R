@@ -71,6 +71,7 @@ import {
   Simulation,
   STEP,
   SpeedupPads,
+  slowmoScale,
   TrackGuide,
   Vehicle,
   VehicleAi,
@@ -397,6 +398,8 @@ function applyHash(): boolean {
 }
 
 async function start(setup: Setup): Promise<void> {
+  slowmo.left = 0;
+  slowmo.sinceHit = -1;
   raceSummary?.hide();
   endScreen?.hide();
   document.body.dataset.ready = "false";
@@ -837,6 +840,8 @@ const gearValue = $("gear");
 const boostBar = $("boost-bar");
 const healthBar = $("health-bar");
 let last = performance.now();
+/** The car-fu slow motion's seconds left, and the player's car's `sinceHit` last frame (−1: none yet). */
+const slowmo = { left: 0, sinceHit: -1 };
 
 let loopError: string | undefined;
 
@@ -896,7 +901,15 @@ function frameUpdate(now: number): void {
       const { notes } = session;
       // Held on the grid until green, and coasting after the finish (ours: the original's
       // autopilot drives on). The stats' pulses last one step, so they're read after each.
-      const alpha = session.sim.advance(dt, drive, () => {
+      // The car-fu slow motion (slowmo.ts): a new hit on the player's car (its `sinceHit` back
+      // to 0) starts it; it runs on real time and scales the simulation's.
+      if (slowmo.sinceHit >= 0 && vehicle.state.sinceHit < slowmo.sinceHit) {
+        slowmo.left = vehicle.settings.slowmoDuration;
+      }
+      slowmo.sinceHit = vehicle.state.sinceHit;
+      const timeScale = slowmoScale(slowmo.left, vehicle.settings.slowmoDuration);
+      slowmo.left = Math.max(0, slowmo.left - dt);
+      const alpha = session.sim.advance(dt * timeScale, drive, () => {
         race.step(STEP);
         const { stats } = race.racers[0]!;
         notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);

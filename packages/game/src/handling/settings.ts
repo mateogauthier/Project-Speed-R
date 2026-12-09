@@ -108,6 +108,8 @@ export interface HandlingSettings {
 
   /** `boost_acceleration_force` × scale. */
   boostAccelerationForce: number;
+  /** `slowmo_duration` (`+0x724`): seconds of a car-fu hit's slow motion (slowmo.ts). */
+  slowmoDuration: number;
   /** `speedup_square_duration` (`+0x6c8`): seconds a speed-up pad's push lasts. */
   speedupSquareDuration: number;
   /** `speedup_square_acceleration` × scale (`+0x6cc`): a speed-up pad's acceleration. */
@@ -280,6 +282,7 @@ export function handlingSettings(s: GameSettings, speedClass: SpeedClass = 1): H
     boostbarMaxGrindingDamage: n("boostbar_max_grinding_damage", 0),
     strengthDamageMultiply: n("strength_damage_multiply", 1),
     boostAccelerationForce: scaled("boost_acceleration_force", 20),
+    slowmoDuration: n("slowmo_duration", 2.5),
     speedupSquareDuration: n("speedup_square_duration", 3),
     speedupSquareAcceleration: scaled("speedup_square_acceleration", 35),
     speedupExtraMaxSpeed: n("speedup_extra_max_speed", 6),

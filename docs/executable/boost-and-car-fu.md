@@ -279,3 +279,9 @@ The local model's draft for this subsystem (`carfu.md` in the loop) described mo
 - Whether the AI's controls are cut in driver state 4 as the human's are (the AI's own reader of the controls bit isn't traced).
 - The jack jump's wheel positions use `magical_scale` twice, as read; check the kick's arm in the emulator.
 - Concrete scenery's damage (`0x00439c10`) sets the car's `+0x4ab`, the same flag the off-road wreck timer of `0x004da120` counts; whether scraping a concrete wall for 0.4 s wrecks the car in the original, and so whether to build the damage together with that flag, is unchecked.
+
+## Slow motion
+
+Read (`0x004d8d40`, `0x004d8d90`, `0x004d89c0`). A car-fu hit on the player's car (the driver's human bit, `+0x4b0`, in one game mode: `+0x3c` of the mode object = 1) sets a countdown (`+0x568`) to `slowmo_duration` (2.5 s on the Mach 6) and a flag (`+0x49f`). While it runs, the game's time scale (`0x00142bb0`) is 1 − r · 0.25 in the last second (r the seconds left), 1 − ((duration − r) / ramp) · 0.25 just after the start, and 0.25 between; at 0 it is set back to 1. The ramp-in's length is a global constant not in the export. The cheats `cheat_slowmo` and `cheat_faster` halve or raise it by half.
+
+In the port: `packages/game/src/slowmo.ts` (ramp-in 1 s, ours) and the web loop, which scales the simulation's time while the countdown runs on real time.

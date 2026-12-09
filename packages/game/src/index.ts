@@ -21,3 +21,4 @@ export * from "./road-shape.ts";
 export * from "./road-u.ts";
 export * from "./recovery.ts";
 export * from "./speedup-pads.ts";
+export * from "./slowmo.ts";
