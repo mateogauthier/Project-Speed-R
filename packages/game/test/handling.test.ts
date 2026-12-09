@@ -87,3 +87,26 @@ describe("Handling", () => {
     expect(car.state.boostLevel).toBe(0);
   });
 });
+
+describe("the look-ahead (0x004dbbf0)", () => {
+  // The loader squares `trackalign_max_distance` (`0x004d4a10`), so the look-ahead runs within
+  // that distance of the track point. Compared unsquared, a car 10 m off the line (high on a
+  // tube's wall) kept a stale "next tick" frame, and curvature following pushed it with that.
+  const offLine = (metres: number) => {
+    const car = new FlatRoadCar({ trackalign_max_distance: 100 });
+    car.position.x = metres;
+    car.velocity.set(0, 0, -50);
+    car.state.nextForward.set(1, 0, 0); // stale
+    car.step({ throttle: 1 });
+    return car.state.nextForward;
+  };
+
+  it("refreshes the next tick's frame within trackalign_max_distance of the track", () => {
+    expect(offLine(15).z).toBeCloseTo(-1, 6);
+    expect(offLine(99).z).toBeCloseTo(-1, 6);
+  });
+
+  it("keeps the last frame beyond it", () => {
+    expect(offLine(101).x).toBe(1);
+  });
+});

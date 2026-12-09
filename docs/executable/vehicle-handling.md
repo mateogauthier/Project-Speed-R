@@ -74,7 +74,7 @@ Read from `0x004d4a10`. "Scaled" values are multiplied, when loaded, by the car'
 | `+0x634` | `trackalign_alignment_force`                 |        |
 | `+0x638` | `trackalign_dampening_factor`                |        |
 | `+0x63c` | `trackalign_seconds_ahead_to_look`           |        |
-| `+0x640` | `trackalign_max_distance`                    |        |
+| `+0x640` | `trackalign_max_distance` (stored squared)   |        |
 | `+0x644` | `autodrive_trackalign_force`                 |        |
 | `+0x648` | `autodrive_trackalign_dampening`             |        |
 | `+0x64c` | `fix_my_steering_on_time`                    |        |
@@ -284,7 +284,7 @@ Read in outline. The driver has a track follower (`driver+0x19c`) that knows the
 - a **target** further along the track, by the distance covered in `trackalign_seconds_ahead_to_look` at the current speed along the track: point `+0x3dc`, direction `+0x3d0`. It is refreshed only while the car moves forward along the track;
 - the track frame **one tick ahead**: its up `+0x3f8` and its forward `+0x3ec`. From them, the track's pitch over one tick, `+0x2dc` = asin(track up now · track forward next).
 
-The target and the frame one tick ahead come from `0x004dbbf0`, which does nothing while the squared distance from the car to the track point is above `trackalign_max_distance` (the setting is compared with a squared distance): the values then stay as they were.
+The target and the frame one tick ahead come from `0x004dbbf0`, which does nothing while the car is further from the track point than `trackalign_max_distance` (the loader `0x004d4a10` squares the setting, and `0x004dbbf0` compares it with the squared distance): the values then stay as they were.
 
 The road surface itself is a set of cross-section profiles swept along the spline; see [../formats/track-profiles.md](../formats/track-profiles.md) and [track-frame.md](track-frame.md).
 
