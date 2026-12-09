@@ -295,8 +295,11 @@ interface Car {
 
 interface Session {
   setup: Setup;
-  /** Seconds left of the HUD's final-lap and best-lap notes, set by the stats' pulses. */
-  notes: { finalLap: number; best: number };
+  /**
+   * Seconds left of the HUD's final-lap and best-lap notes, set by the stats' pulses, and of the
+   * original HUD's finish notice (`PlayerWins`), set once when the player finishes.
+   */
+  notes: { finalLap: number; best: number; wins: number; finished: boolean };
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
@@ -567,7 +570,7 @@ async function start(setup: Setup): Promise<void> {
     const environmentId = track.id.toUpperCase();
     session = {
       setup,
-      notes: { finalLap: 0, best: 0 },
+      notes: { finalLap: 0, best: 0, wins: 0, finished: false },
       sim: new Simulation(physicsWorld, vehicles),
       race: new Race(guide, vehicles, {
         laps: setup.laps,
@@ -969,7 +972,16 @@ function frameUpdate(now: number): void {
       healthBar.classList.toggle("low", state.lowHealth);
       if (originalHud) {
         const racer = race.racers[0]!;
+        // The finish notice: once, when the player finishes, for its 2.5 s.
+        if (racer.finished && !notes.finished) notes.wins = WINS_SECONDS;
+        notes.finished = racer.finished;
+        notes.wins = Math.max(0, notes.wins - dt);
+        const winner = race.racers.findIndex((r) => r.place === 1);
         originalHud.update({
+          wins:
+            notes.wins > 0
+              ? { player: winner === 0, winner: session.cars[winner]?.name ?? "" }
+              : null,
           place: racer.place > 0 ? racer.place : 1,
           racers: race.racers.length,
           lap: Math.min(Math.max(racer.stats.lap, 1), Math.max(race.laps, 1)),
@@ -1075,6 +1087,8 @@ window.addEventListener("keydown", (e) => {
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 const banner = $("banner");
 const lights = $("lights");
+/** The original HUD's finish notice (s; `hide_playerwins` is queued 2.5 s after it, `0x0042ad90`). */
+const WINS_SECONDS = 2.5;
 /** The HUD's final-lap note after the final-lap pulse (s, `0x0042b540`). */
 const FINAL_LAP_SECONDS = 2.5;
 
@@ -1139,9 +1153,9 @@ function updateRaceHud(race: Race): void {
   lights.hidden = light === "off" && race.phase !== "lights";
 
   const notes = session!.notes;
-  if (racer.finished) showBanner(race.phase === "results" ? "" : "FINISH");
-  // The original HUD shows its own wrong way, final lap and new best lap.
-  else if (originalHud) showBanner("");
+  // The original HUD shows its own finish, wrong way, final lap and new best lap.
+  if (originalHud) showBanner("");
+  else if (racer.finished) showBanner(race.phase === "results" ? "" : "FINISH");
   else if (racer.wrongWay) showBanner("WRONG WAY", "warning");
   else if (notes.finalLap > 0) showBanner("FINAL LAP", "small");
   else if (notes.best > 0) showBanner("LAP RECORD", "small");

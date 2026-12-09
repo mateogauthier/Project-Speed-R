@@ -40,6 +40,8 @@ export interface HudValues {
   finalLap: boolean;
   /** The split-time list's rows, top first (at most four). */
   splits: SplitRow[];
+  /** The finish notice (`PlayerWins`) while it shows: whether the player won, and the winner. */
+  wins: { player: boolean; winner: string } | null;
 }
 
 type Widget = MenuWindow["widgets"][number];
@@ -74,12 +76,21 @@ const SPLIT_ROWS = 4;
 const FONT_FIT = 0.72;
 
 /**
- * The health curve is grey and tinted at run time; the original picks its colour by thresholds
- * (`0x005ebf40`, `0x005ec024`) whose colours aren't read. Ours: green, and red when health is low.
+ * The health curve is grey and tinted each frame by the health ratio (`0x0042b540`): green above
+ * 0.7 (`0x005ebf40`), yellow above 0.3 (`0x005ec024`), red at or below (colours from
+ * `0x005ec27c`…`0x005ec290`, alpha 1).
  */
 const HEALTH_CURVE = "hud3_speedo_curve_right";
-const HEALTH_COLOUR = "rgb(70 230 110)";
-const LOW_HEALTH_COLOUR = "rgb(255 70 60)";
+const HEALTH_HIGH = 0.7;
+const HEALTH_MID = 0.3;
+const HEALTH_COLOUR = "rgb(30 169 44)";
+const MID_HEALTH_COLOUR = "rgb(255 246 47)";
+const LOW_HEALTH_COLOUR = "rgb(227 0 0)";
+
+function healthColour(ratio: number): string {
+  if (ratio > HEALTH_HIGH) return HEALTH_COLOUR;
+  return ratio > HEALTH_MID ? MID_HEALTH_COLOUR : LOW_HEALTH_COLOUR;
+}
 
 export class OriginalHud {
   readonly element = document.createElement("div");
@@ -90,6 +101,38 @@ export class OriginalHud {
   private readonly urls: string[] = [];
   private readonly splitRows: SplitRowElements[] = [];
   private splitColours = { first: "", notFirst: "" };
+  private wins: HTMLElement | null = null;
+  private winTexts = { win: "", other: "" };
+
+  /**
+   * The finish notice (`PlayerWins`, set by `0x0042a950`): [ID_YOU_WIN] when the player won, else
+   * [ID_XXX_WINS] with the winner's name (the original's `GMUI_GetWinningDriverName()`; ours: the
+   * car's name), in its 300 × 100 box, centred. Ours: showing it when the player finishes (the
+   * original's trigger, event 6 of `0x0042ad90`, isn't read) and without its keyframed entry.
+   */
+  private addWins(win: MenuWindow, strings: Record<string, string>): void {
+    const widget = win.widgets[0];
+    if (!widget) return;
+    const [x, y] = num(win.properties.relative_position);
+    const [w, h] = num(widget.properties.dimensions);
+    const el = this.text("PlayerWins", widget, 0, 0, strings);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.width = `${w || 300}px`;
+    el.style.height = `${h || 100}px`;
+    el.style.transform = "";
+    el.style.display = "flex";
+    el.style.alignItems = "center";
+    el.style.justifyContent = "center";
+    el.style.textAlign = "center";
+    el.style.whiteSpace = "pre-line";
+    this.stage.append(el);
+    this.wins = el;
+    this.winTexts = {
+      win: strings.YOU_WIN ?? "You Win",
+      other: (strings.XXX_WINS ?? "[GMUI_GetWinningDriverName()]\\nWins").replace(/\\n/g, "\n"),
+    };
+  }
 
   /**
    * The split-time list (`SplitTimes`, an `SRUISplitTimeContainer`): rows of the template
@@ -170,6 +213,8 @@ export class OriginalHud {
     const list = by.get("SplitTimes");
     const row = windows.find((w) => w.path.endsWith("/SplitTimes/1"));
     if (list && row) await hud.addSplits(assets, list, row, textures);
+    const wins = by.get("PlayerWins");
+    if (wins) hud.addWins(wins, strings);
     hud.labels({
       lap: strings.LAP ?? "Lap",
       kmh: strings.HUD_KMH ?? "km/h",
@@ -293,12 +338,20 @@ export class OriginalHud {
     for (let i = 1; i <= 4; i++) this.show(`hud3_speedo_boost${i}`, v.boosts >= i);
     this.show("hud3_speedo_glyph_lowhp", v.lowHealth);
     const health = this.clips.get(HEALTH_CURVE);
-    if (health) health.style.backgroundColor = v.lowHealth ? LOW_HEALTH_COLOUR : HEALTH_COLOUR;
+    if (health) health.style.backgroundColor = healthColour(v.healthRatio);
     this.show("hud3_speedo_glyph_boost", v.boosts > 0);
     this.show("hud3_speedo_glyph_flag", v.newBest);
     // The race's notices: wrong way (`WrongWay`) and the final lap (`FinalLap`, mid-screen).
     this.set("WrongWay.0", v.wrongWay ? (this.texts.get("WrongWay.0")?.dataset.label ?? "") : "");
     this.set("FinalLap.0", v.finalLap ? (this.texts.get("FinalLap.0")?.dataset.label ?? "") : "");
+    if (this.wins) {
+      const text = !v.wins
+        ? ""
+        : v.wins.player
+          ? this.winTexts.win
+          : this.winTexts.other.replace("[GMUI_GetWinningDriverName()]", v.wins.winner);
+      if (this.wins.textContent !== text) this.wins.textContent = text;
+    }
     this.splitRows.forEach((el, i) => {
       const row = v.splits[i];
       el.box.style.visibility = row ? "visible" : "hidden";
