@@ -113,7 +113,7 @@ Consequence: using the Wii as the track source would mean **reimplementing the p
 | Speech         | 45 MB    | 34 MB + 45 MB `standalone.fsb` |
 | Effects / menu | ≈ 2.3 MB | ≈ 2.6 MB                       |
 
-The sizes are similar. The codecs differ (to check: PS2 probably PS-ADPCM, Wii probably GC-ADPCM). vgmstream handles both.
+The sizes are similar. The codecs differ: PS-ADPCM on the PS2, DSP-ADPCM on the Wii (one Wii bank is the older FSB3). Both are decoded; see [fsb.md](fsb.md).
 
 ### Video (Bink 1, `BIKi`)
 
@@ -139,4 +139,3 @@ Both platforms use 640×480 at 29.97 fps with the same frame counts. The Wii enc
 - Confirm what `a` and `p` mean on car models (possibly LOD levels, or player vs AI).
 - Check whether Wii tuning XML differs meaningfully from the PS2's (handling changes between builds).
 - Parse the NIF footer (root block list).
-- Identify FSB codecs per platform.

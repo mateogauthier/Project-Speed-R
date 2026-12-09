@@ -22,6 +22,8 @@ extracted/
 *.xds
 *.fsb
 *.fev
+*.wav
+*.opus
 *.bik
 *.rpl
 *.luc

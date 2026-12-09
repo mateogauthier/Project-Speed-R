@@ -21,7 +21,9 @@ formats: openIso9660 ──► DATA/PS2.ZIP ──► openZip ──► entries 
    │                                                  game/profiles.json (road profiles),
    │                                                  tracks/tNN/layout.json + layout_lines.glb,
    │                                                  physics/*.physics.json + debug .glb)
-   └─ other ─► copied unchanged (.xml, .trk, .lua, …)
+   ├─ other ─► copied unchanged (.xml, .trk, .lua, …)
+   └─ DATA/PS2_PS2/SOUNDS/*.fsb ─► parseFsb ─► extractor: sounds/<bank>/*.opus (ffmpeg; else .wav) + sounds/<bank>.json
+      DATA/PS2_PS2/SOUNDS/SRAUDIO.FEV ─► parseFev ─► extractor: sounds/sraudio.json (events → assets)
    ▼
 extracted/assets/  + manifest.json               gitignored; served by the operator
    │  AssetSource (engine): HttpAssetSource today
@@ -38,15 +40,15 @@ extracted/assets/  + manifest.json               gitignored; served by the opera
 
 ## Packages
 
-| Package              | Role                                                                                                                                | Depends on             | Runs in                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
-| `@speed-r/formats`   | Parsers: ISO9660, zip, PNG encoder, NIF (+ PS2 and Wii textures, geometry streamer, track blocks), TGA/DDS/BMP, XDS, manifest types | —                      | Node and browser (no DOM/Node APIs)                                 |
-| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, Wii upgrade layer, CLI (`pnpm extract`, `pnpm cli`)           | formats                | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
-| `@speed-r/engine`    | `AssetSource` / `HttpAssetSource`, input (keyboard, gamepads, rebinding), button prompts, chase camera, material extras             | formats, three         | browser (input logic testable in Node)                              |
-| `@speed-r/game`      | Track guide, Rapier world and colliders, vehicle handling, fixed-step simulation, race flow, AI drivers, autopilot                  | formats, three, Rapier | Node and browser                                                    |
-| `apps/viewer`        | Model browser (Vite + three.js)                                                                                                     | engine, formats        | browser; dev server on localhost                                    |
-| `apps/web`           | Drivable prototype: menus, HUD, main loop                                                                                           | engine, game, formats  | browser; dev server on localhost                                    |
-| `tools/`             | Inspection scripts for reverse-engineering                                                                                          | formats (by path)      | Node                                                                |
+| Package              | Role                                                                                                                                          | Depends on             | Runs in                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
+| `@speed-r/formats`   | Parsers: ISO9660, zip, PNG encoder, NIF (+ PS2 and Wii textures, geometry streamer, track blocks), TGA/DDS/BMP, XDS, FSB, FEV, manifest types | —                      | Node and browser (no DOM/Node APIs)                                 |
+| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, Wii upgrade layer, CLI (`pnpm extract`, `pnpm cli`)                     | formats                | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
+| `@speed-r/engine`    | `AssetSource` / `HttpAssetSource`, input (keyboard, gamepads, rebinding), button prompts, chase camera, material extras                       | formats, three         | browser (input logic testable in Node)                              |
+| `@speed-r/game`      | Track guide, Rapier world and colliders, vehicle handling, fixed-step simulation, race flow, AI drivers, autopilot                            | formats, three, Rapier | Node and browser                                                    |
+| `apps/viewer`        | Model browser (Vite + three.js)                                                                                                               | engine, formats        | browser; dev server on localhost                                    |
+| `apps/web`           | Drivable prototype: menus, HUD, main loop                                                                                                     | engine, game, formats  | browser; dev server on localhost                                    |
+| `tools/`             | Inspection scripts for reverse-engineering                                                                                                    | formats (by path)      | Node                                                                |
 
 Each package exports its TypeScript source directly (`"exports": "./src/index.ts"`). There is no build step except the Vite builds of the two apps.
 
