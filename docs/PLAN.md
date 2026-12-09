@@ -151,7 +151,7 @@ Each phase ends with a demo you can check.
 
 ### Phase 1 — Asset pipeline & viewer
 
-- [x] Set up the TypeScript workspace: pnpm, Vitest, Prettier, `tsx`. Every source file carries an SPDX header (MIT since 2026-12-06; GPL-3.0-or-later before).
+- [x] Set up the TypeScript workspace: pnpm, Vitest, Prettier, `tsx`. Every source file carries an SPDX header (MIT).
 - [x] `formats`: ISO9660 reader and zip reader, streaming over a `ByteSource`, so a 3 GB file never has to fit in memory.
 - [x] `formats`: NIF 20.3.0.9 parser for the scene graph, geometry, properties, textures and extra data. Block sizes are validated, and all PS2 files parse.
 - [x] Texture decoding: PS2 paletted (swizzle, CSM1, alpha) and RGB(A). All 1,202 PS2 textures decode. See [formats/nif.md](formats/nif.md).
