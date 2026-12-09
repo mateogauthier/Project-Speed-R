@@ -86,6 +86,7 @@ import { FrontMenu, loadStrings } from "./front-menu.ts";
 import { OriginalHud, type SplitRow } from "./original-hud.ts";
 import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "./car-effects.ts";
 import { padMeshes } from "./pad-meshes.ts";
+import { hideRoadBlockers } from "./road-blockers.ts";
 import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
@@ -541,6 +542,9 @@ async function start(setup: Setup): Promise<void> {
     const physicsWorld = createTrackWorld(rapier, roadMeshes, scenery);
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
+    // Scenery the layout drives through at a car's height (road-blockers.ts, ours).
+    const blockers = hideRoadBlockers(env, guide);
+    if (blockers.length) console.info(`Hidden scenery across the road: ${blockers.join(", ")}`);
     const speedupPads = SpeedupPads.fromLayout(layout);
     // The pads drawn on the road with the track's pad texture (`level_speedup`) and the
     // billboard (`level_speedup_billboard`), when the extraction has them. `&nopads` hides them.

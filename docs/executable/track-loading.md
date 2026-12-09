@@ -35,7 +35,7 @@ The baked files agree with that: on all 18 layouts, the split and join pieces th
 
 ## Trackside items on unused branches
 
-The scenery items of the layout file (speed-up pads, obstacles, adverts, streetlights) belong to a piece and a branch (the item's u32 after the piece name). After loading the road, `0x004f95a0` collects every item whose branch bit is clear on its piece and removes it with `0x004f8990`. Our prototype doesn't place these items yet.
+The scenery items of the layout file (speed-up pads, obstacles, adverts, streetlights) belong to a piece and a branch (the item's u32 after the piece name). After loading the road, `0x004f95a0` collects every item whose branch bit is clear on its piece and removes it with `0x004f8990`. Our prototype doesn't place these items yet. Separately, the scenery models hold pieces for all of a track's layouts, and on t05 medium one (`START_GATES`' `mesh_510`, at 615 m) fills the road; the web app hides any scenery mesh that a short ray up from the driving line (0.5 to 3 m) meets (`apps/web/src/road-blockers.ts`, ours: the original's rule isn't read). Of the six tracks' medium layouts and t05 and t06's short and long ones, only that one is hidden.
 
 ## The caps
 
