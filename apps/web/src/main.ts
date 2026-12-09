@@ -24,7 +24,10 @@ import {
   glyphLabel,
   HttpAssetSource,
   InputManager,
+  Jumbotron,
   mergeBindings,
+  PostEffects,
+  type GradingImage,
   pairLabel,
   type Action,
   type AssetSource,
@@ -32,19 +35,25 @@ import {
   type ControllerFamily,
 } from "@speed-r/engine";
 import {
+  modelAssetPath,
   parseGameSettings,
+  parseModelResources,
   parsePhysicsResources,
+  parsePostSettings,
   parseVehicleCameras,
   physicsFileKey,
   type AssetManifest,
   type PhysicsObject,
+  type PostSettings,
   type TrackLayout,
   type TrackProfile,
   type VehicleCameraConfig,
 } from "@speed-r/formats";
 import {
   autopilotSteer,
+  capMatrix,
   createTrackWorld,
+  endCaps,
   findCarModel,
   formatRaceTime,
   gridSlot,
@@ -98,6 +107,8 @@ const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(0.4, 1, 0.3);
 scene.add(sun);
 const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 15000);
+// The track's screen filter (docs/executable/post-effects.md); off with the `nopost` flag.
+const post = new PostEffects(renderer);
 
 function resize(): void {
   const { clientWidth: w, clientHeight: h } = canvas;
@@ -118,6 +129,65 @@ async function loadModel(path: string): Promise<THREE.Group> {
 
 const text = async (path: string) => new TextDecoder().decode(await assets.read(path));
 const json = async <T>(path: string) => JSON.parse(await text(path)) as T;
+
+/**
+ * The caps the original puts on the layout's open road ends and tunnel mouths (`endCaps`), with
+ * the models the track's resource list names `track_endcap` and `track_tunnelcap`.
+ */
+async function trackCaps(
+  dir: string,
+  layout: TrackLayout,
+  variant: string,
+  profiles: Record<string, TrackProfile>,
+): Promise<THREE.Group> {
+  const group = new THREE.Group();
+  group.name = "caps";
+  const models = parseModelResources(await text(`${dir}/resources.xml`));
+  const load = async (name: string) => {
+    const path = models.get(name);
+    return path ? loadModel(modelAssetPath(path)).catch(() => null) : null;
+  };
+  const [end, tunnel] = await Promise.all([load("track_endcap"), load("track_tunnelcap")]);
+  for (const cap of endCaps(layout, variant)) {
+    const model = cap.kind === "end" ? end : tunnel;
+    const piece = layout.pieces.find((p) => p.name === cap.piece);
+    const m = model && piece ? capMatrix(piece, cap, profiles) : null;
+    if (!m) continue;
+    const copy = model!.clone();
+    copy.matrixAutoUpdate = false;
+    copy.matrix.fromArray(m);
+    group.add(copy);
+  }
+  return group;
+}
+
+/**
+ * The track's screen-filter settings and its grading texture, or nulls when the files are
+ * missing (the grading PNG needs an extraction from after 2026-12-08).
+ */
+async function trackPost(dir: string): Promise<[PostSettings | null, GradingImage | null]> {
+  const settings = await text(`${dir}/post_settings.xml`)
+    .then(parsePostSettings)
+    .catch(() => null);
+  const grading = await assets
+    .read(`${dir}/grading.png`)
+    .then(decodeImage)
+    .catch(() => null);
+  return [settings, grading];
+}
+
+/** Decodes a PNG to RGBA pixels, rows from the top. */
+async function decodeImage(data: ArrayBuffer): Promise<GradingImage> {
+  const bitmap = await createImageBitmap(new Blob([data]), {
+    colorSpaceConversion: "none",
+    premultiplyAlpha: "none",
+  });
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bitmap, 0, 0);
+  const { data: pixels } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  return { width: bitmap.width, height: bitmap.height, data: pixels };
+}
 
 // --- Catalogue ---------------------------------------------------------------------------------
 
@@ -230,18 +300,51 @@ interface Session {
   world: THREE.Group;
   chase: ChaseCamera;
   cameraIndex: number;
+  /** The stadium screens showing a piece of the screen (`jumbotrn`). */
+  jumbotron: Jumbotron;
 }
 
 let session: Session | undefined;
 let paused = false;
 /** `#…&demo`: the car drives itself along the driving line. */
 let demo = false;
+let noPost = false;
+let ps2Post = false;
+/**
+ * `#…&telemetry`: logs every step that kicks the player's car along the track's up by more than
+ * `KICK_SPEED`, with where the kick came from, to the console and `window.speedrKicks`.
+ */
+let telemetry = false;
+/** A kick worth logging (m/s in one step; ours). */
+const KICK_SPEED = 1.5;
+/** One logged kick. */
+interface Kick {
+  time: number;
+  track: string;
+  layout: string;
+  distance: number;
+  piece: number;
+  speed: number;
+  kick: number;
+  cause: "handling" | "push" | "step";
+  handling: number;
+  push: number;
+  step: number;
+  contacts: number;
+  maxDepth: number;
+  onShape: boolean;
+  wheels: number;
+  jumping: boolean;
+  grinding: boolean;
+  edgeImpact: number;
+  sinceHit: number;
+}
+const kicks: Kick[] = [];
+(globalThis as { speedrKicks?: Kick[] }).speedrKicks = kicks;
 /** `#…&at=<metres>`: start this far along the lap instead of at its start. */
 let startAt = 0;
 /** `#…&aiDebug`: draw each opponent's scan ahead. */
 let aiDebug = false;
-/** `#…&profile`: the wheels meet the profile extruded along the track, as the original's (off by default). */
-let profileWheelRays = false;
 /** Opponents and seed when the menu has none to say (the URL's `opp` and `seed`). */
 let seed = 1;
 
@@ -267,7 +370,7 @@ function writeHash(setup: Setup, go: boolean): void {
     opp: String(setup.opponents),
     seed: String(setup.seed),
   });
-  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${profileWheelRays ? "&profile" : ""}`;
+  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}${ps2Post ? "&ps2post" : ""}${telemetry ? "&telemetry" : ""}`;
   history.replaceState(null, "", `#${p}${flags}`);
 }
 
@@ -285,8 +388,10 @@ function applyHash(): boolean {
   set("opponents", p.get("opp"));
   seed = Number(p.get("seed")) || 1;
   aiDebug = p.has("aiDebug");
-  profileWheelRays = p.has("profile");
   demo = p.has("demo");
+  noPost = p.has("nopost");
+  ps2Post = p.has("ps2post");
+  telemetry = p.has("telemetry");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
 }
@@ -328,6 +433,7 @@ async function start(setup: Setup): Promise<void> {
       carModel,
       aiText,
       rivals,
+      [postSettings, grading],
     ] = await Promise.all([
       loadRapier(),
       json<TrackLayout>(`${dir}/layout.json`),
@@ -351,6 +457,7 @@ async function start(setup: Setup): Promise<void> {
           model: await loadModel(c.model),
         })),
       ),
+      trackPost(dir),
     ]);
 
     status.textContent = "Building collision…";
@@ -361,6 +468,7 @@ async function start(setup: Setup): Promise<void> {
     const hidden = new URLSearchParams(location.hash.slice(1)).get("hide")?.split(",") ?? [];
     if (hidden.length) env.traverse((o) => void (hidden.includes(o.name) && (o.visible = false)));
     world.add(road, env);
+    if (profiles) world.add(await trackCaps(dir, layout, setup.layout, profiles));
     scene.add(world);
     world.updateMatrixWorld(true);
     const roadMeshes: CollisionMesh[] = meshesFromScene(road);
@@ -376,7 +484,6 @@ async function start(setup: Setup): Promise<void> {
     const slot = gridSlot(guide, 0, count);
     const vehicle = new Vehicle(rapier, physicsWorld, parseGameSettings(settings), guide, {
       carClass: setup.carClass,
-      profileWheelRays,
       speedupPads,
       ...(startAt
         ? {
@@ -407,7 +514,6 @@ async function start(setup: Setup): Promise<void> {
           guide,
           {
             carClass: setup.carClass,
-            profileWheelRays,
             speedupPads,
             startPiece: { piece, t },
             startLateral: lateral,
@@ -436,6 +542,11 @@ async function start(setup: Setup): Promise<void> {
     const vehicles = carList.map((c) => c.vehicle);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
+    const jumbotron = new Jumbotron(renderer);
+    jumbotron.attach(world);
+    // `ps2post`: the original's buffer sizes (low resolution on today's screens).
+    post.exact = ps2Post;
+    post.configure(noPost ? null : postSettings, grading);
     // The track's environment id (`T01`…), for the fastest-time key.
     const environmentId = track.id.toUpperCase();
     session = {
@@ -454,6 +565,7 @@ async function start(setup: Setup): Promise<void> {
       world,
       chase,
       cameraIndex: 0,
+      jumbotron,
     };
     writeHash(setup, true);
     status.textContent = "";
@@ -478,6 +590,8 @@ function stop(): void {
     if (c.scan) scene.remove(c.scan);
   }
   session.sim.world.free();
+  session.jumbotron.dispose();
+  post.configure(null);
   session = undefined;
   hud.hidden = true;
   resultsMenu.hidden = true;
@@ -787,11 +901,13 @@ function frameUpdate(now: number): void {
         const { stats } = race.racers[0]!;
         notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
         notes.best = stats.newBest ? BEST_LAP_SECONDS : Math.max(0, notes.best - STEP);
+        if (telemetry) noteKick(vehicle, session!);
       });
       if (vehicle.state.respawns !== respawns) session.chase.snap();
       syncCars(alpha);
       const { state } = vehicle;
       session.chase.update(dt, view);
+      session.jumbotron.update(dt);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
       // One label for the car's state at the road edge or past the tyres' grip.
@@ -808,7 +924,46 @@ function frameUpdate(now: number): void {
       updateRaceHud(race);
     }
   }
-  renderer.render(scene, camera);
+  post.render(scene, camera);
+  session?.jumbotron.capture();
+}
+
+/** Logs the player's car's latest step if it kicked the car along the track's up (`telemetry`). */
+function noteKick(vehicle: Vehicle, session: Session): void {
+  const t = vehicle.telemetry;
+  const kick = t.handling + t.push + t.step;
+  if (kick < KICK_SPEED) return;
+  const parts = { handling: t.handling, push: t.push, step: t.step };
+  const cause = (Object.keys(parts) as (keyof typeof parts)[]).reduce((a, b) =>
+    parts[b] > parts[a] ? b : a,
+  );
+  const s = vehicle.state;
+  const entry: Kick = {
+    time: Math.round(performance.now()) / 1000,
+    track: session.setup.track,
+    layout: session.setup.layout,
+    distance: Math.round(s.guide.distance),
+    piece: vehicle.guide.pieceAt(s.guide.distance),
+    speed: Math.round(s.speed * 3.6),
+    kick: +kick.toFixed(2),
+    cause,
+    handling: +t.handling.toFixed(2),
+    push: +t.push.toFixed(2),
+    step: +t.step.toFixed(2),
+    contacts: t.contacts,
+    maxDepth: +t.maxDepth.toFixed(3),
+    onShape: t.onShape,
+    wheels: s.wheelsOnGround,
+    jumping: s.jumping,
+    grinding: s.grinding,
+    edgeImpact: +s.edgeImpact.toFixed(1),
+    sinceHit: +s.sinceHit.toFixed(2),
+  };
+  kicks.push(entry);
+  console.log(
+    `kick ${entry.kick} m/s (${cause}) at ${entry.track} ${entry.layout} ${entry.distance} m, ${entry.speed} km/h`,
+    entry,
+  );
 }
 
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };

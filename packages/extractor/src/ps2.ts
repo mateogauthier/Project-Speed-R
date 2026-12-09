@@ -175,8 +175,9 @@ export async function extractPs2(
       if (wii.upgraded()) item.stats!.wiiTextures = wii.upgraded();
       if (result.warnings.length) item.warnings = result.warnings;
       manifest.entries.push(item);
-      // The front end's images are texture-only NIFs (no geometry): also write them as PNG.
-      if (/^ui\//i.test(relative) && result.stats.meshes === 0) {
+      // The front end's images and each track's colour grading texture (`grading.nif`, see
+      // docs/executable/post-effects.md) are texture-only NIFs: also write them as PNG.
+      if (isImageNif(relative) && result.stats.meshes === 0) {
         const png = await uiImagePng(parsed);
         if (png) {
           const pngPath = relative.replace(/\.nif$/i, ".png");
@@ -287,6 +288,11 @@ async function uiTextureMap(
     }
   }
   return map;
+}
+
+/** Texture-only NIFs that are also written as PNG: the front end's and the tracks' grading. */
+export function isImageNif(relative: string): boolean {
+  return /^ui\//i.test(relative) || /^tracks\/[^/]+\/grading\.nif$/i.test(relative);
 }
 
 /** The first texture of a texture-only NIF as PNG (PS2 alpha), or null if it has none. */

@@ -15,7 +15,7 @@ import type { CrossSection } from "./handling/state.ts";
 import type { GuideFrame, TrackGuide } from "./track-guide.ts";
 
 /** The two keys' profiles around a place of the guide, in the driving direction. */
-interface ProfilePair {
+export interface ProfilePair {
   a: TrackProfile;
   b: TrackProfile;
   /** Place between the two keys, unclamped. */
@@ -23,6 +23,8 @@ interface ProfilePair {
   /** The piece is driven against its spline: profile x runs along the frame's right. */
   reversed: boolean;
   frame: GuideFrame;
+  /** The two keys' second profiles (a tube's roof), when both have one. */
+  roof: { a: TrackProfile; b: TrackProfile } | null;
 }
 
 /**
@@ -30,7 +32,11 @@ interface ProfilePair {
  * when given, is the guide's frame at `distance` (`guide.frameAt(distance)`), to save working it
  * out again.
  */
-function profilePair(guide: TrackGuide, distance: number, frame?: GuideFrame): ProfilePair | null {
+export function profilePair(
+  guide: TrackGuide,
+  distance: number,
+  frame?: GuideFrame,
+): ProfilePair | null {
   const profiles = guide.profiles;
   if (!profiles) return null;
   const { piece, t } = guide.place(distance);
@@ -42,7 +48,10 @@ function profilePair(guide: TrackGuide, distance: number, frame?: GuideFrame): P
   const a = profiles.get(pair.a.profile);
   const b = profiles.get(pair.b.profile);
   if (!a || !b) return null;
-  return { a, b, f: pair.f, reversed, frame: frame ?? guide.pieceFrameAt(piece, t) };
+  const roofA = pair.a.roof && profiles.get(pair.a.roof);
+  const roofB = pair.b.roof && profiles.get(pair.b.roof);
+  const roof = roofA && roofB ? { a: roofA, b: roofB } : null;
+  return { a, b, f: pair.f, reversed, frame: frame ?? guide.pieceFrameAt(piece, t), roof };
 }
 
 const lerp2 = (a: Vec2, b: Vec2, f: number): Vec2 => [
@@ -68,7 +77,11 @@ function mergedU(a: TrackProfile, b: TrackProfile): number[] {
  * different profiles by `u`, `0x00447f50`; here both are sampled at every vertex `u` of either and
  * lerped by the key fraction).
  */
-function blendedOutline(a: TrackProfile, b: TrackProfile, f: number): { p: Vec2; u: number }[] {
+export function blendedOutline(
+  a: TrackProfile,
+  b: TrackProfile,
+  f: number,
+): { p: Vec2; u: number }[] {
   if (a === b) return a.vertices.map((v) => ({ p: v.position, u: v.u }));
   return mergedU(a, b).map((u) => ({ p: lerp2(profileAt(a, u), profileAt(b, u), f), u }));
 }

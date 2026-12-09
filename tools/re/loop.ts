@@ -11,6 +11,11 @@
  *   pnpm re page <subsystem>                       draft docs page from the notes
  *   pnpm re status
  *
+ * The model's endpoint and name come from RE_MODEL_URL and RE_MODEL (qwen.ts). RE_EFFORT sets the
+ * reasoning effort of a function's first look (low, medium or high; default medium); a second
+ * look goes one level higher. Models that reason at length (Qwen4 35B-A3B in LM Studio ran out of
+ * tokens on half the functions at medium, 2026-12-08) need low.
+ *
  * Stop with re-workspace/loop/STOP, hold with re-workspace/loop/PAUSE (see safety.ts).
  */
 
@@ -31,6 +36,7 @@ import {
   studyOrder,
   tablesOf,
   type ExportIndex,
+  type ExportedFunction,
   type Vtable,
 } from "./index.ts";
 import {
@@ -46,6 +52,7 @@ import {
   type CalleeNote,
   type Note,
 } from "./prompts.ts";
+import { ElfImage, referencedText, stringGlobals } from "./image.ts";
 import { DEFAULT_MODEL, ask, estimateTokens, type ModelConfig } from "./qwen.ts";
 import { StopLoop, checkpoint } from "./safety.ts";
 import { findSubsystem, type Subsystem } from "./subsystems.ts";
@@ -68,6 +75,29 @@ const MAX_SECTION_INPUT_TOKENS = 25_000;
 const SECTION_MAX_TOKENS = 16_000;
 
 const model: ModelConfig = { ...DEFAULT_MODEL, logDir: LOOP_DIR };
+
+type Effort = "low" | "medium" | "high";
+const EFFORTS: Effort[] = ["low", "medium", "high"];
+const FIRST_EFFORT = (process.env.RE_EFFORT ?? "medium") as Effort;
+if (!EFFORTS.includes(FIRST_EFFORT))
+  throw new Error(`RE_EFFORT must be one of ${EFFORTS.join(", ")}`);
+/** The effort of a second look: one level above the first. */
+const RETRY_EFFORT = EFFORTS[Math.min(EFFORTS.indexOf(FIRST_EFFORT) + 1, EFFORTS.length - 1)]!;
+
+/** The executable, for the text at addresses (see image.ts); loaded on first use. */
+const IMAGE_PATH = join(ROOT, "extracted/ps2-raw/SLUS_218.12");
+let imageFacts: { image: ElfImage; globals: Map<number, string> } | null | undefined;
+function addressText(index: ExportIndex, f: ExportedFunction, code: string): string[] {
+  if (imageFacts === undefined) {
+    imageFacts = existsSync(IMAGE_PATH)
+      ? (() => {
+          const image = ElfImage.load(IMAGE_PATH);
+          return { image, globals: stringGlobals(index, image) };
+        })()
+      : null;
+  }
+  return imageFacts ? referencedText(index, f, code, imageFacts.image, imageFacts.globals) : [];
+}
 
 function log(message: string): void {
   const line = `${new Date().toISOString()} ${message}`;
@@ -171,6 +201,7 @@ async function annotateOne(
       settingFields(code, fields).length > 0 ||
       (tables?.has(addr) ?? false) ||
       f.strings.some((s) => GAME_CLASS.test(s)),
+    addressText: addressText(index, f, code),
     code: truncateCode(code),
   });
   const stored: StoredNote = {
@@ -180,11 +211,11 @@ async function annotateOne(
     callIds: [],
     tokens: { prompt: 0, completion: 0 },
   };
-  // Medium reasoning first. A low-confidence note or a reply cut short gets one more look at high;
-  // a reply rejected for its wording is retried at medium with the problems listed.
+  // RE_EFFORT reasoning first. A low-confidence note or a reply cut short gets one more look a level
+  // higher; a reply rejected for its wording is retried at the same level with the problems listed.
   let user = prompt;
   let maxTokens = ANNOTATE_MAX_TOKENS;
-  let effort: "medium" | "high" = "medium";
+  let effort: Effort = FIRST_EFFORT;
   for (let attempt = 1; attempt <= 3; attempt++) {
     const reply = await ask(
       model,
@@ -200,7 +231,7 @@ async function annotateOne(
     if (reply.finish === "length") {
       stored.problems = [`ran out of tokens (${maxTokens}) before answering`];
       maxTokens = retryTokens;
-      effort = "high";
+      effort = RETRY_EFFORT;
       continue;
     }
     const { note, problems } = parseNote(reply.content);
@@ -211,7 +242,7 @@ async function annotateOne(
       delete stored.problems;
       if (!firstLowGuess) break;
       maxTokens = retryTokens;
-      effort = "high";
+      effort = RETRY_EFFORT;
       continue;
     }
     stored.problems = problems;

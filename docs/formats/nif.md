@@ -100,6 +100,8 @@ entry × entryCount:
 
 **Axes:** the assets come from Maya and are already **Y-up**, right-handed. Cars are long along Z. No axis conversion is needed for glTF.
 
+**Node rotations** (`NiAVObject`, 9 floats): stored row by row for column vectors, so glTF's column-major matrix is the **transpose** of the file order. Read from the executable: the loader (`0x0027cae0`) puts file values 0, 3 and 6 in the first of three 16-byte axis vectors (1, 4, 7 in the second; 2, 5, 8 in the third), and the world update (`0x0027c310`) turns a child's translation by axis0·x + axis1·y + axis2·z, then scales it and adds the parent's translation. Writing the file order unchanged turns every rotated node the opposite way. On Aurora that put all of `Layer_0` (a quarter turn) half a turn off: the stadium, terrain and buildings sat off the road, and the crowd (under `cameraflash`, a quarter turn the other way) landed 315 m from the stands. With the transpose, the road runs through the stadium and the crowd ring's centre lands on the stands' centre.
+
 ## Wii differences
 
 - **Textures** (`NiPersistentSrcTextureRendererData`): decoded. The layout has three extra fields after the pixel count, and the pixels use the GX tiled formats. Many other textures are loose `.dds`/`.tga`/`.bmp` files. See [wii-textures.md](wii-textures.md).

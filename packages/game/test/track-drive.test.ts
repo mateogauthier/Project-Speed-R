@@ -22,7 +22,9 @@ import {
   Race,
   loadRapier,
   parseAiSettings,
+  castShapeRay,
   profileSection,
+  roadShapeAt,
   roadSurface,
   sceneryFromResources,
   seasonForms,
@@ -194,7 +196,7 @@ describe.skipIf(!hasData || !existsSync(ROAD))("driving on Thunderhead", () => {
 describe.skipIf(!hasData || !existsSync(ROAD))(
   "the track frame and the profiles on the baked roads",
   () => {
-    it("puts the rolled up, the edges and u on the road of every layout", async () => {
+    it("puts the rolled up, the edges, u and the road's shape on the road of every layout", async () => {
       const rapier = await loadRapier();
       const byName = profiles();
       for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
@@ -222,6 +224,8 @@ describe.skipIf(!hasData || !existsSync(ROAD))(
           let samples = 0;
           let edgesOnRoad = 0;
           const uError: number[] = [];
+          const shapeGap: number[] = [];
+          let shapeSamples = 0;
           for (let d = 0; d < guide.length; d += 4) {
             if (guide.pieces[guide.pieceAt(d)]!.jump) continue;
             const f = guide.frameAt(d);
@@ -248,6 +252,21 @@ describe.skipIf(!hasData || !existsSync(ROAD))(
             if (across && textureU != null) {
               uError.push(Math.abs(section.u!(across.point)! - textureU));
             }
+            // The road's shape (road-shape.ts) against the baked road, down from 1 m above.
+            // None at a jump piece's start, where `place` already reads the jump.
+            const shape = roadShapeAt(guide, d, f);
+            const down = up.clone().negate();
+            for (const x of shape ? [-3, 0, 3] : []) {
+              const from = point(x, 1);
+              const mesh = below(point(x, 0), up);
+              const own = castShapeRay(shape!, from, down, 2);
+              if (!mesh) continue;
+              shapeSamples++;
+              if (own)
+                shapeGap.push(
+                  Math.abs(1 - own.distance - mesh.point.clone().sub(point(x, 0)).dot(up)),
+                );
+            }
           }
           const label = `${track} ${variant}`;
           const p99 = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length * 0.99)]!;
@@ -259,6 +278,14 @@ describe.skipIf(!hasData || !existsSync(ROAD))(
           expect(edgesOnRoad / samples, label).toBeGreaterThan(0.95);
           expect(uError.length / samples, label).toBeGreaterThan(0.9);
           expect(p99(uError), label).toBeLessThan(0.05);
+          // The road's shape meets the baked road wherever it is (2026-12-08: medians 2-7 cm,
+          // 95 % within 0.26 m, 0.58 m at worst, on t03 short).
+          const at = (q: number) =>
+            shapeGap.sort((a, b) => a - b)[Math.floor(shapeGap.length * q)]!;
+          expect(shapeGap.length / shapeSamples, label).toBeGreaterThan(0.99);
+          expect(at(0.5), label).toBeLessThan(0.1);
+          expect(at(0.95), label).toBeLessThan(0.35);
+          expect(Math.max(...shapeGap), label).toBeLessThan(0.8);
           world.free();
         }
       }

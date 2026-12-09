@@ -184,6 +184,19 @@ export const SUBSYSTEMS: Subsystem[] = [
     page: "docs/executable/replay.md",
   },
   {
+    id: "scenery",
+    title: "Track scenery and the road loaded for a layout (placement, layers, end caps)",
+    classes: [
+      "level_scenery",
+      "level_lights",
+      "track_endcap",
+      "track_tunnelcap",
+      "sr_track_scenery",
+    ],
+    settingsFiles: [],
+    page: "docs/executable/scenery.md",
+  },
+  {
     id: "edges",
     title: "Road edges and grinding",
     classes: [],
