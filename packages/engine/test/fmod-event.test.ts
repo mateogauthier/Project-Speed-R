@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fevEvents, parseFev, type FevCategory, type FevSoundInstance } from "@speed-r/formats";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   categoryVolume,
   envelopeAt,
@@ -148,8 +148,11 @@ describe("eventLayers", () => {
 });
 
 describe.skipIf(!existsSync(FEV))("the engine events (game data)", () => {
-  const fev = parseFev(new Uint8Array(readFileSync(FEV)));
-  const events = fevEvents(fev);
+  // Read in beforeAll: a skipped describe still runs its body to collect the tests.
+  let events: ReturnType<typeof fevEvents>;
+  beforeAll(() => {
+    events = fevEvents(parseFev(new Uint8Array(readFileSync(FEV))));
+  });
 
   it("crossfade the low, mid and high loops so the first layer is never silent", () => {
     for (const name of ["Car_Engine_002", "Car_Engine_002b"]) {

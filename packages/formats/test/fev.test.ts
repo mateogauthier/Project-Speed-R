@@ -3,7 +3,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { fevEvents, parseFev, parseFsb } from "../src/index.ts";
 import { Bytes, REPO_ROOT } from "./helpers.ts";
 
@@ -165,19 +165,25 @@ describe("parseFev", () => {
 });
 
 describe.skipIf(!hasSounds)("SRAUDIO.FEV (game data)", () => {
-  const f = parseFev(new Uint8Array(readFileSync(resolve(SOUNDS, "SRAUDIO.FEV"))));
-  const events = fevEvents(f);
-  const banks = new Map(
-    [
-      ["game", "GAME"],
-      ["menu", "MENU"],
-      ["music", "MUSIC"],
-      ["menu_mus", "MENU_MUS"],
-    ].map(([n, file]) => [
-      n,
-      parseFsb(new Uint8Array(readFileSync(resolve(SOUNDS, `${file}.FSB`)))).samples,
-    ]),
-  );
+  // Read in beforeAll: a skipped describe still runs its body to collect the tests.
+  let f: ReturnType<typeof parseFev>;
+  let events: ReturnType<typeof fevEvents>;
+  let banks: Map<string, ReturnType<typeof parseFsb>["samples"]>;
+  beforeAll(() => {
+    f = parseFev(new Uint8Array(readFileSync(resolve(SOUNDS, "SRAUDIO.FEV"))));
+    events = fevEvents(f);
+    banks = new Map(
+      [
+        ["game", "GAME"],
+        ["menu", "MENU"],
+        ["music", "MUSIC"],
+        ["menu_mus", "MENU_MUS"],
+      ].map(([n, file]) => [
+        n!,
+        parseFsb(new Uint8Array(readFileSync(resolve(SOUNDS, `${file}.FSB`)))).samples,
+      ]),
+    );
+  });
 
   it("parses the whole file", () => {
     expect(events.length).toBe(85);
