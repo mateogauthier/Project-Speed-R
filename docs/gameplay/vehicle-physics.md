@@ -120,3 +120,5 @@ None of this says the car feels like the original: that needs the comparison in 
 ## Speed-up pads
 
 The track layout's SPEEDUP items (`SRTrackAttachedObjectPhysicsSpeedup`), each a strip of about 90 m along the track in one of five lanes, are the pads (`packages/game/src/speedup-pads.ts`, `VehicleOptions.speedupPads`). A grounded car whose point is within `PAD_RADIUS` (2 m, ours: the original's touch test isn't read) of a strip's line gets `speedup_square_duration` seconds of the pad's push, renewed while it stays on: m · `speedup_square_acceleration` · f along the thrust direction and `speedup_extra_max_speed` more on the push's speed limit, as read in [executable/vehicle-handling.md](../executable/vehicle-handling.md#boost). The pads aren't drawn yet (their visual part, `SRTrackAttachedObjectVisualSpeedup`, isn't read).
+
+The web app draws the pads on the layout being raced (`apps/web/src/pad-meshes.ts`) as glowing strips of chevrons lying on the road, turned by the track frame's up. That look is ours: how the original draws them (`SRTrackAttachedObjectVisualSpeedup`) is not read. `&nopads` hides them.

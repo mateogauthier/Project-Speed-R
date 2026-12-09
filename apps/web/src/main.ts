@@ -81,6 +81,7 @@ import {
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
 import { FrontMenu, loadStrings } from "./front-menu.ts";
+import { padMeshes } from "./pad-meshes.ts";
 import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
@@ -481,6 +482,9 @@ async function start(setup: Setup): Promise<void> {
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
     const speedupPads = SpeedupPads.fromLayout(layout);
+    // The pads drawn on the road (ours; the original's look isn't read). `&nopads` hides them.
+    if (!new URLSearchParams(location.hash.slice(1)).has("nopads"))
+      world.add(padMeshes(layout, guide));
     // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
     // (debugging) `at` metres along the lap.
     const count = 1 + rivals.length;
