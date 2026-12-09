@@ -101,6 +101,11 @@ const BOOST_FILL_MAX_EXCESS = 10;
 /** In the hit state the car is braked by its speed, up to this much (`0x004e23f0`). */
 const HIT_BRAKE_MAX = 20;
 
+/** Ours: how long a slide against the road's edge lasts before it ends (s). */
+const EDGE_STUCK_SECONDS = 0.5;
+/** Ours: how long away from the edge ends the way out (s). */
+const EDGE_AWAY_SECONDS = 0.3;
+
 export class Handling {
   readonly body = new HandlingBody();
   readonly inertia: Inertia;
@@ -446,6 +451,30 @@ export class Handling {
       st.releasedThrottle = true;
     }
     if (body.speed < s.slideMinSpeed) st.sliding = false;
+    // Ours: a car that has slid against the road's edge with its body for EDGE_STUCK_SECONDS (not
+    // locked to it) gets out: its slide is held off every tick until its body has been away from
+    // the edge for EDGE_AWAY_SECONDS. Without it such a car kept sliding along the edge (pressed
+    // against it at an angle, the drift rule restarts the slide every tick), its thrust following
+    // its motion and its tyres not gripping, so it couldn't turn away (measured on t01: over 8 s
+    // against the edge at full lock). The stuck time adds up while the body touches the edge and
+    // runs down while it doesn't, so brief touches in a slide are left alone.
+    const touching = st.edgeContact && !st.edgeLock;
+    if (st.edgeEscape) {
+      st.sliding = false;
+      st.edgeAwayTime = touching ? 0 : st.edgeAwayTime + dt;
+      if (st.edgeAwayTime > EDGE_AWAY_SECONDS || st.edgeLock) {
+        st.edgeEscape = false;
+        st.edgeStuckTime = 0;
+      }
+    } else {
+      st.edgeStuckTime =
+        !st.sliding || st.edgeLock ? 0 : Math.max(0, st.edgeStuckTime + (touching ? dt : -dt));
+      if (st.edgeStuckTime > EDGE_STUCK_SECONDS) {
+        st.edgeEscape = true;
+        st.edgeAwayTime = 0;
+        st.sliding = false;
+      }
+    }
   }
 
   /** Boost requests and the boost's timer (`0x004d9ed0`, `0x004d85a0`). */

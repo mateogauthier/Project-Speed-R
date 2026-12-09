@@ -284,6 +284,11 @@ export interface HandlingState {
   wheels: [WheelState, WheelState, WheelState, WheelState];
   /** The car's collision shapes touch the road (`+0x4aa`). */
   bodyContact: boolean;
+  /** Ours: a body contact at the road's edge, and how long a slide has scraped it (handling.ts). */
+  edgeContact: boolean;
+  edgeStuckTime: number;
+  edgeEscape: boolean;
+  edgeAwayTime: number;
   /** Body contact or a wheel on the ground. */
   grounded: boolean;
   /** The same test with the previous tick's wheel flags. */
@@ -475,6 +480,10 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
   return {
     wheels: [wheel(), wheel(), wheel(), wheel()],
     bodyContact: false,
+    edgeContact: false,
+    edgeStuckTime: 0,
+    edgeEscape: false,
+    edgeAwayTime: 0,
     grounded: false,
     wasGrounded: false,
     groundNormal: new THREE.Vector3(0, 1, 0),

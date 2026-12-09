@@ -478,6 +478,8 @@ Read. It runs every tick from `0x004da120`, in this order:
 
 A slide also starts when the side friction saturates on a car that wasn't grounded on the previous tick, when a drift grows into one ([Drift](#drift-0x004e0e90)), on braking above 150, at boost level 4 while grounded (`0x004da120`) and during an edge lock.
 
+**Ours: a way out for a car stuck sliding against the road's edge.** When a sliding car's body has touched the road near its edge (a contact `u` within 0.05 above the grind strip's) for 0.5 s (the time adds up while touching and runs down while not), outside an edge lock, its slide is held off every tick until its body has been away from the edge for 0.3 s (`handling.ts`, `edgeEscape`). Without it, such a car kept sliding along the edge: pressed against it at an angle, the drift rule restarts the slide every tick, its thrust follows its motion and its tyres don't grip, so it couldn't turn away (measured on t01: over 8 s against the edge at full lock; out about 2 s after steering away with it). Ending the slide at every touch freed it too but cut normal slides near the edge and worsened the AI's races; this version leaves the AI's two-car races unchanged (t01, t03, t05 short). The original's edge catch keeps a car 0.7 inside the edge point, but the road shape (road-shape.ts) lets the body reach the edge's rising part first, where no edge rule runs.
+
 **A boost doesn't end a slide.** `0x004d85a0` sets a flag (`+0x4a5`) that this function tests to end one, but the flag is set after this function has run and `0x004e1a70` clears it at the start of the next tick, so the test never sees it.
 
 ## Boost
