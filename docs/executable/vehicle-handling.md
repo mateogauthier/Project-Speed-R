@@ -478,8 +478,6 @@ Read. It runs every tick from `0x004da120`, in this order:
 
 A slide also starts when the side friction saturates on a car that wasn't grounded on the previous tick, when a drift grows into one ([Drift](#drift-0x004e0e90)), on braking above 150, at boost level 4 while grounded (`0x004da120`) and during an edge lock.
 
-**Ours: touching the road's edge ends a slide.** A car whose body touches the road near its edge (a contact `u` within 0.05 above the grind strip's) and isn't locked to the edge stops sliding (`handling.ts`, `edgeContact`). Without it, a car that hit the edge kept sliding against it, its thrust along its motion and its tyres not gripping, and couldn't turn away (measured on t01: over 8 s against the edge at full lock; out in under 2 s with it). The original's edge catch keeps a car 0.7 inside the edge point, but the road shape (road-shape.ts) lets the body reach the edge's rising part first, where no edge rule runs.
-
 **A boost doesn't end a slide.** `0x004d85a0` sets a flag (`+0x4a5`) that this function tests to end one, but the flag is set after this function has run and `0x004e1a70` clears it at the start of the next tick, so the test never sees it.
 
 ## Boost

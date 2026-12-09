@@ -17,8 +17,6 @@ import { changeHealth } from "./bars.ts";
 import type { Handling } from "./handling.ts";
 import type { RoadContact, WheelHit } from "./state.ts";
 
-/** Ours: a body contact this close above the grind strip's inner `u` counts as touching the edge. */
-const EDGE_CONTACT_MARGIN = 0.05;
 /** A wheel or contact this close to the road's edge (folded `u`) raises the off-road flag. */
 export const OFF_ROAD_U = 0.15;
 /** A contact this far above the capsules' axis, in capsule radii, is on the roof (`0x004db200`). */
@@ -111,7 +109,6 @@ export function readContacts(h: Handling, contacts: readonly RoadContact[]): voi
   const { settings: s, state: st, body } = h;
   st.stripByBody = false;
   st.roofContact = false;
-  st.edgeContact = false;
   const onWheels = st.wheels.some((w) => w.grounded);
   const n = st.wheels.reduce((k, w) => k + (w.grounded ? 1 : 0), 0);
   const m = Math.min(contacts.length, 8);
@@ -130,7 +127,6 @@ export function readContacts(h: Handling, contacts: readonly RoadContact[]): voi
       st.contactPoint.add(contact.point);
     }
     const u = fold(contact.u);
-    if (u < s.grindUMax + EDGE_CONTACT_MARGIN) st.edgeContact = true;
     if (u > s.grindUMin && u < s.grindUMax) {
       st.inStrip = true;
       st.stripByBody = true;
