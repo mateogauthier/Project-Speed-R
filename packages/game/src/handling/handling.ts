@@ -446,6 +446,12 @@ export class Handling {
       st.releasedThrottle = true;
     }
     if (body.speed < s.slideMinSpeed) st.sliding = false;
+    // Ours: a car scraping the road's edge with its body (not locked to it) stops sliding. Without
+    // it a car that hit the edge kept sliding against it: its thrust follows its motion along the
+    // edge, its tyres don't grip, and it couldn't turn away (measured: over 8 s against the edge at
+    // full lock, out in under 2 s with this). The original's edge catch keeps a car off that part
+    // of the edge, which ours (road-shape.ts) lets the body reach.
+    if (st.edgeContact && !st.edgeLock) st.sliding = false;
   }
 
   /** Boost requests and the boost's timer (`0x004d9ed0`, `0x004d85a0`). */
