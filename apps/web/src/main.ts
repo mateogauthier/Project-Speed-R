@@ -20,7 +20,10 @@ import {
   applyMaterialExtras,
   ChaseCamera,
   defaultBindings,
+  type EventVoice,
   familyName,
+  GameAudio,
+  type StreamVoice,
   glyphLabel,
   HttpAssetSource,
   InputManager,
@@ -54,6 +57,28 @@ import {
   capMatrix,
   createTrackWorld,
   endCaps,
+  BOOST_FULL_EVENT,
+  boostEvent,
+  carEventSounds,
+  FINAL_LAP_EVENT,
+  FINISH_EVENT,
+  HEALTH_REFILL_EVENT,
+  JACK_JUMP_EVENT,
+  LAP_RECORD_EVENT,
+  SHUNT_EVENT,
+  SPEEDUP_EVENT,
+  EngineSound,
+  RaceSounds,
+  type SoundCue,
+  IMPACT_EVENT,
+  ImpactSounds,
+  SCRAPE_EVENT,
+  SKID_EVENT,
+  SurfaceSounds,
+  type LoopCommand,
+  MUSIC_VOLUME_SCALE,
+  MusicPlaylist,
+  musicFadeIn,
   findCarModel,
   formatRaceTime,
   gridSlot,
@@ -90,6 +115,37 @@ import { hideRoadBlockers } from "./road-blockers.ts";
 import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
+
+/** The game's sound, loaded with the first race; null when the assets have no sounds. */
+let audio: GameAudio | null = null;
+let audioLoad: Promise<GameAudio | null> | undefined;
+/** The original's race music playlist (its position carries over from race to race). */
+let playlist: MusicPlaylist | undefined;
+/** The music track playing, if any. */
+let music: StreamVoice | undefined;
+const loadAudio = () =>
+  (audioLoad ??= GameAudio.load(assets).then((a) => {
+    audio = a;
+    if (a) {
+      // The music option is at its maximum (ours: there's no options menu yet).
+      a.setCategoryVolume("music", MUSIC_VOLUME_SCALE * 1);
+      playlist = new MusicPlaylist(
+        (a.group("SR/Music")?.events ?? []).map((path) => ({
+          name: path.slice(path.lastIndexOf("/") + 1),
+          theme: Number(a.event(path)?.properties["Theme"] ?? 0) > 0,
+        })),
+      );
+    }
+    return a;
+  }));
+// Browsers keep audio suspended until the page is used.
+for (const type of ["keydown", "pointerdown"] as const) {
+  window.addEventListener(type, () => {
+    if (paused) return;
+    audio?.resume();
+    music?.play();
+  });
+}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("view");
@@ -333,6 +389,39 @@ interface Car {
   scan?: THREE.Points;
   /** The engine trail (car-effects.ts), when the model has exhaust outlets. */
   trail?: EngineTrail;
+  /** The original's engine sound for this car, and its playing event once loaded. */
+  engine: EngineSound;
+  engineVoice?: EventVoice | null;
+  /** A human driver's skid and scrape (the original gives other cars none). */
+  surface?: { rules: SurfaceSounds; skid: LoopSound; scrape: LoopSound };
+}
+
+/** A looping event started and stopped by the game's rules; it may still be loading. */
+class LoopSound {
+  private voice: Promise<EventVoice | null> | null = null;
+  current: EventVoice | null = null;
+  constructor(private readonly event: string) {}
+
+  apply(command: LoopCommand): void {
+    if (!audio || !command) return;
+    if (command === "start") {
+      const voice = audio.playLoop(this.event);
+      this.voice = voice;
+      void voice.then((v) => {
+        if (this.voice === voice) this.current = v;
+        else v?.stop();
+      });
+      return;
+    }
+    const voice = this.voice;
+    this.voice = null;
+    this.current = null;
+    void voice?.then((v) => v?.stop(command === "stop"));
+  }
+
+  stop(): void {
+    this.apply("stop");
+  }
 }
 
 interface Session {
@@ -358,6 +447,10 @@ interface Session {
   jumbotron: Jumbotron;
   /** `telemetry`: the player's car's last seconds, saved with `TRACE_KEY`. */
   recorder?: TraceRecorder;
+  /** The impact sounds' shared wait (the original's global). */
+  impacts: ImpactSounds;
+  /** The human racer's lap and finish sounds. */
+  raceSounds: RaceSounds;
 }
 
 let session: Session | undefined;
@@ -583,6 +676,15 @@ async function start(setup: Setup): Promise<void> {
         vehicle,
         model: carModel,
         wheels: wheelNodes(carModel),
+        // The player's car has a human driver, unless it drives itself (`demo`).
+        engine: new EngineSound(!demo),
+        surface: demo
+          ? undefined
+          : {
+              rules: new SurfaceSounds(),
+              skid: new LoopSound(SKID_EVENT),
+              scrape: new LoopSound(SCRAPE_EVENT),
+            },
       },
     ];
     if (rivals.length) {
@@ -615,6 +717,7 @@ async function start(setup: Setup): Promise<void> {
           vehicle: opponent,
           model: rival.model,
           wheels: wheelNodes(rival.model),
+          engine: new EngineSound(false),
           ai: new VehicleAi(opponent, ai, { form: forms[k]!, seed: setup.seed * 31 + k }),
         };
         if (aiDebug) {
@@ -685,6 +788,8 @@ async function start(setup: Setup): Promise<void> {
       cameraIndex: 0,
       jumbotron,
       recorder: telemetry ? new TraceRecorder(vehicle, TRACE_TICKS, STEP) : undefined,
+      impacts: new ImpactSounds(),
+      raceSounds: new RaceSounds(),
     };
     writeHash(setup, true);
     status.textContent = "";
@@ -693,6 +798,8 @@ async function start(setup: Setup): Promise<void> {
     paused = false;
     syncCars();
     chase.snap();
+    startEngineSounds(session);
+    startMusic(session, track.name);
     document.body.dataset.ready = "true";
   } catch (err) {
     status.textContent = `Could not load: ${(err as Error).message}`;
@@ -708,6 +815,13 @@ function stop(): void {
     scene.remove(c.model);
     if (c.scan) scene.remove(c.scan);
   }
+  for (const c of session.cars) {
+    c.engineVoice?.stop();
+    c.surface?.skid.stop();
+    c.surface?.scrape.stop();
+  }
+  music?.stop();
+  music = undefined;
   session.sim.world.free();
   session.jumbotron.dispose();
   post.configure(null);
@@ -900,6 +1014,13 @@ function renderBindings(): void {
 
 function setPaused(value: boolean): void {
   paused = value;
+  if (value) {
+    audio?.suspend();
+    music?.pause();
+  } else {
+    audio?.resume();
+    music?.play();
+  }
   if (pauseScreen) {
     if (value) pauseScreen.show();
     else pauseScreen.hide();
@@ -1043,6 +1164,7 @@ function frameUpdate(now: number): void {
       slowmo.left = Math.max(0, slowmo.left - dt);
       const alpha = session.sim.advance(dt * timeScale, drive, () => {
         race.step(STEP);
+        carSoundsTick(session!);
         const { stats } = race.racers[0]!;
         notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
         notes.best = stats.newBest ? BEST_LAP_SECONDS : Math.max(0, notes.best - STEP);
@@ -1055,6 +1177,8 @@ function frameUpdate(now: number): void {
       syncCars(alpha);
       const { state } = vehicle;
       session.chase.update(dt, view);
+      updateEngineSounds(session);
+      music?.fade(musicFadeIn(music.time));
       // The cars' effects (car-effects.ts), after the camera moved: the diamonds face it.
       const now = performance.now() / 1000;
       const effectCar = (c: Car) => ({
@@ -1123,6 +1247,109 @@ function frameUpdate(now: number): void {
   }
   post.render(scene, camera);
   session?.jumbotron.capture();
+}
+
+/**
+ * Starts each car's engine event (docs/executable/audio.md#engine-sound). `load` goes to its
+ * maximum once, as the original sets it; `rpm` follows the car from then on.
+ */
+function startEngineSounds(s: Session): void {
+  void loadAudio().then(async (a) => {
+    if (!a) return console.warn("No sounds in the assets: run pnpm extract with ffmpeg installed.");
+    if (!paused) a.resume();
+    const sounds = [IMPACT_EVENT, SKID_EVENT, SCRAPE_EVENT, SHUNT_EVENT, JACK_JUMP_EVENT];
+    sounds.push(SPEEDUP_EVENT, BOOST_FULL_EVENT, HEALTH_REFILL_EVENT, LAP_RECORD_EVENT);
+    sounds.push(FINAL_LAP_EVENT, FINISH_EVENT, ...[1, 2, 3, 4].map(boostEvent));
+    for (const name of sounds) a.preload(name);
+    await Promise.all(
+      s.cars.map(async (c) => {
+        const voice = await a.playLoop(c.engine.event, { volume: c.engine.volume });
+        if (session !== s) return voice?.stop();
+        const load = voice?.event.parameters.find((p) => p.name === "load");
+        if (load) voice!.setParameter("load", load.max);
+        c.engineVoice = voice;
+      }),
+    );
+    // For headless checks: how many engine events are playing.
+    document.body.dataset.engines = String(s.cars.filter((c) => c.engineVoice).length);
+  });
+}
+
+/**
+ * The race music (docs/executable/audio.md#music): the track's name is the theme, then the
+ * playlist's next enabled track plays, and at its end the one after.
+ */
+function startMusic(s: Session, theme: string): void {
+  void loadAudio().then((a) => {
+    if (!a || !playlist || session !== s) return;
+    playlist.setTheme(theme);
+    const playNext = async (): Promise<void> => {
+      const track = playlist!.next();
+      if (!track || session !== s) return;
+      const voice = await a.playStream(`SR/Music/${track.name}`, () => void playNext());
+      if (!voice) return;
+      if (session !== s) return voice.stop();
+      music?.stop();
+      music = voice;
+      // For headless checks: the track playing.
+      document.body.dataset.music = track.name;
+      voice.fade(0);
+      if (!paused) voice.play();
+    };
+    void playNext();
+  });
+}
+
+/** One simulation tick of the cars' sounds: engines, skid and scrape, impacts. */
+function carSoundsTick(s: Session): void {
+  for (const c of s.cars) {
+    const { state, settings } = c.vehicle;
+    c.engine.tick(state.rpm, settings.engine.maxRpm);
+    if (c.surface) {
+      const { skid, scrape } = c.surface.rules.tick(state);
+      c.surface.skid.apply(skid);
+      c.surface.scrape.apply(scrape);
+    }
+  }
+  const impacts = s.impacts.step(
+    STEP,
+    s.cars.map((c) => ({
+      state: c.vehicle.state,
+      edgeImpactMin: c.vehicle.settings.edgeImpactMinImpactVel,
+    })),
+  );
+  for (const p of impacts) void audio?.playOnce(IMPACT_EVENT, [p.x, p.y, p.z]);
+  const cues: SoundCue[] = s.cars.flatMap((c) => carEventSounds(c.vehicle.state, c.engine.human));
+  // The player's racer is the first; its sounds are a human's (not with `demo`).
+  const player = s.race.racers[0];
+  if (player && !demo) cues.push(...s.raceSounds.tick(player));
+  for (const { event, at } of cues)
+    void audio?.playOnce(event, at ? [at.x, at.y, at.z] : undefined);
+  // For headless checks: how many impact sounds started.
+  if (impacts.length) {
+    const body = document.body.dataset;
+    body.impacts = String(Number(body.impacts ?? 0) + impacts.length);
+  }
+}
+
+const listenerForward = new THREE.Vector3();
+const listenerUp = new THREE.Vector3();
+
+/** Each frame: the engines' `rpm` and positions, and the listener at the camera. */
+function updateEngineSounds(s: Session): void {
+  if (!audio) return;
+  camera.getWorldDirection(listenerForward);
+  listenerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  const p = camera.position;
+  audio.setListener([p.x, p.y, p.z], listenerForward.toArray(), listenerUp.toArray());
+  for (const c of s.cars) {
+    const m = c.model.position;
+    c.surface?.skid.current?.setPosition(m.x, m.y, m.z);
+    c.surface?.scrape.current?.setPosition(m.x, m.y, m.z);
+    if (!c.engineVoice) continue;
+    c.engineVoice.setParameter("rpm", c.engine.rpm);
+    c.engineVoice.setPosition(m.x, m.y, m.z);
+  }
 }
 
 /** Logs the player's car's latest step if it kicked the car along the track's up (`telemetry`). */

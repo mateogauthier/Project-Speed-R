@@ -8,3 +8,5 @@ export * from "./chase-camera.ts";
 export * from "./materials.ts";
 export * from "./jumbotron.ts";
 export * from "./post-effects.ts";
+export * from "./fmod-event.ts";
+export * from "./audio.ts";

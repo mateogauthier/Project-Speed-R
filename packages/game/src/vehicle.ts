@@ -24,7 +24,9 @@ import { handlingSettings, type HandlingSettings, type SpeedClass } from "./hand
 import {
   type CarfuInput,
   type CarfuTargets,
+  type HandlingSounds,
   NO_HIT,
+  noSounds,
   type OtherCar,
   type RoadContact,
   type TrackFrame,
@@ -37,6 +39,7 @@ import {
   GROUP_ENVIRONMENT,
   GROUP_ROAD,
   GROUP_TERRAIN,
+  GROUP_CONCRETE,
   GROUP_WRECKS,
   groups,
   roadSurface,
@@ -123,6 +126,8 @@ const SPAWN_CLEARANCE = 0.1;
  * A contact point at most this far from the scenery counts as touching it (m, ours): Rapier also
  * reports contacts a little before the shapes meet.
  */
+/** A speed-up's sound needs at least this squared speed (`0x005ebe3c`). */
+const SPEEDUP_SOUND_MIN_SPEED2 = 0.1;
 const TOUCH_DISTANCE = 0.01;
 /** The car-fu targets are looked for within this distance (`0x004dbfc0`). */
 const TARGET_RANGE = 100;
@@ -274,6 +279,26 @@ export interface VehicleState {
   edgeLocked: boolean;
   /** Sideways speed (m/s) of an edge impact in the latest step (`+0x92c`), or 0. */
   edgeImpact: number;
+  /** In the grind strip by the road's edge (`+0x48a`), on the ground or not. */
+  inStrip: boolean;
+  /** Something touches the car's roof (`+0x4a7`). */
+  roofContact: boolean;
+  /** On the ground: a body contact, an edge lock or a wheel (the original's test). */
+  grounded: boolean;
+  /**
+   * The latest step's contact with concrete scenery (`0x00439c10`): the speed into it (the step's
+   * starting velocity along the contact normal, m/s) and where, or null.
+   */
+  concreteContact: { speed: number; point: THREE.Vector3 } | null;
+  /**
+   * Where this car touched another in the latest step (`0x00439d80`), or null. Set on the car that
+   * judges the pair (the first of the two among the peers).
+   */
+  carContact: THREE.Vector3 | null;
+  /** The latest step's events that the original plays a sound for (`HandlingSounds`). */
+  sounds: HandlingSounds;
+  /** The boost level the latest step raised the car to, or 0 (`0x004d85a0`, `0x004d82a0`). */
+  boostLevelUp: number;
   /**
    * The visible wheels, in the original's order (front left, front right, back left, back right):
    * how far each sits below where the model has it, in the model's units (the suspension), and
@@ -329,6 +354,8 @@ export class Vehicle {
   private capsuleFilter = CAPSULE_FILTER;
   /** The two spheres that touch the scenery (`car+0x774`, `+0x778`). */
   private readonly sceneryColliders: RAPIER.Collider[] = [];
+  /** On a speed-up pad last step (for its sound). */
+  private onPad = false;
   /** Whether the scenery spheres touch the terrain now (`setTerrainContact`). */
   private terrainContact = true;
   /** Seconds left without collisions with other cars, after a respawn. */
@@ -416,6 +443,13 @@ export class Vehicle {
       grinding: false,
       edgeLocked: false,
       edgeImpact: 0,
+      inStrip: false,
+      roofContact: false,
+      grounded: false,
+      concreteContact: null,
+      carContact: null,
+      sounds: noSounds(),
+      boostLevelUp: 0,
       wheelDrop: [0, 0, 0, 0],
       wheelYaw: [0, 0, 0, 0],
       wheelRoll: 0,
@@ -624,9 +658,14 @@ export class Vehicle {
     // A grounded car over a speed-up pad gets its push for `speedup_square_duration` (renewed
     // while it stays on the strip).
     const hb = handling.body.position;
-    if (handling.state.grounded && this.speedupPads?.touches([hb.x, hb.y, hb.z])) {
-      handling.state.speedupTime = this.settings.speedupSquareDuration;
+    const onPad = handling.state.grounded && !!this.speedupPads?.touches([hb.x, hb.y, hb.z]);
+    if (onPad) handling.state.speedupTime = this.settings.speedupSquareDuration;
+    // Ours: the pad's sound plays when a touch starts, moving (`0x004d8710` plays it when a
+    // source first gives its speed-up, with a speed² of at least 0.1).
+    if (onPad && !this.onPad && handling.body.speed ** 2 >= SPEEDUP_SOUND_MIN_SPEED2) {
+      handling.state.sounds.speedup = true;
     }
+    this.onPad = onPad;
     handling.update(
       dt,
       driver
@@ -682,9 +721,13 @@ export class Vehicle {
     s.grinding = hs.inStrip && hs.grounded;
     s.edgeLocked = hs.edgeLock;
     s.edgeImpact = hs.impact ? hs.impactSpeed : 0;
+    s.inStrip = hs.inStrip;
+    s.roofContact = hs.roofContact;
+    s.grounded = hs.grounded;
     s.wheelsOnGround = hs.wheels.reduce((n, w) => n + (w.grounded ? 1 : 0), 0);
     s.jumping = hs.jump.active;
     s.groundNormal.copy(hs.groundNormal);
+    s.boostLevelUp = hs.boostLevel > s.boostLevel ? hs.boostLevel : 0;
     s.boostLevel = hs.boostLevel;
     s.boost = hs.boostLevel > 0 ? 1 : 0;
     s.boosts = hs.boosts;
@@ -720,7 +763,12 @@ export class Vehicle {
     const hs = this.handling.state;
     // Grinding wears the boost bar (`0x004e1350`) only while racing (state 2).
     this.handling.afterStep(this.racing);
+    s.carContact = null;
     this.carContacts();
+    s.concreteContact = this.concreteContact();
+    // The step's sound events, the car-fu hits' included; the next step starts afresh.
+    Object.assign(s.sounds, hs.sounds);
+    Object.assign(hs.sounds, noSounds());
     // Life support saved a destroyed driver (`0x004e4f10`): racing again.
     if (hs.healthRevived) {
       hs.healthRevived = false;
@@ -864,6 +912,12 @@ export class Vehicle {
       this.hitCar.player = this.handling.player;
       other.hitCar.racing = other.racing;
       other.hitCar.player = other.handling.player;
+      // Ours: halfway between the two cars stands in for the contact point.
+      this.state.carContact = v3
+        .copy(this.body.translation())
+        .add(other.body.translation())
+        .multiplyScalar(0.5)
+        .clone();
       const hit = carContact(this.hitCar, other.hitCar, normal);
       this.noteHit(hit);
       other.noteHit(hit);
@@ -1003,6 +1057,33 @@ export class Vehicle {
   }
 
   /** Whether the car touches scenery whose category wrecks a car (`0x40000000`, `Scenery`). */
+  /**
+   * The latest step's hardest contact with concrete scenery (`0x00439c10`): the speed into it
+   * along the contact normal at the step's start, or null. Ours: the car's position stands in
+   * for the contact point.
+   */
+  private concreteContact(): VehicleState["concreteContact"] {
+    let speed = -1;
+    const velocity = this.telemetry.velocityAtStart;
+    for (const collider of this.sceneryColliders) {
+      this.world.contactPairsWith(collider, (other) => {
+        if (!((other.collisionGroups() >>> 16) & GROUP_CONCRETE)) return;
+        this.world.contactPair(collider, other, (manifold) => {
+          for (let i = 0; i < manifold.numContacts(); i++) {
+            if (manifold.contactDist(i) > TOUCH_DISTANCE) continue;
+            const n = manifold.normal();
+            speed = Math.max(
+              speed,
+              Math.abs(velocity.x * n.x + velocity.y * n.y + velocity.z * n.z),
+            );
+          }
+        });
+      });
+    }
+    if (speed < 0) return null;
+    return { speed, point: new THREE.Vector3().copy(this.body.translation()) };
+  }
+
   private touchesWreckingScenery(): boolean {
     let touching = false;
     for (const collider of this.sceneryColliders) {

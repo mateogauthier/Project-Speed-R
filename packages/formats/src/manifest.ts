@@ -24,9 +24,14 @@ export interface AssetManifestEntry {
   source: string;
   /** Set when the file comes from the Wii data archive instead of the PS2's. */
   sourcePlatform?: "wii";
-  /** "image": a texture-only NIF (the front end's images) written as PNG. */
-  kind: "model" | "image" | "data" | "script" | "other";
+  /**
+   * "image": a texture-only NIF (the front end's images) written as PNG. "audio": a sound bank's
+   * index (`sounds/<bank>.json`); `bytes` counts it and its WAVs.
+   */
+  kind: "model" | "image" | "data" | "script" | "audio" | "other";
   bytes: number;
+  /** Audio: samples decoded from the bank. */
+  samples?: number;
   stats?: {
     meshes: number;
     triangles: number;

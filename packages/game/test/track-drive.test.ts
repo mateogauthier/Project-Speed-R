@@ -34,6 +34,8 @@ import {
   TrackGuide,
   Vehicle,
   VehicleAi,
+  ImpactSounds,
+  SurfaceSounds,
   type AiSettings,
 } from "../src/index.ts";
 import { glbTriangles } from "./glb.ts";
@@ -385,9 +387,24 @@ describe.skipIf(!hasData || !existsSync(ROAD))("AI opponents", () => {
     const longest = cars.map(() => 0);
     let order = "";
     let changes = 0;
+    // The sounds' triggers (car-sounds.ts), as if every car had a human's skid and scrape.
+    const impacts = new ImpactSounds(seededRandom(2));
+    const surfaces = cars.map(() => new SurfaceSounds());
+    const heard = { impacts: 0, cars: 0, edge: 0, skids: 0, scrapes: 0 };
     for (let i = 0; i < 60 * 240 && race.phase !== "over"; i++) {
       sim.step((car) => (race.canDrive(car) ? pilots.get(car)!.controls(STEP, race) : idle));
       race.step(STEP);
+      heard.impacts += impacts.step(
+        STEP,
+        cars.map((c) => ({ state: c.state, edgeImpactMin: c.settings.edgeImpactMinImpactVel })),
+      ).length;
+      cars.forEach((c, k) => {
+        if (c.state.carContact) heard.cars++;
+        if (c.state.edgeImpact > c.settings.edgeImpactMinImpactVel) heard.edge++;
+        const { skid, scrape } = surfaces[k]!.tick(c.state);
+        if (skid === "start") heard.skids++;
+        if (scrape === "start") heard.scrapes++;
+      });
       if (race.phase !== "racing") continue;
       race.racers.forEach((r, k) => {
         const stopped = r.state === "racing" && r.vehicle.state.velocity.length() < 1;
@@ -406,5 +423,12 @@ describe.skipIf(!hasData || !existsSync(ROAD))("AI opponents", () => {
     for (const t of longest) expect(t).toBeLessThan(ai.driveForwards.stuckTime + 2);
     // Not a train: the places change.
     expect(changes).toBeGreaterThan(0);
+    // Close racing: cars touch, slide and grind, and the shared wait spaces the impacts out
+    // (at most one per 0.16 s from contacts, edge impacts aside).
+    expect(heard.cars).toBeGreaterThan(0);
+    expect(heard.impacts).toBeGreaterThan(0);
+    expect(heard.impacts - heard.edge).toBeLessThanOrEqual(race.clock / 0.16 + 1);
+    expect(heard.skids).toBeGreaterThan(0);
+    expect(heard.scrapes).toBeGreaterThan(0);
   }, 120_000);
 });

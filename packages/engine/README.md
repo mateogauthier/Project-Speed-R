@@ -7,4 +7,5 @@ Engine code that isn't specific to Speed Racer.
 - `glyphLabel` and `pairLabel`: button prompts in each controller family's conventions (text for now; CC0 icons later).
 - `ChaseCamera`: follow camera driven by a `cameras.xml` entry.
 - `applyMaterialExtras`: applies material features glTF can't express, recorded by the extractor in material extras: additive glows, decal depth offset and sphere-mapped reflections (optionally masked by a gloss map).
-- **Planned:** audio (WebAudio) and renderer helpers.
+- `GameAudio`: the original's FMOD Designer events (`sounds/sraudio.json`) played with WebAudio: looping complex events (`playLoop`, an `EventVoice` per event, with its parameters and 3D position), one-shots (`playOnce`, the next wave by the template's play mode), streamed events for music (`playStream`, a `StreamVoice` through a media element), the events' fade times, category volumes and the listener. `fmod-event.ts` holds the pure math: a layer's volume envelopes, a sound's region and crossfades, and autopitch at a parameter value; see [docs/executable/audio.md](../../docs/executable/audio.md#playing-an-event).
+- **Planned:** speech; renderer helpers.

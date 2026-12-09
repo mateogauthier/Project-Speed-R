@@ -21,7 +21,9 @@ formats: openIso9660 ──► DATA/PS2.ZIP ──► openZip ──► entries 
    │                                                  game/profiles.json (road profiles),
    │                                                  tracks/tNN/layout.json + layout_lines.glb,
    │                                                  physics/*.physics.json + debug .glb)
-   └─ other ─► copied unchanged (.xml, .trk, .lua, …)
+   ├─ other ─► copied unchanged (.xml, .trk, .lua, …)
+   └─ DATA/PS2_PS2/SOUNDS/*.fsb ─► parseFsb ─► extractor: sounds/<bank>/*.opus (ffmpeg; else .wav) + sounds/<bank>.json
+      DATA/PS2_PS2/SOUNDS/SRAUDIO.FEV ─► parseFev ─► extractor: sounds/sraudio.json (events → assets)
    ▼
 extracted/assets/  + manifest.json               gitignored; served by the operator
    │  AssetSource (engine): HttpAssetSource today
@@ -33,20 +35,22 @@ extracted/assets/  + manifest.json               gitignored; served by the opera
           vehicle_settings_*.xml ─► HandlingSettings ─► Handling (the original's model)
                                                     ─► Vehicle (Rapier body, wheel rays)
           cameras.xml ─► ChaseCamera;  keyboard/gamepads ─► InputManager ─► prompts
+          sounds/sraudio.json + sounds/game/*.opus ─► GameAudio (WebAudio) ◄─ EngineSound (rpm), MusicPlaylist,
+                                                             SurfaceSounds, ImpactSounds, carEventSounds, RaceSounds
                                        InputManager ─► HumanDriver ─► DriverControls ─► Vehicle
 ```
 
 ## Packages
 
-| Package              | Role                                                                                                                                | Depends on             | Runs in                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
-| `@speed-r/formats`   | Parsers: ISO9660, zip, PNG encoder, NIF (+ PS2 and Wii textures, geometry streamer, track blocks), TGA/DDS/BMP, XDS, manifest types | —                      | Node and browser (no DOM/Node APIs)                                 |
-| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, Wii upgrade layer, CLI (`pnpm extract`, `pnpm cli`)           | formats                | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
-| `@speed-r/engine`    | `AssetSource` / `HttpAssetSource`, input (keyboard, gamepads, rebinding), button prompts, chase camera, material extras             | formats, three         | browser (input logic testable in Node)                              |
-| `@speed-r/game`      | Track guide, Rapier world and colliders, vehicle handling, fixed-step simulation, race flow, AI drivers, autopilot                  | formats, three, Rapier | Node and browser                                                    |
-| `apps/viewer`        | Model browser (Vite + three.js)                                                                                                     | engine, formats        | browser; dev server on localhost                                    |
-| `apps/web`           | Drivable prototype: menus, HUD, main loop                                                                                           | engine, game, formats  | browser; dev server on localhost                                    |
-| `tools/`             | Inspection scripts for reverse-engineering                                                                                          | formats (by path)      | Node                                                                |
+| Package              | Role                                                                                                                                          | Depends on             | Runs in                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
+| `@speed-r/formats`   | Parsers: ISO9660, zip, PNG encoder, NIF (+ PS2 and Wii textures, geometry streamer, track blocks), TGA/DDS/BMP, XDS, FSB, FEV, manifest types | —                      | Node and browser (no DOM/Node APIs)                                 |
+| `@speed-r/extractor` | Converters (NIF → glTF, XDS → JSON, track materials), PS2 extraction, Wii upgrade layer, CLI (`pnpm extract`, `pnpm cli`)                     | formats                | Node (core is browser-safe; `cli.ts` and `node-source.ts` use Node) |
+| `@speed-r/engine`    | `AssetSource` / `HttpAssetSource`, input (keyboard, gamepads, rebinding), button prompts, chase camera, material extras, audio                | formats, three         | browser (input logic testable in Node)                              |
+| `@speed-r/game`      | Track guide, Rapier world and colliders, vehicle handling, fixed-step simulation, race flow, AI drivers, autopilot                            | formats, three, Rapier | Node and browser                                                    |
+| `apps/viewer`        | Model browser (Vite + three.js)                                                                                                               | engine, formats        | browser; dev server on localhost                                    |
+| `apps/web`           | Drivable prototype: menus, HUD, main loop                                                                                                     | engine, game, formats  | browser; dev server on localhost                                    |
+| `tools/`             | Inspection scripts for reverse-engineering                                                                                                    | formats (by path)      | Node                                                                |
 
 Each package exports its TypeScript source directly (`"exports": "./src/index.ts"`). There is no build step except the Vite builds of the two apps.
 
@@ -85,6 +89,7 @@ Each package exports its TypeScript source directly (`"exports": "./src/index.ts
 | AI drivers                              | `packages/game/src/ai/` (the original's AI: settings, records and arbitrator, drive forwards, follow spline, avoidance, alliance, `AiDriver`, the season's form); `sense.ts` builds its context from a `Vehicle` and the `Race` (`VehicleAi`); opponents in `apps/web/src/main.ts`; see [executable/ai.md](executable/ai.md) and [gameplay/ai.md](gameplay/ai.md)                                                                  |
 | Demo driver                             | `packages/game/src/autopilot.ts` (`Autopilot`, a line follower with the original AI's stuck rule: the `demo` flag and comparisons)                                                                                                                                                                                                                                                                                                 |
 | Race rules (grid, laps, timing, finish) | `packages/game/src/circuit.ts` (line, lap distance and fraction) and `race.ts` (lap counter, stats, phases and lights, standings, wrong way, grid); HUD and results in `apps/web/src/main.ts`; see [race-rules.md](executable/race-rules.md) and [race-flow.md](gameplay/race-flow.md)                                                                                                                                             |
+| Sound                                   | `packages/engine/src/audio.ts` (`GameAudio`: WebAudio, the event file's events) and `fmod-event.ts` (an event's layers, crossfades and autopitch at a parameter value); the original's rules in `packages/game/src/engine-sound.ts`, `music.ts` and `car-sounds.ts` (with the contacts `Vehicle` reports); wired in `apps/web/src/main.ts`; see [executable/audio.md](executable/audio.md)                                         |
 | Rebuild a subsystem from the executable | Write its page in [executable/](executable/README.md), then replace the matching code above, keeping or adapting its tests                                                                                                                                                                                                                                                                                                         |
 | Controls, prompts                       | `packages/engine/src/input.ts` (devices, the original's PS2 pad map and dead zones), `glyphs.ts` (prompts); `packages/game/src/player.ts` (the original's human driver: actions to the driver's inputs, fed to the handling as `DriverControls` like the AI's); see [executable/player-input.md](executable/player-input.md)                                                                                                       |
 | Game client (menus, HUD, loading)       | `apps/web/src/main.ts`                                                                                                                                                                                                                                                                                                                                                                                                             |

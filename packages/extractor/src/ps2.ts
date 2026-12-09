@@ -23,6 +23,7 @@ import { WII_ZIP_PREFIX, type WiiUpgradeLayer } from "./wii-upgrade.ts";
 import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
 import { trackProfilesJson } from "./track-profiles.ts";
 import { physicsDebugGlb } from "./physics-debug.ts";
+import { extractSounds, type SoundEncoder } from "./audio.ts";
 import { engineTrailOutlets } from "./engine-trail.ts";
 import {
   nifTextureToPng,
@@ -46,6 +47,10 @@ export interface ExtractPs2Options {
   onProgress?: (done: number, total: number, path: string) => void;
   /** Wii upgrade layer: replaces PS2 textures with matching Wii ones (optional). */
   wii?: WiiUpgradeLayer;
+  /** Compresses the decoded sounds (the CLI's uses ffmpeg); without it they're written as WAV. */
+  soundEncoder?: SoundEncoder;
+  /** Sounds encoded at once. */
+  soundConcurrency?: number;
 }
 
 const DATA_ZIP = "DATA/PS2.ZIP";
@@ -53,7 +58,8 @@ const ZIP_PREFIX = "ps2_ps2/";
 
 /**
  * Extracts the game data from a PS2 disc image: models are converted to glTF, data and script
- * files are copied unchanged. Streamed audio and video are not handled yet.
+ * files are copied unchanged, sound banks are decoded (to WAV, or compressed by the caller's
+ * encoder). Video is not handled yet.
  */
 export async function extractPs2(
   iso: ByteSource,
@@ -272,6 +278,14 @@ export async function extractPs2(
       });
     }
   }
+  // The sound banks sit beside PS2.ZIP on the disc; the filter sees them as `data/ps2_ps2/sounds/…`.
+  manifest.entries.push(
+    ...(await extractSounds(disc, options.write, {
+      ...(options.filter ? { filter: options.filter } : {}),
+      ...(options.soundEncoder ? { encode: options.soundEncoder } : {}),
+      ...(options.soundConcurrency ? { concurrency: options.soundConcurrency } : {}),
+    })),
+  );
   options.onProgress?.(entries.length, entries.length, "");
   if (options.wii) {
     manifest.upgrades = {

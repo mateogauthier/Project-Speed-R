@@ -234,6 +234,22 @@ describe("RaceStats", () => {
     expect(ai.best).toBe(50);
   });
 
+  it("pulses a personal best on the first lap and each faster one", () => {
+    const s = new RaceStats();
+    s.completeLap(3, null); // from the grid: no lap yet
+    s.tick(DT, true, 0);
+    expect(s.personalBest).toBe(false);
+    const lap = (time: number) => {
+      s.current = time;
+      s.completeLap(3, null);
+      s.tick(DT, true, 0);
+      return s.personalBest;
+    };
+    expect(lap(50)).toBe(true);
+    expect(lap(52)).toBe(false);
+    expect(lap(49)).toBe(true);
+  });
+
   it("runs the timers only once green is given, the lap time only after the first crossing", () => {
     const s = new RaceStats();
     s.tick(1, false, 0);

@@ -59,6 +59,23 @@ describe("bars (0x004e4a50)", () => {
     expect(h.state.boosts).toBe(0);
   });
 
+  it("marks the sounds of a full bar and of a life-support press with something to spend", () => {
+    const { handling: h } = new FlatRoadCar(CARFU);
+    h.state.boostFill = 0.95;
+    fillBoostBar(h, 0.1);
+    expect(h.state.sounds.boostFull).toBe(true);
+    lifeSupport(h); // full health: no refill sound
+    expect(h.state.sounds.healthRefill).toBe(false);
+    changeHealth(h, -0.5);
+    lifeSupport(h);
+    expect(h.state.sounds.healthRefill).toBe(true);
+    h.state.boosts = 0;
+    h.state.boostFill = 0.005;
+    changeHealth(h, -0.5);
+    lifeSupport(h); // nothing to spend
+    expect(h.state.sounds.healthRefill).toBe(false);
+  });
+
   it("wrecks the driver when the health runs out, sooner when crushed", () => {
     const empty = new FlatRoadCar(CARFU).handling;
     changeHealth(empty, -1 / 0.8);
@@ -83,8 +100,11 @@ describe("car-fu moves", () => {
     car.velocity.set(0, 0, -30);
     car.step({ throttle: 1, carfu: { shunt: 1 } });
     expect(car.state.boostFill).toBeCloseTo(0.1);
+    expect(car.state.sounds.shunt).toBe(true);
+    car.state.sounds.shunt = false;
     car.run(0.1, { throttle: 1, carfu: { shunt: 1 } });
     expect(car.state.boostFill).toBeCloseTo(0.1); // still cooling down
+    expect(car.state.sounds.shunt).toBe(false);
     car.run(0.2, { throttle: 1 });
     expect(car.position.x).toBeLessThan(-1); // left is −x
   });
@@ -93,6 +113,7 @@ describe("car-fu moves", () => {
     const car = settled();
     car.step({ carfu: { jack: 5 } });
     expect(car.state.carfu.active).toBe(true);
+    expect(car.state.sounds.jackJump).toBe(true);
     expect(car.velocity.y).toBeGreaterThan(15); // four wheels × half of 10
     for (let i = 0; i < 600 && !(car.state.grounded && !car.state.carfu.airborne); i++) car.step();
     expect(car.state.carfu.airborne).toBe(false);
