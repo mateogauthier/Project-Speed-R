@@ -590,3 +590,10 @@ td button.listening {
   width: 256px;
   height: 64px;
 }
+
+/* With the original HUD its split list takes the lower left, so the prompts move above it. */
+#hud.original #prompts {
+  bottom: auto;
+  top: 28%;
+  max-width: 32%;
+}
