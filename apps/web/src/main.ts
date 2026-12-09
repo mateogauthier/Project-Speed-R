@@ -84,6 +84,7 @@ import {
 import { meshesFromScene } from "./collision.ts";
 import { FrontMenu, loadStrings } from "./front-menu.ts";
 import { OriginalHud, type SplitRow } from "./original-hud.ts";
+import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "./car-effects.ts";
 import { padMeshes } from "./pad-meshes.ts";
 import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
@@ -327,12 +328,16 @@ interface Car {
   ai?: VehicleAi;
   /** `aiDebug`: the scan's sample points. */
   scan?: THREE.Points;
+  /** The engine trail (car-effects.ts), when the model has exhaust outlets. */
+  trail?: EngineTrail;
 }
 
 interface Session {
   setup: Setup;
   /** The race's results were shown (once: the placings, then the end menu, stay as left). */
   resultsShown?: boolean;
+  /** The player's speed lines (car-effects.ts). */
+  speedLines?: SpeedLines;
   /**
    * Seconds left of the HUD's final-lap and best-lap notes, set by the stats' pulses, and of the
    * original HUD's finish notice (`PlayerWins`), set once when the player finishes.
@@ -615,6 +620,35 @@ async function start(setup: Setup): Promise<void> {
     }
     const vehicles = carList.map((c) => c.vehicle);
 
+    // The cars' engine trails (from their models' exhaust outlets) and the player's speed lines
+    // (car-effects.ts), in the race's world so they go with it.
+    const fx: EffectTextures = {
+      trail: await assetTexture("game/fx/enginetrail_texture_0.png"),
+      diamonds: await assetTexture("game/fx/enginetrail_shot_diamonds_texture_0.png"),
+      corona: await assetTexture("game/fx/corona_texture_0.png"),
+      speedLines: await assetTexture("game/fx/speedlines_0.png"),
+    };
+    await Promise.all(
+      carList.map(async (c, k) => {
+        const modelPath = k === 0 ? car.model : opponents[k - 1]?.model;
+        if (!modelPath) return;
+        try {
+          const outlets = JSON.parse(
+            new TextDecoder().decode(
+              await assets.read(modelPath.replace(/\.glb$/i, ".trail.json")),
+            ),
+          ) as TrailOutlet[];
+          c.trail = new EngineTrail(outlets, fx);
+          c.model.add(c.trail.local);
+          world.add(c.trail.world);
+        } catch {
+          // No outlets for this model in the extraction.
+        }
+      }),
+    );
+    const speedLines = new SpeedLines(fx);
+    world.add(speedLines.mesh);
+
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     const jumbotron = new Jumbotron(renderer);
     jumbotron.attach(world);
@@ -625,6 +659,7 @@ async function start(setup: Setup): Promise<void> {
     const environmentId = track.id.toUpperCase();
     session = {
       setup,
+      speedLines,
       notes: { finalLap: 0, best: 0, wins: 0, finished: false },
       sim: new Simulation(physicsWorld, vehicles),
       race: new Race(guide, vehicles, {
@@ -1011,6 +1046,19 @@ function frameUpdate(now: number): void {
       syncCars(alpha);
       const { state } = vehicle;
       session.chase.update(dt, view);
+      // The cars' effects (car-effects.ts), after the camera moved: the diamonds face it.
+      const now = performance.now() / 1000;
+      const effectCar = (c: Car) => ({
+        model: c.model,
+        velocity: c.vehicle.state.velocity,
+        health: c.vehicle.state.health / c.vehicle.settings.healthbarMaxLevel,
+        boostLevel: c.vehicle.state.boostLevel,
+        speed: Math.abs(c.vehicle.state.speed),
+      });
+      for (const c of session.cars) c.trail?.update(effectCar(c), camera, now);
+      const player = session.cars[0];
+      if (player)
+        session.speedLines?.update(effectCar(player), player.model.position, dt * timeScale);
       session.jumbotron.update(dt);
       // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));

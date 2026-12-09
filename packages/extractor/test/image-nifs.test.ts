@@ -10,6 +10,8 @@ describe("texture-only NIFs written as PNG", () => {
     expect(isImageNif("tracks/t01/grading.nif")).toBe(true);
     expect(isImageNif("tracks/t01/t01tspd1_colr.nif")).toBe(true);
     expect(isImageNif("tracks/generic/t99tspdb1_colr.nif")).toBe(true);
+    expect(isImageNif("game/fx/enginetrail_texture_0.nif")).toBe(true);
+    expect(isImageNif("game/fx/speedlines_0.nif")).toBe(true);
   });
 
   it("leaves models and other track textures", () => {
