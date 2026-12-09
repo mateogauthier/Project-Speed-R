@@ -60,6 +60,8 @@ export const GROUP_CAR = 0x0004;
 export const GROUP_WRECKS = 0x0008;
 export const GROUP_CAR_SCENERY = 0x0010;
 export const GROUP_TERRAIN = 0x0020;
+/** Scenery of the concrete kind (`0x20000000`), whose contacts the car's impacts read. */
+export const GROUP_CONCRETE = 0x0040;
 
 /** Restitution of the original's scenery contacts that bounce (`0x0043ae70`). */
 const SCENERY_BOUNCE = 0.5;
@@ -100,7 +102,12 @@ export function createTrackWorld(
     const bounce = kind === "wreck" || kind === "concrete" ? SCENERY_BOUNCE : 0;
     for (const shape of physics.shapes) {
       const surface = shape.type === "HEIGHTFIELD" ? GROUP_TERRAIN : GROUP_ENVIRONMENT;
-      const member = kind === "wreck" ? surface | GROUP_WRECKS : surface;
+      const member =
+        kind === "wreck"
+          ? surface | GROUP_WRECKS
+          : kind === "concrete"
+            ? surface | GROUP_CONCRETE
+            : surface;
       const desc = shapeCollider(rapier, shape);
       if (desc) {
         world.createCollider(
