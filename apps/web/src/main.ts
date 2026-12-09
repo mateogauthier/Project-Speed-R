@@ -963,6 +963,8 @@ function frameUpdate(now: number): void {
           lowHealth: state.lowHealth,
           boosts: state.boosts,
           gear: state.gear,
+          wrongWay: racer.wrongWay,
+          finalLap: notes.finalLap > 0,
           newBest: notes.best > 0,
         });
       }
@@ -1047,6 +1049,8 @@ function updateRaceHud(race: Race): void {
 
   const notes = session!.notes;
   if (racer.finished) showBanner(race.phase === "results" ? "" : "FINISH");
+  // The original HUD shows its own wrong way, final lap and new best lap.
+  else if (originalHud) showBanner("");
   else if (racer.wrongWay) showBanner("WRONG WAY", "warning");
   else if (notes.finalLap > 0) showBanner("FINAL LAP", "small");
   else if (notes.best > 0) showBanner("LAP RECORD", "small");

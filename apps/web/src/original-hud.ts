@@ -34,6 +34,10 @@ export interface HudValues {
   gear: number;
   /** A new best lap was set in the last 10 s. */
   newBest: boolean;
+  /** The player's car is going the wrong way (the race's own test). */
+  wrongWay: boolean;
+  /** The final lap has just started (shown for a few seconds). */
+  finalLap: boolean;
 }
 
 type Widget = MenuWindow["widgets"][number];
@@ -68,11 +72,15 @@ export class OriginalHud {
       loadStrings(assets),
     ]);
     const by = new Map(windows.map((w) => [w.path.split("/").at(-1)!, w]));
-    for (const name of ["Pos3", "LapCounter", "Speedo3"]) {
+    for (const name of ["Pos3", "LapCounter", "Speedo3", "WrongWay", "FinalLap"]) {
       const w = by.get(name);
       if (w) await hud.addWindow(assets, name, w, textures, strings);
     }
-    hud.labels({ lap: strings.LAP ?? "Lap", kmh: strings.HUD_KMH ?? "km/h" });
+    hud.labels({
+      lap: strings.LAP ?? "Lap",
+      kmh: strings.HUD_KMH ?? "km/h",
+      finalLap: strings.FINAL_LAP ?? "Final Lap",
+    });
     hud.fit();
     addEventListener("resize", () => hud.fit());
     return hud;
@@ -194,14 +202,21 @@ export class OriginalHud {
     if (health) health.style.backgroundColor = v.lowHealth ? LOW_HEALTH_COLOUR : HEALTH_COLOUR;
     this.show("hud3_speedo_glyph_boost", v.boosts > 0);
     this.show("hud3_speedo_glyph_flag", v.newBest);
+    // The race's notices: wrong way (`WrongWay`) and the final lap (`FinalLap`, mid-screen).
+    this.set("WrongWay.0", v.wrongWay ? (this.texts.get("WrongWay.0")?.dataset.label ?? "") : "");
+    this.set("FinalLap.0", v.finalLap ? (this.texts.get("FinalLap.0")?.dataset.label ?? "") : "");
   }
 
   /** Remembers the texts the updater swaps in and out, and sets the label the definition leaves empty. */
-  private labels(strings: { lap: string; kmh: string }): void {
+  private labels(strings: { lap: string; kmh: string; finalLap: string }): void {
     const lap = this.texts.get("LapCounter.0");
     if (lap) lap.dataset.label = strings.lap;
-    const best = this.texts.get("Speedo3.3");
-    if (best) best.dataset.label = best.textContent ?? "";
+    for (const key of ["Speedo3.3", "WrongWay.0"]) {
+      const el = this.texts.get(key);
+      if (el) el.dataset.label = el.textContent ?? "";
+    }
+    const final = this.texts.get("FinalLap.0");
+    if (final) final.dataset.label = strings.finalLap;
     this.set("Speedo3.1", strings.kmh);
   }
 
