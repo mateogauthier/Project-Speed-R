@@ -107,6 +107,47 @@ function nearestU(outline: readonly { p: Vec2; u: number }[], x: number, y: numb
   return u;
 }
 
+/** The original's ray test leaves out the outline's first and last three vertices (`0x004725b0`). */
+const RAY_SKIPPED_VERTICES = 3;
+
+/**
+ * The first hit of a 2D segment (s → e, parameter 0..1) with the outline, skipping its first and
+ * last `RAY_SKIPPED_VERTICES` vertices of profile `a` (by `u`): the parameter, the hit segment's
+ * unit normal (on the side the ray comes from) and the `u` there; null when it misses.
+ */
+function outlineHit(
+  outline: readonly { p: Vec2; u: number }[],
+  a: TrackProfile,
+  s: Vec2,
+  e: Vec2,
+): { t: number; n: Vec2; u: number } | null {
+  const vs = a.vertices;
+  const uMin = vs[RAY_SKIPPED_VERTICES]?.u ?? -Infinity;
+  const uMax = vs[vs.length - 1 - RAY_SKIPPED_VERTICES]?.u ?? Infinity;
+  const rx = e[0] - s[0];
+  const ry = e[1] - s[1];
+  let best: { t: number; n: Vec2; u: number } | null = null;
+  for (let i = 1; i < outline.length; i++) {
+    const p = outline[i - 1]!;
+    const q = outline[i]!;
+    if (p.u < uMin || q.u > uMax) continue;
+    const qx = q.p[0] - p.p[0];
+    const qy = q.p[1] - p.p[1];
+    const den = rx * qy - ry * qx;
+    if (Math.abs(den) < 1e-12) continue;
+    const wx = p.p[0] - s[0];
+    const wy = p.p[1] - s[1];
+    const t = (wx * qy - wy * qx) / den;
+    const k = (wx * ry - wy * rx) / den;
+    if (t < 0 || t > 1 || k < 0 || k > 1 || (best && t >= best.t)) continue;
+    const len = Math.hypot(qx, qy);
+    let n: Vec2 = [-qy / len, qx / len];
+    if (n[0] * rx + n[1] * ry > 0) n = [-n[0], -n[1]];
+    best = { t, n, u: p.u + (q.u - p.u) * k };
+  }
+  return best;
+}
+
 /**
  * The road's cross-section at lap distance `distance` (`0x004dac50`), or null where the guide has
  * no profiles. The frame is the original's track frame (x = row 0, the track's left; y the rolled
@@ -153,6 +194,25 @@ export function profileSection(
       const across = local.dot(x);
       outline ??= blendedOutline(a, b, f);
       return nearestU(outline, reversed ? -across : across, local.dot(y));
+    },
+    // The original's test (`0x004725b0`): the ray's ends in the section's plane, a 2D hit with
+    // the outline, the distance from the 2D hit parameter (the projection is linear, so it is the
+    // same along the 3D ray), the segment's normal back in 3D. Its second outline (a tube's
+    // roof) isn't tested here: a miss falls back to the road mesh.
+    ray: (from: THREE.Vector3, direction: THREE.Vector3, length: number) => {
+      outline ??= blendedOutline(a, b, f);
+      const sign = reversed ? -1 : 1;
+      local.copy(from).sub(origin);
+      const s: Vec2 = [sign * local.dot(x), local.dot(y)];
+      const e: Vec2 = [s[0] + sign * direction.dot(x) * length, s[1] + direction.dot(y) * length];
+      const hit = outlineHit(outline, a, s, e);
+      if (!hit) return null;
+      const normal = x
+        .clone()
+        .multiplyScalar(sign * hit.n[0])
+        .addScaledVector(y, hit.n[1])
+        .normalize();
+      return { distance: hit.t * length, normal, u: hit.u };
     },
   };
 }

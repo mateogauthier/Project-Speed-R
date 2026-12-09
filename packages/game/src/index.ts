@@ -20,3 +20,4 @@ export * from "./profile-section.ts";
 export * from "./road-shape.ts";
 export * from "./road-u.ts";
 export * from "./recovery.ts";
+export * from "./speedup-pads.ts";

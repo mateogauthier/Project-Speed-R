@@ -8,8 +8,8 @@
  *
  * Covered: the normal driving path (gravity, suspension, downforce, engine, steering, friction,
  * drift and slide, track following, boost), guided jumps (jump.ts), the road edge with its
- * grinding (edge.ts), the bars (bars.ts) and the car-fu moves (carfu.ts). Not covered: speed-up
- * pads and the slipstream.
+ * grinding (edge.ts), the bars (bars.ts), the car-fu moves (carfu.ts) and the speed-up pads'
+ * push (speedup-pads.ts). Not covered: the slipstream.
  */
 
 import * as THREE from "three";
@@ -350,6 +350,8 @@ export class Handling {
     if (st.sliding && st.boostLevel !== 4) {
       st.speedLimit = first + SLIDE_SPEED_LIMIT_SHARE * (st.speedLimit - first);
     }
+    // A speed-up pad raises the push's limit while it acts (docs/executable/vehicle-handling.md#boost).
+    if (st.speedupTime > 0) st.speedLimit += s.speedupExtraMaxSpeed;
     if (st.carfu.hyperspin) st.sliding = true;
     st.slideTime = st.sliding ? st.slideTime + dt : 0;
 

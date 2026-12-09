@@ -108,6 +108,12 @@ export interface HandlingSettings {
 
   /** `boost_acceleration_force` × scale. */
   boostAccelerationForce: number;
+  /** `speedup_square_duration` (`+0x6c8`): seconds a speed-up pad's push lasts. */
+  speedupSquareDuration: number;
+  /** `speedup_square_acceleration` × scale (`+0x6cc`): a speed-up pad's acceleration. */
+  speedupSquareAcceleration: number;
+  /** `speedup_extra_max_speed` (`+0x6d0`): added to the push's speed limit while a pad acts. */
+  speedupExtraMaxSpeed: number;
   /** `boost_duration_1` … `_4`, seconds per boost level. */
   boostDuration: [number, number, number, number];
   /** `boost_max_speed_<class>_1` … `_4`, × 0.75 as the loader does (a constant, not the scale). */
@@ -274,6 +280,9 @@ export function handlingSettings(s: GameSettings, speedClass: SpeedClass = 1): H
     boostbarMaxGrindingDamage: n("boostbar_max_grinding_damage", 0),
     strengthDamageMultiply: n("strength_damage_multiply", 1),
     boostAccelerationForce: scaled("boost_acceleration_force", 20),
+    speedupSquareDuration: n("speedup_square_duration", 3),
+    speedupSquareAcceleration: scaled("speedup_square_acceleration", 35),
+    speedupExtraMaxSpeed: n("speedup_extra_max_speed", 6),
     boostDuration: four(
       (level) => `boost_duration_${level}`,
       () => 4,

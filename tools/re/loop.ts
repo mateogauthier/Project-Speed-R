@@ -493,15 +493,15 @@ async function askAbout(label: string, args: string[]): Promise<void> {
   });
   const prompt = `${parts.join("\n\n")}\n\n## Question\n${readFileSync(questionFile, "utf8")}`;
   await checkpoint(LOOP_DIR, new Date(), log);
-  // --interno: an answer only for us (e.g. comparing our code with the original), kept without the
+  // --internal: an answer only for us (e.g. comparing our code with the original), kept without the
   // decompiler-output check and marked so it is never copied into the repo.
-  const internal = args.includes("--interno");
+  const internal = args.includes("--internal");
   const text = internal
     ? "<!-- INTERNAL: may quote decompiled code; never copy into the repo -->\n" +
       (await ask(model, `ask-${label}`, ASK_SYSTEM, prompt, SECTION_MAX_TOKENS)).content
     : await writeChecked(`ask-${label}`, ASK_SYSTEM, prompt, SECTION_MAX_TOKENS);
   mkdirSync(DRAFTS_DIR, { recursive: true });
-  const out = join(DRAFTS_DIR, `ask-${label}${internal ? ".interno" : ""}.md`);
+  const out = join(DRAFTS_DIR, `ask-${label}${internal ? ".internal" : ""}.md`);
   writeFileSync(out, text);
   log(`ask ${label}: answer at ${out}`);
 }

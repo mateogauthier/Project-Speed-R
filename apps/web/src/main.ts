@@ -70,6 +70,7 @@ import {
   seededRandom,
   Simulation,
   STEP,
+  SpeedupPads,
   TrackGuide,
   Vehicle,
   VehicleAi,
@@ -462,6 +463,10 @@ async function start(setup: Setup): Promise<void> {
     status.textContent = "Building collision…";
     await nextFrame();
     const world = new THREE.Group();
+    // `#…&hide=<node>[,<node>…]`: hides the scenery's nodes of those names (debugging what the
+    // scenery draws, e.g. Skorost's GONDOLA group crossing the road).
+    const hidden = new URLSearchParams(location.hash.slice(1)).get("hide")?.split(",") ?? [];
+    if (hidden.length) env.traverse((o) => void (hidden.includes(o.name) && (o.visible = false)));
     world.add(road, env);
     if (profiles) world.add(await trackCaps(dir, layout, setup.layout, profiles));
     scene.add(world);
@@ -472,12 +477,14 @@ async function start(setup: Setup): Promise<void> {
     const physicsWorld = createTrackWorld(rapier, roadMeshes, scenery);
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
+    const speedupPads = SpeedupPads.fromLayout(layout);
     // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
     // (debugging) `at` metres along the lap.
     const count = 1 + rivals.length;
     const slot = gridSlot(guide, 0, count);
     const vehicle = new Vehicle(rapier, physicsWorld, parseGameSettings(settings), guide, {
       carClass: setup.carClass,
+      speedupPads,
       ...(startAt
         ? {
             startIndex: Math.max(
@@ -507,6 +514,7 @@ async function start(setup: Setup): Promise<void> {
           guide,
           {
             carClass: setup.carClass,
+            speedupPads,
             startPiece: { piece, t },
             startLateral: lateral,
             player: false,
