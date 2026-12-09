@@ -294,7 +294,8 @@ export class Handling {
   /** Where the track goes ahead of the car (`0x004dbbf0`). */
   private lookAhead(track: TrackFrame): void {
     const { settings: s, state: st, body } = this;
-    if (body.position.distanceToSquared(st.trackPoint) > s.trackalignMaxDistance) return;
+    const limit = s.trackalignMaxDistance;
+    if (body.position.distanceToSquared(st.trackPoint) > limit * limit) return;
     const along = body.velocity.dot(st.trackForward);
     if (along > 0) {
       const target = track.ahead(along * s.trackalignSecondsAheadToLook);

@@ -4,13 +4,11 @@ How the original game's chase camera follows the car, read from `SLUS_218.12`. T
 
 ## Status
 
-Read statically on 2026-12-06. The local-model loop annotated the 197 functions around the camera and drafted a page; a reviewer then read the key functions (listed under [Functions](#functions)) and rewrote the page. **Nothing here is confirmed in PCSX2 yet.** Each statement is marked:
+Read statically on 2026-12-06: the key functions are listed under [Functions](#functions). **Nothing here is confirmed in PCSX2 yet.** Each statement is marked:
 
 - **read**: seen in the code of the function cited;
 - **deduced**: follows from the code plus the data or the strings, but isn't stated directly;
 - **assumed**: not read yet; our implementation picks the stated behaviour.
-
-The model's draft had the follow model, the clearance step and most constructor defaults wrong (see [Review notes](#review-notes)); every rule below was checked against the code.
 
 ## Objects
 
@@ -122,7 +120,7 @@ Arguments: a name, a cut flag and a remember flag (read).
 
 ## Events (`0x004c3df0`)
 
-From the loop's notes, **not reviewed yet**: game events switch to the `FalloutTest`, `ExplosionIminent`, `DestroyedTest`, `FinishedRace` and `ZoneMode` configs, depending on the car's state, and set the state word (`1` to freeze, `0x102` back to normal, `0x103` for zone mode).
+Unconfirmed, **not reviewed yet**: game events switch to the `FalloutTest`, `ExplosionIminent`, `DestroyedTest`, `FinishedRace` and `ZoneMode` configs, depending on the car's state, and set the state word (`1` to freeze, `0x102` back to normal, `0x103` for zone mode).
 
 ## Our implementation
 
@@ -149,20 +147,6 @@ Look back, the shake, the frozen state and the events aren't implemented yet. Ch
 | `0x004c4bb0` | vector smoother      | Moves a vector at 20 per second towards a car vector                     |
 | `0x004c3df0` | game events          | Event-driven config switches (not reviewed)                              |
 | `0x003af5c8` | tangent              | Library maths: range reduction and polynomial                            |
-
-## Review notes
-
-What the model's draft got wrong, for calibrating the loop:
-
-- It read the "change camera" input check as a ring buffer of game-flow nodes, and the look-back input as a "distance condition".
-- It described the follow step as one blended position. In fact the direction, distance and up lag separately.
-- It took the `camera_size` slot for a per-track-segment clearance table.
-- It read the branch-free clamps (`max 0`, `min 120`) as truncation to an integer.
-- It missed that the "projection polynomial" is a tangent.
-- It put `0x005c0752` down as the string `External` (it's `name`).
-- It got five constructor defaults wrong.
-
-Its function list, struct offsets and string addresses were mostly right.
 
 ## Open questions
 

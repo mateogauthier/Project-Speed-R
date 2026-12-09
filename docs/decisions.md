@@ -38,9 +38,9 @@ Decide once the vehicle code has been read (step 3 in [executable/README.md](exe
 
 ## 2026-12-06: MIT License
 
-**Decision:** the project is licensed under MIT, no longer GPL-3.0-or-later. New files carry `SPDX-License-Identifier: MIT`. Third-party code must have a permissive licence (MIT, BSD, Apache-2.0, ISC, zlib, CC0); no copyleft code is added.
+**Decision:** the project is licensed under MIT. Every file carries `SPDX-License-Identifier: MIT`. Third-party code must have a permissive licence (MIT, BSD, Apache-2.0, ISC, zlib, CC0); no copyleft code is added.
 
-**Why:** the owner's choice; a permissive licence makes the code easy to reuse. Mateo Gauthier is the only human contributor, and every dependency is permissive, so the change needed no one else's consent.
+**Why:** a permissive licence makes the code easy to reuse, and every dependency is permissive.
 
 **Consequences:** the licence covers this project's code and documentation only, never the game or its assets.
 

@@ -72,6 +72,8 @@ import {
   STEP,
   SpeedupPads,
   slowmoScale,
+  TRACE_TICKS,
+  TraceRecorder,
   TrackGuide,
   Vehicle,
   VehicleAi,
@@ -305,6 +307,8 @@ interface Session {
   cameraIndex: number;
   /** The stadium screens showing a piece of the screen (`jumbotrn`). */
   jumbotron: Jumbotron;
+  /** `telemetry`: the player's car's last seconds, saved with `TRACE_KEY`. */
+  recorder?: TraceRecorder;
 }
 
 let session: Session | undefined;
@@ -315,9 +319,13 @@ let noPost = false;
 let ps2Post = false;
 /**
  * `#…&telemetry`: logs every step that kicks the player's car along the track's up by more than
- * `KICK_SPEED`, with where the kick came from, to the console and `window.speedrKicks`.
+ * `KICK_SPEED`, with where the kick came from, to the console and `window.speedrKicks`; and
+ * records the car's last `TRACE_TICKS` ticks, saved as a JSON file with `TRACE_KEY` (or read
+ * with `window.speedrTrace()`).
  */
 let telemetry = false;
+/** Saves the recorded trace (`telemetry`; ours). */
+const TRACE_KEY = "F9";
 /** A kick worth logging (m/s in one step; ours). */
 const KICK_SPEED = 1.5;
 /** One logged kick. */
@@ -574,6 +582,7 @@ async function start(setup: Setup): Promise<void> {
       chase,
       cameraIndex: 0,
       jumbotron,
+      recorder: telemetry ? new TraceRecorder(vehicle, TRACE_TICKS, STEP) : undefined,
     };
     writeHash(setup, true);
     status.textContent = "";
@@ -899,7 +908,13 @@ function frameUpdate(now: number): void {
       };
       if (!demo) human.setActions(playerActions(frame));
       const ais = new Map(session.cars.flatMap((car) => (car.ai ? [[car.vehicle, car.ai]] : [])));
+      let playerControls: VehicleControls | DriverControls = NO_INPUT;
       const drive = (v: Vehicle): VehicleControls | DriverControls => {
+        const controls = controlsFor(v);
+        if (v === vehicle) playerControls = controls;
+        return controls;
+      };
+      const controlsFor = (v: Vehicle): VehicleControls | DriverControls => {
         if (v === vehicle && !demo) {
           // Every tick reads the player (`0x0042cf40`), so a press made while the car can't
           // drive is used up there and not kept for later. Ours: no input while held on the
@@ -929,7 +944,10 @@ function frameUpdate(now: number): void {
         const { stats } = race.racers[0]!;
         notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
         notes.best = stats.newBest ? BEST_LAP_SECONDS : Math.max(0, notes.best - STEP);
-        if (telemetry) noteKick(vehicle, session!);
+        if (telemetry) {
+          noteKick(vehicle, session!);
+          session!.recorder?.record(playerControls);
+        }
       });
       if (vehicle.state.respawns !== respawns) session.chase.snap();
       syncCars(alpha);
@@ -1013,6 +1031,46 @@ function noteKick(vehicle: Vehicle, session: Session): void {
     entry,
   );
 }
+
+/** The recorded trace with what it was recorded on, or null without `telemetry`. */
+function currentTrace() {
+  if (!session?.recorder) return null;
+  const { setup } = session;
+  return session.recorder.trace({
+    track: setup.track,
+    layout: setup.layout,
+    car: setup.car,
+    carClass: setup.carClass,
+    savedAt: new Date().toISOString(),
+  });
+}
+(globalThis as { speedrTrace?: typeof currentTrace }).speedrTrace = currentTrace;
+
+/** Downloads the recorded trace as a JSON file (`TRACE_KEY`). */
+function saveTrace(): void {
+  const trace = currentTrace();
+  if (!trace) return;
+  const stamp = trace.meta.savedAt as string;
+  const name = `speedr-trace-${trace.meta.track}-${trace.meta.layout}-${stamp.replace(/[:.]/g, "-")}.json`;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(trace)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  // Firefox can drop a download whose link is revoked at once.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  const last = trace.samples.at(-1);
+  console.log(
+    `trace saved: ${name}, ${trace.samples.length} ticks${last ? `, ending at ${Math.round(last.distance)} m` : ""}`,
+  );
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.code === TRACE_KEY && session?.recorder) {
+    e.preventDefault();
+    saveTrace();
+  }
+});
 
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 const banner = $("banner");

@@ -4,11 +4,11 @@ How the original game drives the cars, read from `SLUS_218.12`. Settings: `vehic
 
 ## Status
 
-Read statically on 2026-12-06. The local-model loop annotated the functions; a reviewer then read the ones listed below against the code and wrote the behaviour sections. The normal driving path is covered: gravity, suspension, downforce, steering, engine, friction, drift and slide, track following and boost. The road edge, the jumps and car-fu have their own pages ([road-edges.md](road-edges.md), [jumps-and-respawn.md](jumps-and-respawn.md), [boost-and-car-fu.md](boost-and-car-fu.md)). The normal driving path is implemented from this page in `packages/game/src/handling/`; writing it meant reading the code again, which corrected five statements ([Review notes](#review-notes)). **Nothing here is confirmed in PCSX2 yet.** Statements are marked **read** (seen in the function cited) or **deduced**.
+Read statically on 2026-12-06: the functions listed below were read against the code. The normal driving path is covered: gravity, suspension, downforce, steering, engine, friction, drift and slide, track following and boost. The road edge, the jumps and car-fu have their own pages ([road-edges.md](road-edges.md), [jumps-and-respawn.md](jumps-and-respawn.md), [boost-and-car-fu.md](boost-and-car-fu.md)). The normal driving path is implemented from this page in `packages/game/src/handling/`; writing it meant reading the code again, which corrected five statements ([Corrections](#corrections)). **Nothing here is confirmed in PCSX2 yet.** Statements are marked **read** (seen in the function cited) or **deduced**.
 
 ## How the code was found
 
-The settings are read once, by the loader `0x004d4a10`, into fields of the car object. The code that applies them then uses only the fields, never the key strings, so searching by string finds only the loader. The loop's `fieldEntries` option (`tools/re/index.ts`, `fieldReaders`) does this mapping:
+The settings are read once, by the loader `0x004d4a10`, into fields of the car object. The code that applies them then uses only the fields, never the key strings, so searching by string finds only the loader. So the way in is to map fields back to keys:
 
 1. It pairs each key the loader reads with the field it stores next.
 2. It takes as entry points the functions near the loader (within 0x20000) that read two or more of those fields.
@@ -74,7 +74,7 @@ Read from `0x004d4a10`. "Scaled" values are multiplied, when loaded, by the car'
 | `+0x634` | `trackalign_alignment_force`                 |        |
 | `+0x638` | `trackalign_dampening_factor`                |        |
 | `+0x63c` | `trackalign_seconds_ahead_to_look`           |        |
-| `+0x640` | `trackalign_max_distance`                    |        |
+| `+0x640` | `trackalign_max_distance` (stored squared)   |        |
 | `+0x644` | `autodrive_trackalign_force`                 |        |
 | `+0x648` | `autodrive_trackalign_dampening`             |        |
 | `+0x64c` | `fix_my_steering_on_time`                    |        |
@@ -284,7 +284,7 @@ Read in outline. The driver has a track follower (`driver+0x19c`) that knows the
 - a **target** further along the track, by the distance covered in `trackalign_seconds_ahead_to_look` at the current speed along the track: point `+0x3dc`, direction `+0x3d0`. It is refreshed only while the car moves forward along the track;
 - the track frame **one tick ahead**: its up `+0x3f8` and its forward `+0x3ec`. From them, the track's pitch over one tick, `+0x2dc` = asin(track up now · track forward next).
 
-The target and the frame one tick ahead come from `0x004dbbf0`, which does nothing while the squared distance from the car to the track point is above `trackalign_max_distance` (the setting is compared with a squared distance): the values then stay as they were.
+The target and the frame one tick ahead come from `0x004dbbf0`, which does nothing while the car is further from the track point than `trackalign_max_distance` (the loader `0x004d4a10` squares the setting, and `0x004dbbf0` compares it with the squared distance): the values then stay as they were.
 
 The road surface itself is a set of cross-section profiles swept along the spline; see [../formats/track-profiles.md](../formats/track-profiles.md) and [track-frame.md](track-frame.md).
 
@@ -532,9 +532,7 @@ Read: only the loader touches these fields.
 
 `cushion_rate`, `cushion_check_length`, `cushioning_max_dist`, `airguidance_max_distance`, `airguidance_softening`, `friction_lowspeed_resistance`, `sliding_no_fricton_period`, `fix_my_steering_on_time`, `fix_my_steering_tween_time`, `fix_my_steering_align_force` (the flag that would select them, `+0x487`, is never set, which also leaves the one use of `fix_my_steering_dampening` unreachable), `steering_rotation_acceleration`, `steering_rotation_damping`, `steering_min_tween_down_speed`, `steering_max_tween_down_speed`, `steering_min_proportion`. `steering_min_speed` is overwritten with 0. The road edge's `grind_powerbar_modifier`, `grind_critical_angle`, `grinding_rotation_acceleration`, `grind_friction_amount` and `grind_slowdown_factor` aren't used either ([road-edges.md](road-edges.md#settings)).
 
-## Review notes
-
-The local model annotated these functions before the review. Most of its names for the force functions were right. These were wrong: the wheel-ray results (`0x004db7e0`, named as suspension forces), the brake (`0x004def70`, named as slope drag), the guided-jump set-up (`0x004d98f0`, named as a wheel brake), the curvature following (`0x004e0ff0`, named as aerodynamic drag), and the engine's rpm update and gear changes (`0x004c50f0`, `0x004c4ff0`). It didn't recognise the ODE body functions, and it left `0x004e23f0` and `0x004da120` without a note (too long for it). Some helpers outside the car class carry a "Camera" prefix left over from the camera study (an input lookup `0x001537d0`, a position getter `0x004ba5a0`); the loop's prompt now warns the model when nothing ties a function to the subsystem.
+## Corrections
 
 Corrected on 2026-12-06, when the code was read again to implement it: a wheel ray without a hit keeps a distance of 1,000,000, not the largest float; the ground normal is a smoothed average, not the tick's average; only the wide cone of the slide state opens towards the target; a boost doesn't end a slide; ending a slide with the throttle drops a gear without the gear-change time.
 

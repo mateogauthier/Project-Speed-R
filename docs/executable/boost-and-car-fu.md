@@ -267,10 +267,6 @@ Ours, not the original's:
 
 The AI's car-fu channels are passed to the handling, and the alliance behaviour asks for car-fu with a human near ([ai.md](ai.md#alliance-allies-rivals-car-fu-player-attraction)). Tests: `packages/game/test/carfu.test.ts` (the bars, the moves and the hits on the handling alone) and `vehicle.test.ts` (two cars meeting in the Rapier world: a knock, and a hard hit).
 
-## Review notes
-
-The local model's draft for this subsystem (`carfu.md` in the loop) described mostly other code: the speed-up squares, a track-attached object's look-ahead and the component framework. Its table of the bar settings had the right offsets for most keys, but the health is at `+0x64` (not `+0x100`), `boostbar_max_grinding_damage` is the bar's cost of grinding (not health damage), `healthbar_boost_to_health` is life support's rate (not an overflow share), and "operation 11" is the reset. It took the road-edge grinding for car-fu.
-
 ## Open questions
 
 - All of it in PCSX2: a memory watch on the bar object and the car-fu fields while pressing each button.
