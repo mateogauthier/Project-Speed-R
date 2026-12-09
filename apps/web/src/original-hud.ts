@@ -92,6 +92,16 @@ function healthColour(ratio: number): string {
   return ratio > HEALTH_MID ? MID_HEALTH_COLOUR : LOW_HEALTH_COLOUR;
 }
 
+/**
+ * The HUD's pulse (`0x00489910`, its wave a fast sine approximation, `0x0048ad20`): `base +
+ * amplitude · (sin(2π · t / period) · 0.5 + 0.5)`. With low health the player updater pulses the
+ * health curve and the low-health glyph with period 0.5 s, base 0.25 and amplitude 0.75
+ * (`0x0042b540`); ours: as their opacity, on the page's clock.
+ */
+function pulse(t: number, period: number, base: number, amplitude: number): number {
+  return base + amplitude * (Math.sin((2 * Math.PI * t) / period) * 0.5 + 0.5);
+}
+
 export class OriginalHud {
   readonly element = document.createElement("div");
   private readonly stage = document.createElement("div");
@@ -339,6 +349,10 @@ export class OriginalHud {
     this.show("hud3_speedo_glyph_lowhp", v.lowHealth);
     const health = this.clips.get(HEALTH_CURVE);
     if (health) health.style.backgroundColor = healthColour(v.healthRatio);
+    const glow = v.lowHealth ? pulse(performance.now() / 1000, 0.5, 0.25, 0.75).toFixed(2) : "1";
+    for (const el of [health, this.glyphs.get("hud3_speedo_glyph_lowhp")]) {
+      if (el && el.style.opacity !== glow) el.style.opacity = glow;
+    }
     this.show("hud3_speedo_glyph_boost", v.boosts > 0);
     this.show("hud3_speedo_glyph_flag", v.newBest);
     // The race's notices: wrong way (`WrongWay`) and the final lap (`FinalLap`, mid-screen).
