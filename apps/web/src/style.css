@@ -546,3 +546,54 @@ td button.listening {
 .front-summary-text.player {
   color: var(--accent) !important;
 }
+
+/* The original's race HUD (original-hud.ts): its 640 × 480 screen over the game. */
+.original-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.original-hud-stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-origin: center;
+}
+
+.original-hud-stage > div,
+.original-hud-image,
+.original-hud-text {
+  position: absolute;
+}
+
+.original-hud-image {
+  background-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+
+.original-hud-text {
+  font:
+    italic 700 20px/1 system-ui,
+    sans-serif;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+
+/* Our speed box goes when the original HUD is shown. */
+#hud.original::before {
+  display: none;
+}
+
+/* A split-time row's background (hud_splittime_player / _other). */
+.split-bg {
+  width: 256px;
+  height: 64px;
+}
+
+/* With the original HUD its split list takes the lower left, so the prompts move above it. */
+#hud.original #prompts {
+  bottom: auto;
+  top: 28%;
+  max-width: 32%;
+}

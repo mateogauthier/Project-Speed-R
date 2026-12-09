@@ -71,6 +71,7 @@ import {
   Simulation,
   STEP,
   SpeedupPads,
+  slowmoScale,
   TRACE_TICKS,
   TraceRecorder,
   TrackGuide,
@@ -82,6 +83,8 @@ import {
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
 import { FrontMenu, loadStrings } from "./front-menu.ts";
+import { OriginalHud, type SplitRow } from "./original-hud.ts";
+import { padMeshes } from "./pad-meshes.ts";
 import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
@@ -405,6 +408,8 @@ function applyHash(): boolean {
 }
 
 async function start(setup: Setup): Promise<void> {
+  slowmo.left = 0;
+  slowmo.sinceHit = -1;
   raceSummary?.hide();
   endScreen?.hide();
   document.body.dataset.ready = "false";
@@ -486,6 +491,9 @@ async function start(setup: Setup): Promise<void> {
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
     const speedupPads = SpeedupPads.fromLayout(layout);
+    // The pads drawn on the road (ours; the original's look isn't read). `&nopads` hides them.
+    if (!new URLSearchParams(location.hash.slice(1)).has("nopads"))
+      world.add(padMeshes(layout, guide));
     // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
     // (debugging) `at` metres along the lap.
     const count = 1 + rivals.length;
@@ -845,7 +853,19 @@ const grind = $("grind");
 const gearValue = $("gear");
 const boostBar = $("boost-bar");
 const healthBar = $("health-bar");
+// The original's race HUD (original-hud.ts) in place of ours; `&ourhud` keeps ours.
+let originalHud: OriginalHud | null = null;
+if (!new URLSearchParams(location.hash.slice(1)).has("ourhud")) {
+  void OriginalHud.create(assets).then((h) => {
+    originalHud = h;
+    hud.append(h.element);
+    hud.classList.add("original");
+    for (const id of ["speed", "gear", "bars"]) $(id).style.display = "none";
+  });
+}
 let last = performance.now();
+/** The car-fu slow motion's seconds left, and the player's car's `sinceHit` last frame (−1: none yet). */
+const slowmo = { left: 0, sinceHit: -1 };
 
 let loopError: string | undefined;
 
@@ -911,7 +931,15 @@ function frameUpdate(now: number): void {
       const { notes } = session;
       // Held on the grid until green, and coasting after the finish (ours: the original's
       // autopilot drives on). The stats' pulses last one step, so they're read after each.
-      const alpha = session.sim.advance(dt, drive, () => {
+      // The car-fu slow motion (slowmo.ts): a new hit on the player's car (its `sinceHit` back
+      // to 0) starts it; it runs on real time and scales the simulation's.
+      if (slowmo.sinceHit >= 0 && vehicle.state.sinceHit < slowmo.sinceHit) {
+        slowmo.left = vehicle.settings.slowmoDuration;
+      }
+      slowmo.sinceHit = vehicle.state.sinceHit;
+      const timeScale = slowmoScale(slowmo.left, vehicle.settings.slowmoDuration);
+      slowmo.left = Math.max(0, slowmo.left - dt);
+      const alpha = session.sim.advance(dt * timeScale, drive, () => {
         race.step(STEP);
         const { stats } = race.racers[0]!;
         notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
@@ -939,6 +967,26 @@ function frameUpdate(now: number): void {
       const health = Math.min(1, state.health / s.healthbarMaxLevel);
       healthBar.firstElementChild!.setAttribute("style", `width: ${(100 * health).toFixed(1)}%`);
       healthBar.classList.toggle("low", state.lowHealth);
+      if (originalHud) {
+        const racer = race.racers[0]!;
+        originalHud.update({
+          place: racer.place > 0 ? racer.place : 1,
+          racers: race.racers.length,
+          lap: Math.min(Math.max(racer.stats.lap, 1), Math.max(race.laps, 1)),
+          laps: race.laps,
+          speed: Math.abs(state.speed) * 3.6,
+          speedRatio: Math.abs(state.speed) / s.maxSpeed,
+          boostRatio: fill,
+          healthRatio: health,
+          lowHealth: state.lowHealth,
+          boosts: state.boosts,
+          gear: state.gear,
+          wrongWay: racer.wrongWay,
+          finalLap: notes.finalLap > 0,
+          splits: splitRows(race, session.cars),
+          newBest: notes.best > 0,
+        });
+      }
       updateRaceHud(race);
     }
   }
@@ -1029,6 +1077,38 @@ const banner = $("banner");
 const lights = $("lights");
 /** The HUD's final-lap note after the final-lap pulse (s, `0x0042b540`). */
 const FINAL_LAP_SECONDS = 2.5;
+
+/**
+ * The split-time list's rows: four drivers by place around the player (the original centres the
+ * player), each with its car's name. The player's row shows its race time; a rival's shows its
+ * gap at the latest 30 m split mark both have passed on the same lap ("-" ahead of the player,
+ * "+" behind). Ours: which four, the gap's sign, and no gap across laps.
+ */
+function splitRows(race: Race, cars: Car[]): SplitRow[] {
+  const me = race.racers[0]!;
+  const order = race.racers
+    .map((r, k) => ({ r, k }))
+    .sort((a, b) => (a.r.place || 99) - (b.r.place || 99));
+  const at = order.findIndex((o) => o.k === 0);
+  const start = Math.max(0, Math.min(at - 2, order.length - 4));
+  const clock = (s: string) => s.replace(":", "'").replace(".", ",");
+  return order.slice(start, start + 4).map(({ r, k }, i) => {
+    let time = "";
+    if (k === 0) time = clock(formatRaceTime(me.stats.total));
+    else if (r.stats.lap === me.stats.lap) {
+      const mark = Math.min(me.lastSplit, r.lastSplit);
+      const gap = mark >= 0 ? r.splits[mark]! - me.splits[mark]! : NaN;
+      if (Number.isFinite(gap))
+        time = `${gap < 0 ? "-" : "+"}${Math.abs(gap).toFixed(2).replace(".", ",")}`;
+    }
+    return {
+      name: cars[k]?.name ?? `car ${k + 1}`,
+      place: r.place > 0 ? r.place : start + i + 1,
+      time,
+      player: k === 0,
+    };
+  });
+}
 /** The HUD's best-lap note after the new-record pulse (s, `0x0042b540`). */
 const BEST_LAP_SECONDS = 5;
 /** Ours: how long the green light stays up after the start (s). */
@@ -1060,6 +1140,8 @@ function updateRaceHud(race: Race): void {
 
   const notes = session!.notes;
   if (racer.finished) showBanner(race.phase === "results" ? "" : "FINISH");
+  // The original HUD shows its own wrong way, final lap and new best lap.
+  else if (originalHud) showBanner("");
   else if (racer.wrongWay) showBanner("WRONG WAY", "warning");
   else if (notes.finalLap > 0) showBanner("FINAL LAP", "small");
   else if (notes.best > 0) showBanner("LAP RECORD", "small");
@@ -1169,6 +1251,10 @@ let endScreen: FrontMenu | undefined;
 
 function showScreen(screen: FrontMenu): void {
   for (const s of screens) s.hide();
+  // The race's own screens too (placings, end menu, pause), so none stays over the menus.
+  raceSummary?.hide();
+  endScreen?.hide();
+  pauseScreen?.hide();
   menu.hidden = true;
   screen.show();
 }

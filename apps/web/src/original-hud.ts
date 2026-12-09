@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
+
+/*
+ * The original's race HUD, built from its screen definition (ui/menus/game_hud_4x3.json): the
+ * position box (`Pos3`), the lap counter (`LapCounter`) and the speedometer (`Speedo3`) at their
+ * places on the 640 × 480 screen, with their images, text colours and alignments. What goes in
+ * each follows the player HUD updater (`SRHUDUpdaterPlayer`): position "/count", lap "/laps", the
+ * speed as three digits, the boost and health curves as fill ratios, one glyph per stored boost,
+ * the low-health and boost glyphs, and "new best lap" for 10 s. Ours: the fonts (CSS; the
+ * original's font atlases aren't extracted), how far a curve shows for a ratio (clipped from
+ * the bottom, or from the left for the top arc), the speed arc's scale (the class's top speed)
+ * and the gear under the units, where the original's label isn't read.
+ */
+
+import type { AssetSource } from "@speed-r/engine";
+import { menuText, type MenuWindow } from "@speed-r/formats";
+import { SCREEN_H, SCREEN_W, json, loadStrings, num, rgba } from "./front-menu.ts";
+
+/** What the HUD shows, per frame. */
+export interface HudValues {
+  place: number;
+  racers: number;
+  lap: number;
+  laps: number;
+  /** In the shown units (km/h). */
+  speed: number;
+  /** 0 to 1: speed over the class's top speed (ours). */
+  speedRatio: number;
+  boostRatio: number;
+  healthRatio: number;
+  lowHealth: boolean;
+  boosts: number;
+  gear: number;
+  /** A new best lap was set in the last 10 s. */
+  newBest: boolean;
+  /** The player's car is going the wrong way (the race's own test). */
+  wrongWay: boolean;
+  /** The final lap has just started (shown for a few seconds). */
+  finalLap: boolean;
+  /** The split-time list's rows, top first (at most four). */
+  splits: SplitRow[];
+}
+
+type Widget = MenuWindow["widgets"][number];
+
+/** One row of the split-time list. */
+export interface SplitRow {
+  name: string;
+  place: number;
+  /** The player's race time, or a rival's gap to the player ("" when there's none yet). */
+  time: string;
+  player: boolean;
+}
+
+interface SplitRowElements {
+  box: HTMLElement;
+  bg: HTMLElement;
+  face: HTMLElement;
+  name: HTMLElement;
+  place: HTMLElement;
+  time: HTMLElement;
+  player: string;
+  other: string;
+}
+
+/** The split-time list's rows (its template is repeated this many times). */
+const SPLIT_ROWS = 4;
+
+/**
+ * Ours: a font named for size N (`bullet_sc_alt_48`) is drawn this much smaller in CSS, so the
+ * digits keep to their boxes as the original's atlas glyphs do (its cells hold more than the caps).
+ */
+const FONT_FIT = 0.72;
+
+/**
+ * The health curve is grey and tinted at run time; the original picks its colour by thresholds
+ * (`0x005ebf40`, `0x005ec024`) whose colours aren't read. Ours: green, and red when health is low.
+ */
+const HEALTH_CURVE = "hud3_speedo_curve_right";
+const HEALTH_COLOUR = "rgb(70 230 110)";
+const LOW_HEALTH_COLOUR = "rgb(255 70 60)";
+
+export class OriginalHud {
+  readonly element = document.createElement("div");
+  private readonly stage = document.createElement("div");
+  private readonly texts = new Map<string, HTMLElement>();
+  private readonly clips = new Map<string, HTMLElement>();
+  private readonly glyphs = new Map<string, HTMLElement>();
+  private readonly urls: string[] = [];
+  private readonly splitRows: SplitRowElements[] = [];
+  private splitColours = { first: "", notFirst: "" };
+
+  /**
+   * The split-time list (`SplitTimes`, an `SRUISplitTimeContainer`): rows of the template
+   * `SplitTimes/1` every `vertical_spacing` down, the player's row on its own image tinted by
+   * `colour_player_first` / `colour_player_not_first`, the others on `hud_splittime_other`.
+   */
+  private async addSplits(
+    assets: AssetSource,
+    list: MenuWindow,
+    row: MenuWindow,
+    textures: Record<string, string>,
+  ): Promise<void> {
+    const load = async (name: string) => {
+      const path = textures[name];
+      if (!path) return "";
+      const url = URL.createObjectURL(new Blob([await assets.read(path)], { type: "image/png" }));
+      this.urls.push(url);
+      return url;
+    };
+    const [player, other, portrait] = await Promise.all([
+      load("hud_splittime_player"),
+      load("hud_splittime_other"),
+      load("hud_splittime_SP"),
+    ]);
+    const rgb = (s: string | undefined) => `rgb(${(s ?? "255,255,255").split(",").join(" ")})`;
+    this.splitColours = {
+      first: rgb(list.properties.colour_player_first),
+      notFirst: rgb(list.properties.colour_player_not_first),
+    };
+    const [lx, ly] = num(list.properties.relative_position);
+    const pitch = Number(list.properties.vertical_spacing) || 40;
+    const texts = row.widgets.filter((w) => w.type !== "GbMabUIImageWidget");
+    const at = (w: Widget | undefined) => num(w?.properties.relative_position);
+    for (let i = 0; i < SPLIT_ROWS; i++) {
+      const box = document.createElement("div");
+      box.style.left = `${lx}px`;
+      box.style.top = `${ly! + i * pitch}px`;
+      const bg = document.createElement("div");
+      bg.className = "original-hud-image split-bg";
+      const face = document.createElement("div");
+      face.className = "original-hud-image";
+      const [px, py] = at(row.widgets.find((w) => w.properties.image_file === "hud_splittime_SP"));
+      face.style.left = `${px}px`;
+      face.style.top = `${py}px`;
+      face.style.width = face.style.height = "64px";
+      face.style.backgroundImage = `url(${portrait})`;
+      box.append(bg, face);
+      const [name, place, time] = texts.map((w, k) => {
+        const [x, y] = at(w);
+        return box.appendChild(this.text(`split.${i}.${k}`, w, x!, y!, {}));
+      });
+      this.stage.append(box);
+      this.splitRows.push({
+        box,
+        bg,
+        face,
+        name: name!,
+        place: place!,
+        time: time!,
+        player,
+        other,
+      });
+    }
+  }
+
+  static async create(assets: AssetSource): Promise<OriginalHud> {
+    const hud = new OriginalHud();
+    const [windows, textures, strings] = await Promise.all([
+      json<MenuWindow[]>(assets, "ui/menus/game_hud_4x3.json"),
+      json<Record<string, string>>(assets, "ui/menus/textures-4x3.json"),
+      loadStrings(assets),
+    ]);
+    const by = new Map(windows.map((w) => [w.path.split("/").at(-1)!, w]));
+    for (const name of ["Pos3", "LapCounter", "Speedo3", "WrongWay", "FinalLap"]) {
+      const w = by.get(name);
+      if (w) await hud.addWindow(assets, name, w, textures, strings);
+    }
+    const list = by.get("SplitTimes");
+    const row = windows.find((w) => w.path.endsWith("/SplitTimes/1"));
+    if (list && row) await hud.addSplits(assets, list, row, textures);
+    hud.labels({
+      lap: strings.LAP ?? "Lap",
+      kmh: strings.HUD_KMH ?? "km/h",
+      finalLap: strings.FINAL_LAP ?? "Final Lap",
+    });
+    hud.fit();
+    addEventListener("resize", () => hud.fit());
+    return hud;
+  }
+
+  private constructor() {
+    this.element.className = "original-hud";
+    this.stage.className = "original-hud-stage";
+    this.stage.style.width = `${SCREEN_W}px`;
+    this.stage.style.height = `${SCREEN_H}px`;
+    this.element.append(this.stage);
+  }
+
+  private async addWindow(
+    assets: AssetSource,
+    name: string,
+    win: MenuWindow,
+    textures: Record<string, string>,
+    strings: Record<string, string>,
+  ): Promise<void> {
+    const [wx, wy] = num(win.properties.relative_position);
+    const box = document.createElement("div");
+    box.style.left = `${wx}px`;
+    box.style.top = `${wy}px`;
+    this.stage.append(box);
+    let textIndex = 0;
+    for (const widget of win.widgets) {
+      const p = widget.properties;
+      const [x, y] = num(p.relative_position);
+      if (widget.type === "MabUITextWidget") {
+        box.append(this.text(`${name}.${textIndex++}`, widget, x!, y!, strings));
+        continue;
+      }
+      const file = p.image_file;
+      const path = file ? textures[file] : undefined;
+      if (!path) continue;
+      const url = URL.createObjectURL(new Blob([await assets.read(path)], { type: "image/png" }));
+      this.urls.push(url);
+      const el = document.createElement("div");
+      el.className = "original-hud-image";
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      const img = new Image();
+      await new Promise<void>((done) => {
+        img.onload = img.onerror = () => done();
+        img.src = url;
+      });
+      el.style.width = `${img.naturalWidth}px`;
+      el.style.height = `${img.naturalHeight}px`;
+      if (p.colour || file === HEALTH_CURVE) {
+        // A tinted grey image: the colour through the image's shape (the health curve's colour
+        // is set each frame).
+        el.style.backgroundColor = p.colour ? rgba(p.colour) : HEALTH_COLOUR;
+        el.style.maskImage = `url(${url})`;
+      } else {
+        el.style.backgroundImage = `url(${url})`;
+      }
+      const [ax] = num(p.alignment);
+      if (ax) el.style.transform = `translateX(${-ax! * 100}%)`;
+      box.append(el);
+      if (widget.type === "SRUIImageGradientWidget") this.clips.set(file!, el);
+      else this.glyphs.set(file!, el);
+    }
+  }
+
+  private text(key: string, widget: Widget, x: number, y: number, strings: Record<string, string>) {
+    const p = widget.properties;
+    const el = document.createElement("span");
+    el.className = "original-hud-text";
+    const size = Number(/(\d+)$/.exec(p.font_name ?? "")?.[1] ?? 20);
+    el.style.fontSize = `${size * FONT_FIT * (Number(p.text_scale) || 1)}px`;
+    el.style.color = rgba(p.colour);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    const [ax = 0, ay = 0] = num(p.alignment);
+    el.style.transform = `translate(${-ax * 100}%, ${-ay * 100}%)`;
+    el.textContent = p.text_string ? menuText(p.text_string, strings) : "";
+    this.texts.set(key, el);
+    return el;
+  }
+
+  private set(key: string, text: string): void {
+    const el = this.texts.get(key);
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  /** Shows `ratio` of a curve: from the bottom up, or from the left for the top arc. */
+  private fill(file: string, ratio: number, fromLeft = false): void {
+    const el = this.clips.get(file);
+    if (!el) return;
+    const cut = `${((1 - Math.max(0, Math.min(1, ratio))) * 100).toFixed(1)}%`;
+    el.style.clipPath = fromLeft ? `inset(0 ${cut} 0 0)` : `inset(${cut} 0 0 0)`;
+  }
+
+  private show(file: string, on: boolean): void {
+    const el = this.glyphs.get(file);
+    if (el) el.style.visibility = on ? "visible" : "hidden";
+  }
+
+  update(v: HudValues): void {
+    // Pos3: the label, the place (right-aligned) and "/count" (left-aligned).
+    this.set("Pos3.1", String(v.place));
+    this.set("Pos3.2", `/${v.racers}`);
+    // LapCounter: the label, then the lap and "/laps" (its first pair; the others are the
+    // two-digit layouts, left empty).
+    this.set("LapCounter.0", this.texts.get("LapCounter.0")?.dataset.label ?? "");
+    this.set("LapCounter.2", String(v.lap));
+    this.set("LapCounter.3", `/${v.laps}`);
+    // Speedo3: three digits, the units, and (ours) the gear.
+    this.set("Speedo3.0", String(Math.min(999, Math.round(v.speed))).padStart(3, "0"));
+    this.set("Speedo3.2", `${v.gear}`);
+    this.set("Speedo3.3", v.newBest ? (this.texts.get("Speedo3.3")?.dataset.label ?? "") : "");
+    this.fill("hud3_speedo_curve_left", v.boostRatio);
+    this.fill("hud3_speedo_curve_right", v.healthRatio);
+    this.fill("hud3_speedo_curve_top", v.speedRatio, true);
+    for (let i = 1; i <= 4; i++) this.show(`hud3_speedo_boost${i}`, v.boosts >= i);
+    this.show("hud3_speedo_glyph_lowhp", v.lowHealth);
+    const health = this.clips.get(HEALTH_CURVE);
+    if (health) health.style.backgroundColor = v.lowHealth ? LOW_HEALTH_COLOUR : HEALTH_COLOUR;
+    this.show("hud3_speedo_glyph_boost", v.boosts > 0);
+    this.show("hud3_speedo_glyph_flag", v.newBest);
+    // The race's notices: wrong way (`WrongWay`) and the final lap (`FinalLap`, mid-screen).
+    this.set("WrongWay.0", v.wrongWay ? (this.texts.get("WrongWay.0")?.dataset.label ?? "") : "");
+    this.set("FinalLap.0", v.finalLap ? (this.texts.get("FinalLap.0")?.dataset.label ?? "") : "");
+    this.splitRows.forEach((el, i) => {
+      const row = v.splits[i];
+      el.box.style.visibility = row ? "visible" : "hidden";
+      if (!row) return;
+      const look = row.player
+        ? `${row.place === 1 ? this.splitColours.first : this.splitColours.notFirst}|${el.player}`
+        : `|${el.other}`;
+      if (el.bg.dataset.look !== look) {
+        el.bg.dataset.look = look;
+        const [tint, url] = look.split("|");
+        el.bg.style.backgroundImage = `url(${url})`;
+        el.bg.style.backgroundColor = tint || "";
+        el.bg.style.maskImage = tint ? `url(${url})` : "";
+        el.bg.style.backgroundBlendMode = tint ? "multiply" : "";
+      }
+      el.face.style.visibility = row.player ? "inherit" : "hidden";
+      if (el.name.textContent !== row.name) el.name.textContent = row.name;
+      const place = `${row.place}:`;
+      if (el.place.textContent !== place) el.place.textContent = place;
+      if (el.time.textContent !== row.time) el.time.textContent = row.time;
+    });
+  }
+
+  /** Remembers the texts the updater swaps in and out, and sets the label the definition leaves empty. */
+  private labels(strings: { lap: string; kmh: string; finalLap: string }): void {
+    const lap = this.texts.get("LapCounter.0");
+    if (lap) lap.dataset.label = strings.lap;
+    for (const key of ["Speedo3.3", "WrongWay.0"]) {
+      const el = this.texts.get(key);
+      if (el) el.dataset.label = el.textContent ?? "";
+    }
+    const final = this.texts.get("FinalLap.0");
+    if (final) final.dataset.label = strings.finalLap;
+    this.set("Speedo3.1", strings.kmh);
+  }
+
+  /** Scales the 640 × 480 screen to the window, keeping its shape. */
+  private fit(): void {
+    const scale = Math.min(innerWidth / SCREEN_W, innerHeight / SCREEN_H);
+    this.stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  }
+}
