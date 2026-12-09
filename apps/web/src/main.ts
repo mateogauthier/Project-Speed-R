@@ -217,6 +217,9 @@ interface TrackEntry {
 interface CarEntry {
   id: string;
   name: string;
+  /** The registry's driver name and two-letter code (the HUD's split-time portraits). */
+  driver: string;
+  code: string;
   model: string;
   settings: string;
   /** The registry's four ratings (0 to 1): the character screen's stat bars. */
@@ -236,13 +239,30 @@ async function loadCatalogue(): Promise<void> {
     dir: t.id.toLowerCase(),
   }));
   const registry = await json<{
-    vehicles: { id: string; carName: string; vehicleModel: string; ratings: number[] }[];
+    vehicles: {
+      id: string;
+      carName: string;
+      driver: string;
+      code: string;
+      vehicleModel: string;
+      ratings: number[];
+    }[];
   }>("game/vehicles.json");
   cars = registry.vehicles.flatMap((v) => {
     const model = findCarModel(paths, v.vehicleModel);
     const settings = `game/vehicle_settings_${v.id}.xml`;
     if (!model || !paths.has(settings)) return [];
-    return [{ id: v.id, name: v.carName, model, settings, ratings: v.ratings }];
+    return [
+      {
+        id: v.id,
+        name: v.carName,
+        driver: v.driver,
+        code: v.code,
+        model,
+        settings,
+        ratings: v.ratings,
+      },
+    ];
   });
   cameraConfigs = parseVehicleCameras(await text("game/cameras.xml")).filter((c) => c.selectable);
 
@@ -298,6 +318,9 @@ function wheelNodes(model: THREE.Object3D): WheelNode[][] {
 interface Car {
   /** The car's name (the race summary's name column). */
   name: string;
+  /** Its driver's name and code (the HUD's split-time list and finish notice). */
+  driver?: string;
+  code?: string;
   vehicle: Vehicle;
   model: THREE.Object3D;
   wheels: WheelNode[][];
@@ -482,6 +505,8 @@ async function start(setup: Setup): Promise<void> {
       Promise.all(
         opponents.map(async (c) => ({
           name: c.name,
+          driver: c.driver,
+          code: c.code,
           settings: await text(c.settings),
           model: await loadModel(c.model),
         })),
@@ -536,7 +561,14 @@ async function start(setup: Setup): Promise<void> {
     carModel.scale.setScalar(vehicle.modelScale);
     scene.add(carModel);
     const carList: Car[] = [
-      { name: car.name, vehicle, model: carModel, wheels: wheelNodes(carModel) },
+      {
+        name: car.name,
+        driver: car.driver,
+        code: car.code,
+        vehicle,
+        model: carModel,
+        wheels: wheelNodes(carModel),
+      },
     ];
     if (rivals.length) {
       const { settings: ai, missing } = parseAiSettings(parseGameSettings(aiText));
@@ -562,6 +594,8 @@ async function start(setup: Setup): Promise<void> {
         scene.add(rival.model);
         const entry: Car = {
           name: rival.name,
+          driver: rival.driver,
+          code: rival.code,
           vehicle: opponent,
           model: rival.model,
           wheels: wheelNodes(rival.model),
@@ -999,7 +1033,10 @@ function frameUpdate(now: number): void {
         originalHud.update({
           wins:
             notes.wins > 0
-              ? { player: winner === 0, winner: session.cars[winner]?.name ?? "" }
+              ? {
+                  player: winner === 0,
+                  winner: session.cars[winner]?.driver ?? session.cars[winner]?.name ?? "",
+                }
               : null,
           place: racer.place > 0 ? racer.place : 1,
           racers: race.racers.length,
@@ -1135,7 +1172,8 @@ function splitRows(race: Race, cars: Car[]): SplitRow[] {
         time = `${gap < 0 ? "-" : "+"}${Math.abs(gap).toFixed(2).replace(".", ",")}`;
     }
     return {
-      name: cars[k]?.name ?? `car ${k + 1}`,
+      name: cars[k]?.driver ?? cars[k]?.name ?? `car ${k + 1}`,
+      code: cars[k]?.code,
       place: r.place > 0 ? r.place : start + i + 1,
       time,
       player: k === 0,

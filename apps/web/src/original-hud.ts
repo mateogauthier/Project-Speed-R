@@ -53,6 +53,8 @@ export interface SplitRow {
   /** The player's race time, or a rival's gap to the player ("" when there's none yet). */
   time: string;
   player: boolean;
+  /** The driver's two-letter code: its portrait is `hud_splittime_<code>`. */
+  code?: string;
 }
 
 interface SplitRowElements {
@@ -116,6 +118,8 @@ export class OriginalHud {
   private splitColours = { first: "", notFirst: "" };
   private wins: HTMLElement | null = null;
   private winTexts = { win: "", other: "" };
+  private readonly portraits = new Map<string, string>();
+  private loadPortrait: (code: string) => void = () => {};
   private lastBoosts = 0;
   private boostFlashUntil = 0;
 
@@ -172,6 +176,12 @@ export class OriginalHud {
       load("hud_splittime_other"),
       load("hud_splittime_SP"),
     ]);
+    // Each driver's portrait (`hud_splittime_<code>`), loaded the first time a row needs it.
+    this.portraits.set("SP", portrait);
+    this.loadPortrait = (code) => {
+      this.portraits.set(code, "");
+      void load(`hud_splittime_${code}`).then((url) => this.portraits.set(code, url));
+    };
     const rgb = (s: string | undefined) => `rgb(${(s ?? "255,255,255").split(",").join(" ")})`;
     this.splitColours = {
       first: rgb(list.properties.colour_player_first),
@@ -395,7 +405,15 @@ export class OriginalHud {
         el.bg.style.maskImage = tint ? `url(${url})` : "";
         el.bg.style.backgroundBlendMode = tint ? "multiply" : "";
       }
-      el.face.style.visibility = row.player ? "inherit" : "hidden";
+      // The driver's portrait (the player's default is Speed Racer's).
+      const code = row.code ?? (row.player ? "SP" : undefined);
+      if (code && !this.portraits.has(code)) this.loadPortrait(code);
+      const face = code ? (this.portraits.get(code) ?? "") : "";
+      el.face.style.visibility = face ? "inherit" : "hidden";
+      if (face && el.face.dataset.url !== face) {
+        el.face.dataset.url = face;
+        el.face.style.backgroundImage = `url(${face})`;
+      }
       if (el.name.textContent !== row.name) el.name.textContent = row.name;
       const place = `${row.place}:`;
       if (el.place.textContent !== place) el.place.textContent = place;
