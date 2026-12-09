@@ -8,6 +8,7 @@
 | [decisions.md](decisions.md)        | The decision log: what was decided, when and why, plus the open questions         |
 | [executable/](executable/README.md) | The original's gameplay logic, read from the executable: rules, tooling, findings |
 | [gameplay/](gameplay/README.md)     | How the prototype's gameplay works today (handling, road edges, race flow, AI)    |
+| [open-work.md](open-work.md)        | What's known to be missing or wrong, with where to look                           |
 
 Human-facing rules and workflow are in [../CONTRIBUTING.md](../CONTRIBUTING.md), and guidance for coding agents is in [../CLAUDE.md](../CLAUDE.md).
 
