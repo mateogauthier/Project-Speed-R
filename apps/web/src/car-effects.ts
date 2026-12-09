@@ -49,6 +49,8 @@ export interface EffectCar {
 const RINGS = 8;
 /** The trail's length scale (`0x004c5bf0`). */
 const LENGTH_SCALE = 2.5;
+/** Ours: the trail's length without a boost, as a share of the full one. */
+const IDLE_LENGTH = 0.2;
 /** Full intensity at this forward speed (m/s). */
 const FULL_SPEED = 50;
 const HEALTHY = new THREE.Color(0.5313, 0.7368, 1.0);
@@ -220,6 +222,10 @@ export class EngineTrail {
     }
     // The tube uses the length stored the frame before (`trail+0x48`).
     const length = this.lengthBefore;
+    // Ours (from gameplay video; the original's boost flame isn't read): without a boost only a
+    // short, dim trail and no diamonds; the full flame while a boost is in use.
+    const boosting = car.boostLevel > 0;
+    if (!boosting) scale *= IDLE_LENGTH;
     this.lengthBefore = scale * intensity;
     const cameraLocal = model.worldToLocal(camera.getWorldPosition(new THREE.Vector3()));
     const point = new THREE.Vector3();
@@ -258,6 +264,7 @@ export class EngineTrail {
       tube.geometry.computeBoundingSphere();
 
       // The diamonds: length S·I plus a flicker, brightness I·(0.85…1.15).
+      part.diamond.visible = boosting;
       part.diamond.scale.set(1, 1, scale * intensity + 0.25 * Math.random());
       const material = part.diamond.material as THREE.MeshBasicMaterial;
       material.color.copy(this.colour).multiplyScalar(intensity * (0.85 + 0.3 * Math.random()));

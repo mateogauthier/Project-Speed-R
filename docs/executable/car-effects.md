@@ -15,7 +15,7 @@ Built for every car by the vehicle loader (`0x004bed10` → `0x004c9fb0`), updat
 
 - **Length scale** S: 2.5, but for the player's car, with a the camera's distance behind the first outlet along the car and b its distance off that line, S = 2.5 · min(1, √((1 − a)² + (1 − b)²) / 7.5), kept between 0.5 and 2.5 (about 1.7 with the camera 6 m behind and 2 m off), so the near chase camera sees a shorter trail.
 
-Ours: the engine counts as always running, and there's no camera distance cut.
+Ours: the engine counts as always running, and there's no camera distance cut. Also ours, from gameplay video (the original's boost flame isn't read; candidates are the car objects at `+0x1b4`, `0x004eae10`, and `+0x1b8` to `+0x1c0`): without a boost the trail is a fifth as long and the diamonds are hidden.
 
 ## Speed lines
 

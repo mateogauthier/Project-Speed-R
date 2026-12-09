@@ -40,6 +40,8 @@ export interface HudValues {
   finalLap: boolean;
   /** The split-time list's rows, top first (at most four). */
   splits: SplitRow[];
+  /** The player's car-fu points (`CarFuPoints`). */
+  points: number;
   /** The finish notice (`PlayerWins`) while it shows: whether the player won, and the winner. */
   wins: { player: boolean; winner: string } | null;
 }
@@ -117,6 +119,104 @@ export class OriginalHud {
   private readonly splitRows: SplitRowElements[] = [];
   private splitColours = { first: "", notFirst: "" };
   private wins: HTMLElement | null = null;
+  private assets: AssetSource | null = null;
+  private textures: Record<string, string> = {};
+  private portraitLayout: MenuWindow[] = [];
+  private readonly images = new Map<string, Promise<string>>();
+  private speech: { box: HTMLElement; face: HTMLImageElement; text: HTMLElement } | null = null;
+  private speechTimer = 0;
+
+  /** An image by texture name (the texture map) or by asset path, as an object URL ("" if none). */
+  private imageUrl(nameOrPath: string): Promise<string> {
+    let url = this.images.get(nameOrPath);
+    if (!url) {
+      const path = this.textures[nameOrPath] ?? nameOrPath;
+      url = (this.assets?.read(path) ?? Promise.reject(new Error("no assets")))
+        .then((data) => {
+          const u = URL.createObjectURL(new Blob([data], { type: "image/png" }));
+          this.urls.push(u);
+          return u;
+        })
+        .catch(() => "");
+      this.images.set(nameOrPath, url);
+    }
+    return url;
+  }
+
+  /**
+   * A car-fu hit's popup over the middle of the screen: the move's name (`game/fx/hdt*`) and its
+   * score (`hdt<n>p`), popping in and fading. Ours: where, how long (1.2 s) and how it moves, and
+   * the score rounded down to the nearest popup.
+   */
+  popup(kind: number, score: number): void {
+    const names: Record<number, string> = {
+      0: "hdtshunt",
+      1: "hdtsdown",
+      2: "hdtttoss",
+      3: "hdthspin",
+      4: "hdtbbash",
+      5: "hdtrhuse",
+      6: "hdtspin",
+      7: "hdttrpdo",
+      9: "hdtcarfu",
+    };
+    const points = [1000, 500, 250, 100, 50].find((n) => score >= n) ?? 50;
+    const box = document.createElement("div");
+    box.className = "original-hud-popup";
+    this.stage.append(box);
+    for (const file of [names[kind] ?? "hdtcarfu", `hdt${points}p`]) {
+      const img = new Image();
+      box.append(img);
+      void this.imageUrl(`game/fx/${file}.png`).then((url) => {
+        if (url) img.src = url;
+        else img.remove();
+      });
+    }
+    setTimeout(() => box.remove(), 1200);
+  }
+
+  /**
+   * A rival's line: its portrait in the angled box and the subtitle beside it, at the places of
+   * `game_hud_portraits_4x3` (PortraitLeft). Ours: one line at a time, shown 3 s.
+   */
+  say(vehicleId: string, text: string): void {
+    if (!this.speech) {
+      const left = this.portraitLayout.find((w) => w.path.endsWith("/PortraitLeft"));
+      const at = (i: number) => num(left?.widgets[i]?.properties.relative_position);
+      const box = document.createElement("div");
+      box.className = "original-hud-speech";
+      const band = document.createElement("div");
+      band.className = "original-hud-speech-band";
+      const [bx, by] = at(1);
+      band.style.left = `${bx}px`;
+      band.style.top = `${by}px`;
+      const textEl = document.createElement("div");
+      textEl.className = "original-hud-speech-text";
+      const [tx, ty] = at(3);
+      textEl.style.left = `${tx}px`;
+      textEl.style.top = `${ty}px`;
+      const frame = new Image();
+      const face = new Image();
+      const [fx2, fy2] = at(4);
+      for (const img of [frame, face]) {
+        img.className = "original-hud-speech-face";
+        img.style.left = `${fx2}px`;
+        img.style.top = `${fy2}px`;
+      }
+      void this.imageUrl("portrait_bg_rival").then((url) => url && (frame.src = url));
+      box.append(band, frame, face, textEl);
+      this.stage.append(box);
+      this.speech = { box, face, text: textEl };
+    }
+    const { box, face, text: textEl } = this.speech;
+    textEl.textContent = text;
+    face.removeAttribute("src");
+    void this.imageUrl(`portrait_${vehicleId}`).then((url) => url && (face.src = url));
+    box.style.visibility = "visible";
+    clearTimeout(this.speechTimer);
+    this.speechTimer = window.setTimeout(() => (box.style.visibility = "hidden"), 3000);
+  }
+
   private winTexts = { win: "", other: "" };
   private readonly portraits = new Map<string, string>();
   private loadPortrait: (code: string) => void = () => {};
@@ -231,7 +331,13 @@ export class OriginalHud {
       loadStrings(assets),
     ]);
     const by = new Map(windows.map((w) => [w.path.split("/").at(-1)!, w]));
-    for (const name of ["Pos3", "LapCounter", "Speedo3", "WrongWay", "FinalLap"]) {
+    hud.assets = assets;
+    hud.textures = textures;
+    hud.portraitLayout = await json<MenuWindow[]>(
+      assets,
+      "ui/menus/game_hud_portraits_4x3.json",
+    ).catch(() => []);
+    for (const name of ["Pos3", "LapCounter", "Speedo3", "WrongWay", "FinalLap", "CarFuPoints"]) {
       const w = by.get(name);
       if (w) await hud.addWindow(assets, name, w, textures, strings);
     }
@@ -382,6 +488,7 @@ export class OriginalHud {
     // The race's notices: wrong way (`WrongWay`) and the final lap (`FinalLap`, mid-screen).
     this.set("WrongWay.0", v.wrongWay ? (this.texts.get("WrongWay.0")?.dataset.label ?? "") : "");
     this.set("FinalLap.0", v.finalLap ? (this.texts.get("FinalLap.0")?.dataset.label ?? "") : "");
+    this.set("CarFuPoints.1", v.points.toLocaleString("en-US"));
     if (this.wins) {
       const text = !v.wins
         ? ""

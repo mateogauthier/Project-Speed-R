@@ -321,6 +321,8 @@ interface Car {
   name: string;
   /** Its driver's name and code (the HUD's split-time list and finish notice). */
   driver?: string;
+  /** The vehicle id (the speech portrait `portrait_<id>`). */
+  id?: string;
   code?: string;
   vehicle: Vehicle;
   model: THREE.Object3D;
@@ -512,6 +514,7 @@ async function start(setup: Setup): Promise<void> {
       Promise.all(
         opponents.map(async (c) => ({
           name: c.name,
+          id: c.id,
           driver: c.driver,
           code: c.code,
           settings: await text(c.settings),
@@ -570,6 +573,7 @@ async function start(setup: Setup): Promise<void> {
     const carList: Car[] = [
       {
         name: car.name,
+        id: car.id,
         driver: car.driver,
         code: car.code,
         vehicle,
@@ -601,6 +605,7 @@ async function start(setup: Setup): Promise<void> {
         scene.add(rival.model);
         const entry: Car = {
           name: rival.name,
+          id: rival.id,
           driver: rival.driver,
           code: rival.code,
           vehicle: opponent,
@@ -1055,6 +1060,7 @@ function frameUpdate(now: number): void {
         boostLevel: c.vehicle.state.boostLevel,
         speed: Math.abs(c.vehicle.state.speed),
       });
+      chatter(session);
       session.cars.forEach((c, k) =>
         c.trail?.update({ ...effectCar(c), player: k === 0 }, camera, now),
       );
@@ -1104,6 +1110,7 @@ function frameUpdate(now: number): void {
           wrongWay: racer.wrongWay,
           finalLap: notes.finalLap > 0,
           splits: splitRows(race, session.cars),
+          points: carfuPoints.points,
           newBest: notes.best > 0,
         });
       }
@@ -1195,6 +1202,72 @@ window.addEventListener("keydown", (e) => {
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
 const banner = $("banner");
 const lights = $("lights");
+/** The player's car-fu points, and each car's last `sinceHit` and place (chatter() below). */
+const carfuPoints = { points: 0, session: null as Session | null };
+const lastSeen = new Map<Car, { sinceHit: number; place: number }>();
+/** The speech lines (`ui/language/speech_strings_*`), `<code>_<event>_<nn>`. */
+let speechLines: Record<string, string> | null = null;
+let speechQuiet = 0;
+
+/**
+ * The car-fu popups and points, and the rivals' speech (original-hud.ts). Ours, since the
+ * original's rules weren't read: the player's hit as attacker pops its move and score and adds the
+ * score to the points; a rival in a hit with the player says CARFUWIN or CARFULOSE, one passing or
+ * passed by the player OTSPLAY or OTBYPLAY, one taking first RIVALTAKEFIRST; one line at a time,
+ * at most one every 4 s, picked at random among the driver's lines for that event.
+ */
+function chatter(session: Session): void {
+  if (!originalHud) return;
+  if (carfuPoints.session !== session) {
+    carfuPoints.session = session;
+    carfuPoints.points = 0;
+    lastSeen.clear();
+  }
+  if (!speechLines) {
+    speechLines = {};
+    const spanish = navigator.languages.some((l) => l.toLowerCase().startsWith("es"));
+    void json<Record<string, string>>(
+      `ui/language/speech_strings_${spanish ? "spanishamerican" : "american"}.strings.json`,
+    )
+      .then((t) => (speechLines = t))
+      .catch(() => {});
+  }
+  const say = (car: Car, event: string) => {
+    if (performance.now() < speechQuiet || !car.code || !car.id || !speechLines) return;
+    const prefix = `${car.code}_${event}_`;
+    const lines = Object.keys(speechLines).filter((k) => k.startsWith(prefix));
+    if (!lines.length) return;
+    originalHud!.say(car.id, speechLines[lines[Math.floor(Math.random() * lines.length)]!]!);
+    speechQuiet = performance.now() + 4000;
+  };
+  const racers = session.race.racers;
+  const player = session.cars[0]!;
+  const playerHit = (lastSeen.get(player)?.sinceHit ?? Infinity) > player.vehicle.state.sinceHit;
+  session.cars.forEach((car, k) => {
+    const { sinceHit, lastHit } = car.vehicle.state;
+    const place = racers[k]?.place ?? 0;
+    const before = lastSeen.get(car);
+    lastSeen.set(car, { sinceHit, place });
+    if (!before) return;
+    const hit = sinceHit < before.sinceHit && lastHit;
+    if (k === 0) {
+      if (hit && lastHit.attacker) {
+        carfuPoints.points += Math.round(lastHit.score);
+        originalHud!.popup(lastHit.kind, lastHit.score);
+      }
+      return;
+    }
+    if (hit && playerHit) say(car, lastHit.attacker ? "CARFUWIN" : "CARFULOSE");
+    const me = racers[0]?.place ?? 0;
+    const mineBefore = lastSeen.get(player)?.place ?? me;
+    if (place > 0 && me > 0 && before.place > 0) {
+      if (before.place > mineBefore && place < me) say(car, "OTSPLAY");
+      else if (before.place < mineBefore && place > me) say(car, "OTBYPLAY");
+      if (place === 1 && before.place !== 1) say(car, "RIVALTAKEFIRST");
+    }
+  });
+}
+
 /** The original HUD's finish notice (s; `hide_playerwins` is queued 2.5 s after it, `0x0042ad90`). */
 const WINS_SECONDS = 2.5;
 /** The HUD's final-lap note after the final-lap pulse (s, `0x0042b540`). */
