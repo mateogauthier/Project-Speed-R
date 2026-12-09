@@ -280,4 +280,4 @@ The AI's car-fu channels are passed to the handling, and the alliance behaviour 
 
 Read (`0x004d8d40`, `0x004d8d90`, `0x004d89c0`). A car-fu hit on the player's car (the driver's human bit, `+0x4b0`, in one game mode: `+0x3c` of the mode object = 1) sets a countdown (`+0x568`) to `slowmo_duration` (2.5 s on the Mach 6) and a flag (`+0x49f`). While it runs, the game's time scale (`0x00142bb0`) is 1 − r · 0.25 in the last second (r the seconds left), 1 − ((duration − r) / ramp) · 0.25 just after the start, and 0.25 between; at 0 it is set back to 1. The ramp-in's length is a global constant not in the export. The cheats `cheat_slowmo` and `cheat_faster` halve or raise it by half.
 
-In the port: `packages/game/src/slowmo.ts` (ramp-in 1 s, ours) and the web loop, which scales the simulation's time while the countdown runs on real time.
+In the port: `packages/game/src/slowmo.ts` (ramp-in 0.15 s, gp-relative `0x005ebf74`) and the web loop, which scales the simulation's time while the countdown runs on real time.

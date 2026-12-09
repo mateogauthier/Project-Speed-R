@@ -40,6 +40,10 @@ export interface HudValues {
   finalLap: boolean;
   /** The split-time list's rows, top first (at most four). */
   splits: SplitRow[];
+  /** The player's car-fu points (`CarFuPoints`). */
+  points: number;
+  /** The finish notice (`PlayerWins`) while it shows: whether the player won, and the winner. */
+  wins: { player: boolean; winner: string } | null;
 }
 
 type Widget = MenuWindow["widgets"][number];
@@ -51,6 +55,8 @@ export interface SplitRow {
   /** The player's race time, or a rival's gap to the player ("" when there's none yet). */
   time: string;
   player: boolean;
+  /** The driver's two-letter code: its portrait is `hud_splittime_<code>`. */
+  code?: string;
 }
 
 interface SplitRowElements {
@@ -74,12 +80,34 @@ const SPLIT_ROWS = 4;
 const FONT_FIT = 0.72;
 
 /**
- * The health curve is grey and tinted at run time; the original picks its colour by thresholds
- * (`0x005ebf40`, `0x005ec024`) whose colours aren't read. Ours: green, and red when health is low.
+ * The health curve is grey and tinted each frame by the health ratio (`0x0042b540`): green above
+ * 0.7 (`0x005ebf40`), yellow above 0.3 (`0x005ec024`), red at or below (colours from
+ * `0x005ec27c`…`0x005ec290`, alpha 1).
  */
 const HEALTH_CURVE = "hud3_speedo_curve_right";
-const HEALTH_COLOUR = "rgb(70 230 110)";
-const LOW_HEALTH_COLOUR = "rgb(255 70 60)";
+const HEALTH_HIGH = 0.7;
+const HEALTH_MID = 0.3;
+const HEALTH_COLOUR = "rgb(30 169 44)";
+const MID_HEALTH_COLOUR = "rgb(255 246 47)";
+const LOW_HEALTH_COLOUR = "rgb(227 0 0)";
+
+function healthColour(ratio: number): string {
+  if (ratio > HEALTH_HIGH) return HEALTH_COLOUR;
+  return ratio > HEALTH_MID ? MID_HEALTH_COLOUR : LOW_HEALTH_COLOUR;
+}
+
+/**
+ * The HUD's pulse (`0x00489910`, its wave a fast sine approximation, `0x0048ad20`): `base +
+ * amplitude · (sin(2π · t / period) · 0.5 + 0.5)`. With low health the player updater pulses the
+ * health curve and the low-health glyph with period 0.5 s, base 0.25 and amplitude 0.75
+ * (`0x0042b540`); ours: as their opacity, on the page's clock.
+ */
+/** How long the boost glyph pulses after a new boost (s, `0x0042b540`: GLYPH_BOOSTREADY_TIMER). */
+const BOOST_FLASH = 1;
+
+function pulse(t: number, period: number, base: number, amplitude: number): number {
+  return base + amplitude * (Math.sin((2 * Math.PI * t) / period) * 0.5 + 0.5);
+}
 
 export class OriginalHud {
   readonly element = document.createElement("div");
@@ -90,6 +118,140 @@ export class OriginalHud {
   private readonly urls: string[] = [];
   private readonly splitRows: SplitRowElements[] = [];
   private splitColours = { first: "", notFirst: "" };
+  private wins: HTMLElement | null = null;
+  private assets: AssetSource | null = null;
+  private textures: Record<string, string> = {};
+  private portraitLayout: MenuWindow[] = [];
+  private readonly images = new Map<string, Promise<string>>();
+  private speech: { box: HTMLElement; face: HTMLImageElement; text: HTMLElement } | null = null;
+  private speechTimer = 0;
+
+  /** An image by texture name (the texture map) or by asset path, as an object URL ("" if none). */
+  private imageUrl(nameOrPath: string): Promise<string> {
+    let url = this.images.get(nameOrPath);
+    if (!url) {
+      const path = this.textures[nameOrPath] ?? nameOrPath;
+      url = (this.assets?.read(path) ?? Promise.reject(new Error("no assets")))
+        .then((data) => {
+          const u = URL.createObjectURL(new Blob([data], { type: "image/png" }));
+          this.urls.push(u);
+          return u;
+        })
+        .catch(() => "");
+      this.images.set(nameOrPath, url);
+    }
+    return url;
+  }
+
+  /**
+   * A car-fu hit's popup over the middle of the screen: the move's name (`game/fx/hdt*`) and its
+   * score (`hdt<n>p`), popping in and fading. Ours: where, how long (1.2 s) and how it moves, and
+   * the score rounded down to the nearest popup.
+   */
+  popup(kind: number, score: number): void {
+    const names: Record<number, string> = {
+      0: "hdtshunt",
+      1: "hdtsdown",
+      2: "hdtttoss",
+      3: "hdthspin",
+      4: "hdtbbash",
+      5: "hdtrhuse",
+      6: "hdtspin",
+      7: "hdttrpdo",
+      9: "hdtcarfu",
+    };
+    const points = [1000, 500, 250, 100, 50].find((n) => score >= n) ?? 50;
+    const box = document.createElement("div");
+    box.className = "original-hud-popup";
+    this.stage.append(box);
+    for (const file of [names[kind] ?? "hdtcarfu", `hdt${points}p`]) {
+      const img = new Image();
+      box.append(img);
+      void this.imageUrl(`game/fx/${file}.png`).then((url) => {
+        if (url) img.src = url;
+        else img.remove();
+      });
+    }
+    setTimeout(() => box.remove(), 1200);
+  }
+
+  /**
+   * A rival's line: its portrait in the angled box and the subtitle beside it, at the places of
+   * `game_hud_portraits_4x3` (PortraitLeft). Ours: one line at a time, shown 3 s.
+   */
+  say(vehicleId: string, text: string): void {
+    if (!this.speech) {
+      const left = this.portraitLayout.find((w) => w.path.endsWith("/PortraitLeft"));
+      const at = (i: number) => num(left?.widgets[i]?.properties.relative_position);
+      const box = document.createElement("div");
+      box.className = "original-hud-speech";
+      const band = document.createElement("div");
+      band.className = "original-hud-speech-band";
+      const [bx, by] = at(1);
+      band.style.left = `${bx}px`;
+      band.style.top = `${by}px`;
+      const textEl = document.createElement("div");
+      textEl.className = "original-hud-speech-text";
+      const [tx, ty] = at(3);
+      textEl.style.left = `${tx}px`;
+      textEl.style.top = `${ty}px`;
+      const frame = new Image();
+      const face = new Image();
+      const [fx2, fy2] = at(4);
+      for (const img of [frame, face]) {
+        img.className = "original-hud-speech-face";
+        img.style.left = `${fx2}px`;
+        img.style.top = `${fy2}px`;
+      }
+      void this.imageUrl("portrait_bg_rival").then((url) => url && (frame.src = url));
+      box.append(band, frame, face, textEl);
+      this.stage.append(box);
+      this.speech = { box, face, text: textEl };
+    }
+    const { box, face, text: textEl } = this.speech;
+    textEl.textContent = text;
+    face.removeAttribute("src");
+    void this.imageUrl(`portrait_${vehicleId}`).then((url) => url && (face.src = url));
+    box.style.visibility = "visible";
+    clearTimeout(this.speechTimer);
+    this.speechTimer = window.setTimeout(() => (box.style.visibility = "hidden"), 3000);
+  }
+
+  private winTexts = { win: "", other: "" };
+  private readonly portraits = new Map<string, string>();
+  private loadPortrait: (code: string) => void = () => {};
+  private lastBoosts = 0;
+  private boostFlashUntil = 0;
+
+  /**
+   * The finish notice (`PlayerWins`, set by `0x0042a950`): [ID_YOU_WIN] when the player won, else
+   * [ID_XXX_WINS] with the winner's name (the original's `GMUI_GetWinningDriverName()`; ours: the
+   * car's name), in its 300 × 100 box, centred. Ours: showing it when the player finishes (the
+   * original's trigger, event 6 of `0x0042ad90`, isn't read) and without its keyframed entry.
+   */
+  private addWins(win: MenuWindow, strings: Record<string, string>): void {
+    const widget = win.widgets[0];
+    if (!widget) return;
+    const [x, y] = num(win.properties.relative_position);
+    const [w, h] = num(widget.properties.dimensions);
+    const el = this.text("PlayerWins", widget, 0, 0, strings);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.style.width = `${w || 300}px`;
+    el.style.height = `${h || 100}px`;
+    el.style.transform = "";
+    el.style.display = "flex";
+    el.style.alignItems = "center";
+    el.style.justifyContent = "center";
+    el.style.textAlign = "center";
+    el.style.whiteSpace = "pre-line";
+    this.stage.append(el);
+    this.wins = el;
+    this.winTexts = {
+      win: strings.YOU_WIN ?? "You Win",
+      other: (strings.XXX_WINS ?? "[GMUI_GetWinningDriverName()]\\nWins").replace(/\\n/g, "\n"),
+    };
+  }
 
   /**
    * The split-time list (`SplitTimes`, an `SRUISplitTimeContainer`): rows of the template
@@ -114,6 +276,12 @@ export class OriginalHud {
       load("hud_splittime_other"),
       load("hud_splittime_SP"),
     ]);
+    // Each driver's portrait (`hud_splittime_<code>`), loaded the first time a row needs it.
+    this.portraits.set("SP", portrait);
+    this.loadPortrait = (code) => {
+      this.portraits.set(code, "");
+      void load(`hud_splittime_${code}`).then((url) => this.portraits.set(code, url));
+    };
     const rgb = (s: string | undefined) => `rgb(${(s ?? "255,255,255").split(",").join(" ")})`;
     this.splitColours = {
       first: rgb(list.properties.colour_player_first),
@@ -163,13 +331,21 @@ export class OriginalHud {
       loadStrings(assets),
     ]);
     const by = new Map(windows.map((w) => [w.path.split("/").at(-1)!, w]));
-    for (const name of ["Pos3", "LapCounter", "Speedo3", "WrongWay", "FinalLap"]) {
+    hud.assets = assets;
+    hud.textures = textures;
+    hud.portraitLayout = await json<MenuWindow[]>(
+      assets,
+      "ui/menus/game_hud_portraits_4x3.json",
+    ).catch(() => []);
+    for (const name of ["Pos3", "LapCounter", "Speedo3", "WrongWay", "FinalLap", "CarFuPoints"]) {
       const w = by.get(name);
       if (w) await hud.addWindow(assets, name, w, textures, strings);
     }
     const list = by.get("SplitTimes");
     const row = windows.find((w) => w.path.endsWith("/SplitTimes/1"));
     if (list && row) await hud.addSplits(assets, list, row, textures);
+    const wins = by.get("PlayerWins");
+    if (wins) hud.addWins(wins, strings);
     hud.labels({
       lap: strings.LAP ?? "Lap",
       kmh: strings.HUD_KMH ?? "km/h",
@@ -293,12 +469,34 @@ export class OriginalHud {
     for (let i = 1; i <= 4; i++) this.show(`hud3_speedo_boost${i}`, v.boosts >= i);
     this.show("hud3_speedo_glyph_lowhp", v.lowHealth);
     const health = this.clips.get(HEALTH_CURVE);
-    if (health) health.style.backgroundColor = v.lowHealth ? LOW_HEALTH_COLOUR : HEALTH_COLOUR;
-    this.show("hud3_speedo_glyph_boost", v.boosts > 0);
+    if (health) health.style.backgroundColor = healthColour(v.healthRatio);
+    const glow = v.lowHealth ? pulse(performance.now() / 1000, 0.5, 0.25, 0.75).toFixed(2) : "1";
+    for (const el of [health, this.glyphs.get("hud3_speedo_glyph_lowhp")]) {
+      if (el && el.style.opacity !== glow) el.style.opacity = glow;
+    }
+    // The boost glyph: steady, and pulsing for 1 s after the bar becomes a boost (`+0x60`, the
+    // timer GLYPH_BOOSTREADY_TIMER in `0x0042b540`); ours: a new boost seen as the count going up.
+    const now = performance.now() / 1000;
+    if (v.boosts > this.lastBoosts) this.boostFlashUntil = now + BOOST_FLASH;
+    this.lastBoosts = v.boosts;
+    const boostGlyph = this.glyphs.get("hud3_speedo_glyph_boost");
+    if (boostGlyph) {
+      const a = now < this.boostFlashUntil ? pulse(now, 0.5, 0.25, 0.75).toFixed(2) : "1";
+      if (boostGlyph.style.opacity !== a) boostGlyph.style.opacity = a;
+    }
     this.show("hud3_speedo_glyph_flag", v.newBest);
     // The race's notices: wrong way (`WrongWay`) and the final lap (`FinalLap`, mid-screen).
     this.set("WrongWay.0", v.wrongWay ? (this.texts.get("WrongWay.0")?.dataset.label ?? "") : "");
     this.set("FinalLap.0", v.finalLap ? (this.texts.get("FinalLap.0")?.dataset.label ?? "") : "");
+    this.set("CarFuPoints.1", v.points.toLocaleString("en-US"));
+    if (this.wins) {
+      const text = !v.wins
+        ? ""
+        : v.wins.player
+          ? this.winTexts.win
+          : this.winTexts.other.replace("[GMUI_GetWinningDriverName()]", v.wins.winner);
+      if (this.wins.textContent !== text) this.wins.textContent = text;
+    }
     this.splitRows.forEach((el, i) => {
       const row = v.splits[i];
       el.box.style.visibility = row ? "visible" : "hidden";
@@ -314,7 +512,15 @@ export class OriginalHud {
         el.bg.style.maskImage = tint ? `url(${url})` : "";
         el.bg.style.backgroundBlendMode = tint ? "multiply" : "";
       }
-      el.face.style.visibility = row.player ? "inherit" : "hidden";
+      // The driver's portrait (the player's default is Speed Racer's).
+      const code = row.code ?? (row.player ? "SP" : undefined);
+      if (code && !this.portraits.has(code)) this.loadPortrait(code);
+      const face = code ? (this.portraits.get(code) ?? "") : "";
+      el.face.style.visibility = face ? "inherit" : "hidden";
+      if (face && el.face.dataset.url !== face) {
+        el.face.dataset.url = face;
+        el.face.style.backgroundImage = `url(${face})`;
+      }
       if (el.name.textContent !== row.name) el.name.textContent = row.name;
       const place = `${row.place}:`;
       if (el.place.textContent !== place) el.place.textContent = place;

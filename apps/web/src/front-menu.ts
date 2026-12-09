@@ -264,7 +264,10 @@ export class FrontMenu {
     const by = new Map(windows.map((w) => [w.path.split("/").slice(2).join("/"), w]));
     const pos = (key: string) => num(by.get(key)?.properties.relative_position);
 
-    // Where the original plays its background video: the video's tint over a dark panel (ours).
+    // Where the original plays its background video (`background_loop`, ui/video/
+    // greyscale_loop.bik: light grey motion-blurred rays from a vanishing point, a 10 s loop) with
+    // its tint multiplied over it (`BLEND_MULTIPLY`, the colour at its alpha). Ours: the video is
+    // drawn as CSS rays like its frames (not decoded), the tint multiplied as the original's.
     const bg = by.get("BgVideo");
     if (bg) {
       const [x, y] = pos("BgVideo");
@@ -274,7 +277,16 @@ export class FrontMenu {
       panel.className = "front-video";
       panel.style.width = `${w}px`;
       panel.style.height = `${h}px`;
-      panel.style.background = rgba(tint?.properties.colour);
+      const rays = document.createElement("div");
+      rays.className = "front-video-rays";
+      const multiply = document.createElement("div");
+      multiply.className = "front-video-tint";
+      const [r = 1, g = 1, b = 1, a = 1] = (tint?.properties.colour ?? "")
+        .split(",")
+        .map((v) => Number(v.trim()));
+      multiply.style.background = `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
+      multiply.style.opacity = String(a);
+      panel.append(rays, multiply);
     }
 
     // Plain image labels (the logo, a background in tiles): each image at the window's position

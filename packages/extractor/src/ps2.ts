@@ -23,6 +23,7 @@ import { WII_ZIP_PREFIX, type WiiUpgradeLayer } from "./wii-upgrade.ts";
 import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
 import { trackProfilesJson } from "./track-profiles.ts";
 import { physicsDebugGlb } from "./physics-debug.ts";
+import { engineTrailOutlets } from "./engine-trail.ts";
 import {
   nifTextureToPng,
   parseTextureResources,
@@ -175,6 +176,23 @@ export async function extractPs2(
       if (wii.upgraded()) item.stats!.wiiTextures = wii.upgraded();
       if (result.warnings.length) item.warnings = result.warnings;
       manifest.entries.push(item);
+      // A car model's engine trail outlets (engine-trail.ts), from the PS2 model.
+      if (/^game\/models\//i.test(relative)) {
+        const outlets = engineTrailOutlets(
+          wiiModel ? nif.parseNif(data, { platform: "ps2" }) : parsed,
+        );
+        if (outlets.length) {
+          const trailPath = relative.replace(/\.nif$/i, ".trail.json");
+          const bytes = new TextEncoder().encode(JSON.stringify(outlets));
+          await options.write(trailPath, bytes);
+          manifest.entries.push({
+            path: trailPath,
+            source: entry.path,
+            kind: "data",
+            bytes: bytes.byteLength,
+          });
+        }
+      }
       // The front end's images and each track's colour grading texture (`grading.nif`, see
       // docs/executable/post-effects.md) are texture-only NIFs: also write them as PNG.
       if (isImageNif(relative) && result.stats.meshes === 0) {
@@ -290,9 +308,19 @@ async function uiTextureMap(
   return map;
 }
 
-/** Texture-only NIFs that are also written as PNG: the front end's and the tracks' grading. */
+/**
+ * Texture-only NIFs that are also written as PNG: the front end's, the tracks' grading, and the
+ * speed-up pads' (`level_speedup` = `tNNtspd1_colr`, `level_speedup_billboard` = `t99tspdb1_colr`,
+ * loaded by `0x0045f370`), and the effects' textures in `game/fx/` (engine trail, shot diamonds,
+ * coronas, flares, speed lines; only those without geometry are written).
+ */
 export function isImageNif(relative: string): boolean {
-  return /^ui\//i.test(relative) || /^tracks\/[^/]+\/grading\.nif$/i.test(relative);
+  return (
+    /^ui\//i.test(relative) ||
+    /^tracks\/[^/]+\/grading\.nif$/i.test(relative) ||
+    /^tracks\/[^/]+\/t\d\dtspdb?1_colr\.nif$/i.test(relative) ||
+    /^game\/fx\/[^/]+\.nif$/i.test(relative)
+  );
 }
 
 /** The first texture of a texture-only NIF as PNG (PS2 alpha), or null if it has none. */

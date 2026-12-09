@@ -4,13 +4,13 @@
 /*
  * The car-fu hits' slow motion (`0x004d8d40`/`0x004d8d90` start it, `0x004d89c0` runs it): a hit on
  * the player's car sets a countdown of `slowmo_duration` (2.5 s on the Mach 6), and while it runs
- * the game's time scale (`0x00142bb0`) follows the curve below; at 0 it is back to 1. Read; the
- * ramp-in's length is a global constant whose value isn't in the export, so ours uses 1 s, as the
- * ramp-out. The ramps reach 0.75 while the middle is 0.25, as read.
+ * the game's time scale (`0x00142bb0`) follows the curve below; at 0 it is back to 1. Read. The
+ * ramps reach 0.75 while the middle is 0.25, as read; the ramp-in lasts 0.15 s, so the slow motion
+ * sets in at once.
  */
 
-/** Ours: the ramp-in's length (seconds); the original's constant isn't known. */
-export const SLOWMO_RAMP_IN = 1;
+/** The ramp-in's length (seconds; gp-relative `0x005ebf74`). */
+export const SLOWMO_RAMP_IN = 0.15;
 /** The time scale in the middle of the slow motion. */
 export const SLOWMO_SCALE = 0.25;
 
