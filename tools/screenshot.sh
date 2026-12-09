@@ -22,7 +22,7 @@ browser=$(command -v chromium-browser || command -v chromium || command -v googl
 profile=$(mktemp -d)
 trap 'rm -rf "$profile"' EXIT
 
-"$browser" --headless=new --no-first-run --user-data-dir="$profile" \
+"$browser" --headless=new --mute-audio --no-first-run --user-data-dir="$profile" \
   --use-angle=swiftshader --enable-unsafe-swiftshader \
   --window-size="$width,$height" --virtual-time-budget="${BUDGET:-25000}" \
   --screenshot="$out" "http://localhost:${PORT:-5173}/#$hash" 2>/dev/null
