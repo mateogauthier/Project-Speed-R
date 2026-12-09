@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Project Speed-R contributors
 
 /*
- * Draws the track's speed-up pads (the layout's SPEEDUP strips, speedup-pads.ts) as glowing strips
- * of chevrons lying on the road. Ours: how the original draws them
- * (`SRTrackAttachedObjectVisualSpeedup`) isn't read. Only the pads along the layout being raced
+ * Draws the track's speed-up pads (the layout's SPEEDUP strips, speedup-pads.ts) lying on the road,
+ * with the track's pad texture when the extraction has it, else as glowing chevrons (ours). The
+ * original (`SRTrackAttachedObjectVisualSpeedup`) draws an 8 × 8 m alpha-tested square per pad and
+ * a camera-facing billboard (`level_speedup_billboard`); ours keeps the strip and has no
+ * billboard (see docs/gameplay/vehicle-physics.md). Only the pads along the layout being raced
  * are drawn: each strip point takes the up of the nearest driving-line sample, and a strip with
  * any point far from the line belongs to another layout of the network.
  */
@@ -40,8 +42,23 @@ function chevronTexture(): THREE.Texture {
   return t;
 }
 
-/** The pads of `layout` along `guide`, as one group of strips. */
-export function padMeshes(layout: TrackLayout, guide: TrackGuide): THREE.Group {
+/**
+ * With the track's own pad texture (`level_speedup`, `tNNtspd1_colr`, 1 wide × 2 long): ours, it
+ * repeats every this many metres along a strip as wide as the pad's trigger, keeping its shape.
+ * The original draws it once on an 8 × 8 m square per pad (`0x0045e1f0`), alpha-tested.
+ */
+const TEXTURE_WIDTH = 2 * PAD_RADIUS;
+const TEXTURE_TILE = 2 * TEXTURE_WIDTH;
+
+/**
+ * The pads of `layout` along `guide`, as one group of strips: with `texture` (the track's
+ * `level_speedup`) cut out by its alpha as the original's, else our glowing chevrons.
+ */
+export function padMeshes(
+  layout: TrackLayout,
+  guide: TrackGuide,
+  texture?: THREE.Texture,
+): THREE.Group {
   const group = new THREE.Group();
   group.name = "speedup-pads";
   // The driving line's samples, indexed by 20 m cells for the nearest-sample lookups.
@@ -67,13 +84,21 @@ export function padMeshes(layout: TrackLayout, guide: TrackGuide): THREE.Group {
     }
     return { sample: best >= 0 ? guide.samples[best]! : null, distance: bestD };
   };
-  const material = new THREE.MeshBasicMaterial({
-    map: chevronTexture(),
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-  });
+  if (texture) {
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.colorSpace = THREE.SRGBColorSpace;
+  }
+  const material = texture
+    ? new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.5, side: THREE.DoubleSide })
+    : new THREE.MeshBasicMaterial({
+        map: chevronTexture(),
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+  const halfWidth = texture ? TEXTURE_WIDTH / 2 : PAD_RADIUS * 0.6;
+  const tile = texture ? TEXTURE_TILE : CHEVRON_EVERY;
   for (const pad of layout.scenery) {
     if (pad.type !== "SPEEDUP" || pad.path.length < 2) continue;
     const ups = pad.path.map((p) => nearest(p));
@@ -89,14 +114,14 @@ export function padMeshes(layout: TrackLayout, guide: TrackGuide): THREE.Group {
       const side = new THREE.Vector3()
         .crossVectors(up, forward)
         .normalize()
-        .multiplyScalar(PAD_RADIUS * 0.6);
+        .multiplyScalar(halfWidth);
       const base = new THREE.Vector3(...p).addScaledVector(up, LIFT);
       if (i > 0) {
         const q = pad.path[i - 1]!;
         along += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
       }
       positions.push(...base.clone().add(side).toArray(), ...base.clone().sub(side).toArray());
-      uvs.push(0, along / CHEVRON_EVERY, 1, along / CHEVRON_EVERY);
+      uvs.push(0, along / tile, 1, along / tile);
     });
     const index: number[] = [];
     for (let i = 0; i < pad.path.length - 1; i++) {

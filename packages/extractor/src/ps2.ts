@@ -290,9 +290,17 @@ async function uiTextureMap(
   return map;
 }
 
-/** Texture-only NIFs that are also written as PNG: the front end's and the tracks' grading. */
+/**
+ * Texture-only NIFs that are also written as PNG: the front end's, the tracks' grading, and the
+ * speed-up pads' (`level_speedup` = `tNNtspd1_colr`, `level_speedup_billboard` = `t99tspdb1_colr`,
+ * loaded by `0x0045f370`).
+ */
 export function isImageNif(relative: string): boolean {
-  return /^ui\//i.test(relative) || /^tracks\/[^/]+\/grading\.nif$/i.test(relative);
+  return (
+    /^ui\//i.test(relative) ||
+    /^tracks\/[^/]+\/grading\.nif$/i.test(relative) ||
+    /^tracks\/[^/]+\/t\d\dtspdb?1_colr\.nif$/i.test(relative)
+  );
 }
 
 /** The first texture of a texture-only NIF as PNG (PS2 alpha), or null if it has none. */

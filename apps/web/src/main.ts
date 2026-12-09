@@ -170,6 +170,19 @@ async function trackCaps(
  * The track's screen-filter settings and its grading texture, or nulls when the files are
  * missing (the grading PNG needs an extraction from after 2026-12-08).
  */
+/** The track's speed-up pad texture (`tracks/tNN/tNNtspd1_colr.png`), or undefined if missing. */
+async function padTexture(dir: string, id: string): Promise<THREE.Texture | undefined> {
+  try {
+    const data = await assets.read(`${dir}/${id.toLowerCase()}tspd1_colr.png`);
+    const url = URL.createObjectURL(new Blob([data], { type: "image/png" }));
+    const texture = await new THREE.TextureLoader().loadAsync(url);
+    URL.revokeObjectURL(url);
+    return texture;
+  } catch {
+    return undefined;
+  }
+}
+
 async function trackPost(dir: string): Promise<[PostSettings | null, GradingImage | null]> {
   const settings = await text(`${dir}/post_settings.xml`)
     .then(parsePostSettings)
@@ -494,9 +507,11 @@ async function start(setup: Setup): Promise<void> {
 
     const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
     const speedupPads = SpeedupPads.fromLayout(layout);
-    // The pads drawn on the road (ours; the original's look isn't read). `&nopads` hides them.
-    if (!new URLSearchParams(location.hash.slice(1)).has("nopads"))
-      world.add(padMeshes(layout, guide));
+    // The pads drawn on the road, with the track's pad texture (`level_speedup`) when the
+    // extraction has it. `&nopads` hides them.
+    if (!new URLSearchParams(location.hash.slice(1)).has("nopads")) {
+      world.add(padMeshes(layout, guide, await padTexture(dir, track.dir)));
+    }
     // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
     // (debugging) `at` metres along the lap.
     const count = 1 + rivals.length;
