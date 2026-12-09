@@ -331,6 +331,8 @@ interface Car {
 
 interface Session {
   setup: Setup;
+  /** The race's results were shown (once: the placings, then the end menu, stay as left). */
+  resultsShown?: boolean;
   /**
    * Seconds left of the HUD's final-lap and best-lap notes, set by the stats' pulses, and of the
    * original HUD's finish notice (`PlayerWins`), set once when the player finishes.
@@ -1218,7 +1220,11 @@ function updateRaceHud(race: Race): void {
   else if (notes.best > 0) showBanner("LAP RECORD", "small");
   else showBanner("");
 
-  if (race.phase === "results" && resultsMenu.hidden) showResults(race);
+  // Once per race: shown again each frame, the placings came back over the end menu.
+  if (race.phase === "results" && !session!.resultsShown) {
+    session!.resultsShown = true;
+    showResults(race);
+  }
 }
 
 function showResults(race: Race): void {
