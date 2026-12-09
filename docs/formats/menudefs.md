@@ -42,3 +42,7 @@ Gamepad (ours; the original's front-end action map isn't read): on the standard 
 The pause menu (`pause_menu`) has no background, so it is drawn over the race; resume, restart and quit work, and the championship and editor items (modes the port doesn't have) are left out. It has no back action: the pause button closes it.
 
 The end of a race: the placings (`singlerace_summary` with its row template `singlerace_summary_labeltemplate`: bands, title, column headers, one row per driver at the list box's pitch, its height over its rows) and then the race end menu (`game_end_menu`: restart and main menu work; replay grey; the championship's next race and podium left out). Ours: "--" for a time a driver didn't set, and the player's row in the accent colour.
+
+## The race HUD
+
+`game_hud_4x3` is the race HUD. The web app draws its position box (`Pos3`), lap counter (`LapCounter`) and speedometer (`Speedo3`) with `apps/web/src/original-hud.ts`, filled as the player HUD updater (`SRHUDUpdaterPlayer`) fills them: place and racer count, lap and laps, the speed as a three-figure number, the boost and health curves, one glyph per stored boost, the low-health and boost glyphs, and the new-best-lap note. Ours: the fonts (CSS, drawn at 0.72 of the size in the font name), how much of a curve shows for a ratio, the speed arc against the class top speed, and the gear under the units. `&ourhud` shows our old HUD instead.

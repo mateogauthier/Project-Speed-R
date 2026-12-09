@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
+
+/*
+ * The original's race HUD, built from its screen definition (ui/menus/game_hud_4x3.json): the
+ * position box (`Pos3`), the lap counter (`LapCounter`) and the speedometer (`Speedo3`) at their
+ * places on the 640 × 480 screen, with their images, text colours and alignments. What goes in
+ * each follows the player HUD updater (`SRHUDUpdaterPlayer`): position "/count", lap "/laps", the
+ * speed as three digits, the boost and health curves as fill ratios, one glyph per stored boost,
+ * the low-health and boost glyphs, and "new best lap" for 10 s. Ours: the fonts (CSS; the
+ * original's font atlases aren't extracted), how far a curve shows for a ratio (clipped from
+ * the bottom, or from the left for the top arc), the speed arc's scale (the class's top speed)
+ * and the gear under the units, where the original's label isn't read.
+ */
+
+import type { AssetSource } from "@speed-r/engine";
+import { menuText, type MenuWindow } from "@speed-r/formats";
+import { SCREEN_H, SCREEN_W, json, loadStrings, num, rgba } from "./front-menu.ts";
+
+/** What the HUD shows, per frame. */
+export interface HudValues {
+  place: number;
+  racers: number;
+  lap: number;
+  laps: number;
+  /** In the shown units (km/h). */
+  speed: number;
+  /** 0 to 1: speed over the class's top speed (ours). */
+  speedRatio: number;
+  boostRatio: number;
+  healthRatio: number;
+  lowHealth: boolean;
+  boosts: number;
+  gear: number;
+  /** A new best lap was set in the last 10 s. */
+  newBest: boolean;
+}
+
+type Widget = MenuWindow["widgets"][number];
+
+/**
+ * Ours: a font named for size N (`bullet_sc_alt_48`) is drawn this much smaller in CSS, so the
+ * digits keep to their boxes as the original's atlas glyphs do (its cells hold more than the caps).
+ */
+const FONT_FIT = 0.72;
+
+export class OriginalHud {
+  readonly element = document.createElement("div");
+  private readonly stage = document.createElement("div");
+  private readonly texts = new Map<string, HTMLElement>();
+  private readonly clips = new Map<string, HTMLElement>();
+  private readonly glyphs = new Map<string, HTMLElement>();
+  private readonly urls: string[] = [];
+
+  static async create(assets: AssetSource): Promise<OriginalHud> {
+    const hud = new OriginalHud();
+    const [windows, textures, strings] = await Promise.all([
+      json<MenuWindow[]>(assets, "ui/menus/game_hud_4x3.json"),
+      json<Record<string, string>>(assets, "ui/menus/textures-4x3.json"),
+      loadStrings(assets),
+    ]);
+    const by = new Map(windows.map((w) => [w.path.split("/").at(-1)!, w]));
+    for (const name of ["Pos3", "LapCounter", "Speedo3"]) {
+      const w = by.get(name);
+      if (w) await hud.addWindow(assets, name, w, textures, strings);
+    }
+    hud.labels({ lap: strings.LAP ?? "Lap", kmh: strings.HUD_KMH ?? "km/h" });
+    hud.fit();
+    addEventListener("resize", () => hud.fit());
+    return hud;
+  }
+
+  private constructor() {
+    this.element.className = "original-hud";
+    this.stage.className = "original-hud-stage";
+    this.stage.style.width = `${SCREEN_W}px`;
+    this.stage.style.height = `${SCREEN_H}px`;
+    this.element.append(this.stage);
+  }
+
+  private async addWindow(
+    assets: AssetSource,
+    name: string,
+    win: MenuWindow,
+    textures: Record<string, string>,
+    strings: Record<string, string>,
+  ): Promise<void> {
+    const [wx, wy] = num(win.properties.relative_position);
+    const box = document.createElement("div");
+    box.style.left = `${wx}px`;
+    box.style.top = `${wy}px`;
+    this.stage.append(box);
+    let textIndex = 0;
+    for (const widget of win.widgets) {
+      const p = widget.properties;
+      const [x, y] = num(p.relative_position);
+      if (widget.type === "MabUITextWidget") {
+        box.append(this.text(`${name}.${textIndex++}`, widget, x!, y!, strings));
+        continue;
+      }
+      const file = p.image_file;
+      const path = file ? textures[file] : undefined;
+      if (!path) continue;
+      const url = URL.createObjectURL(new Blob([await assets.read(path)], { type: "image/png" }));
+      this.urls.push(url);
+      const el = document.createElement("div");
+      el.className = "original-hud-image";
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      const img = new Image();
+      await new Promise<void>((done) => {
+        img.onload = img.onerror = () => done();
+        img.src = url;
+      });
+      el.style.width = `${img.naturalWidth}px`;
+      el.style.height = `${img.naturalHeight}px`;
+      if (p.colour) {
+        // A tinted grey image: the colour through the image's shape.
+        el.style.backgroundColor = rgba(p.colour);
+        el.style.maskImage = `url(${url})`;
+      } else {
+        el.style.backgroundImage = `url(${url})`;
+      }
+      const [ax] = num(p.alignment);
+      if (ax) el.style.transform = `translateX(${-ax! * 100}%)`;
+      box.append(el);
+      if (widget.type === "SRUIImageGradientWidget") this.clips.set(file!, el);
+      else this.glyphs.set(file!, el);
+    }
+  }
+
+  private text(key: string, widget: Widget, x: number, y: number, strings: Record<string, string>) {
+    const p = widget.properties;
+    const el = document.createElement("span");
+    el.className = "original-hud-text";
+    const size = Number(/(\d+)$/.exec(p.font_name ?? "")?.[1] ?? 20);
+    el.style.fontSize = `${size * FONT_FIT * (Number(p.text_scale) || 1)}px`;
+    el.style.color = rgba(p.colour);
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    const [ax = 0, ay = 0] = num(p.alignment);
+    el.style.transform = `translate(${-ax * 100}%, ${-ay * 100}%)`;
+    el.textContent = p.text_string ? menuText(p.text_string, strings) : "";
+    this.texts.set(key, el);
+    return el;
+  }
+
+  private set(key: string, text: string): void {
+    const el = this.texts.get(key);
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  /** Shows `ratio` of a curve: from the bottom up, or from the left for the top arc. */
+  private fill(file: string, ratio: number, fromLeft = false): void {
+    const el = this.clips.get(file);
+    if (!el) return;
+    const cut = `${((1 - Math.max(0, Math.min(1, ratio))) * 100).toFixed(1)}%`;
+    el.style.clipPath = fromLeft ? `inset(0 ${cut} 0 0)` : `inset(${cut} 0 0 0)`;
+  }
+
+  private show(file: string, on: boolean): void {
+    const el = this.glyphs.get(file);
+    if (el) el.style.visibility = on ? "visible" : "hidden";
+  }
+
+  update(v: HudValues): void {
+    // Pos3: the label, the place (right-aligned) and "/count" (left-aligned).
+    this.set("Pos3.1", String(v.place));
+    this.set("Pos3.2", `/${v.racers}`);
+    // LapCounter: the label, then the lap and "/laps" (its first pair; the others are the
+    // two-digit layouts, left empty).
+    this.set("LapCounter.0", this.texts.get("LapCounter.0")?.dataset.label ?? "");
+    this.set("LapCounter.2", String(v.lap));
+    this.set("LapCounter.3", `/${v.laps}`);
+    // Speedo3: three digits, the units, and (ours) the gear.
+    this.set("Speedo3.0", String(Math.min(999, Math.round(v.speed))).padStart(3, "0"));
+    this.set("Speedo3.2", `${v.gear}`);
+    this.set("Speedo3.3", v.newBest ? (this.texts.get("Speedo3.3")?.dataset.label ?? "") : "");
+    this.fill("hud3_speedo_curve_left", v.boostRatio);
+    this.fill("hud3_speedo_curve_right", v.healthRatio);
+    this.fill("hud3_speedo_curve_top", v.speedRatio, true);
+    for (let i = 1; i <= 4; i++) this.show(`hud3_speedo_boost${i}`, v.boosts >= i);
+    this.show("hud3_speedo_glyph_lowhp", v.lowHealth);
+    this.show("hud3_speedo_glyph_boost", v.boosts > 0);
+    this.show("hud3_speedo_glyph_flag", v.newBest);
+  }
+
+  /** Remembers the texts the updater swaps in and out, and sets the label the definition leaves empty. */
+  private labels(strings: { lap: string; kmh: string }): void {
+    const lap = this.texts.get("LapCounter.0");
+    if (lap) lap.dataset.label = strings.lap;
+    const best = this.texts.get("Speedo3.3");
+    if (best) best.dataset.label = best.textContent ?? "";
+    this.set("Speedo3.1", strings.kmh);
+  }
+
+  /** Scales the 640 × 480 screen to the window, keeping its shape. */
+  private fit(): void {
+    const scale = Math.min(innerWidth / SCREEN_W, innerHeight / SCREEN_H);
+    this.stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  }
+}

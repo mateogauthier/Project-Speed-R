@@ -81,6 +81,7 @@ import {
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
 import { FrontMenu, loadStrings } from "./front-menu.ts";
+import { OriginalHud } from "./original-hud.ts";
 import { padMeshes } from "./pad-meshes.ts";
 import { RaceSummary, type SummaryRow } from "./race-summary.ts";
 
@@ -843,6 +844,16 @@ const grind = $("grind");
 const gearValue = $("gear");
 const boostBar = $("boost-bar");
 const healthBar = $("health-bar");
+// The original's race HUD (original-hud.ts) in place of ours; `&ourhud` keeps ours.
+let originalHud: OriginalHud | null = null;
+if (!new URLSearchParams(location.hash.slice(1)).has("ourhud")) {
+  void OriginalHud.create(assets).then((h) => {
+    originalHud = h;
+    hud.append(h.element);
+    hud.classList.add("original");
+    for (const id of ["speed", "gear", "bars"]) $(id).style.display = "none";
+  });
+}
 let last = performance.now();
 /** The car-fu slow motion's seconds left, and the player's car's `sinceHit` last frame (−1: none yet). */
 const slowmo = { left: 0, sinceHit: -1 };
@@ -938,6 +949,23 @@ function frameUpdate(now: number): void {
       const health = Math.min(1, state.health / s.healthbarMaxLevel);
       healthBar.firstElementChild!.setAttribute("style", `width: ${(100 * health).toFixed(1)}%`);
       healthBar.classList.toggle("low", state.lowHealth);
+      if (originalHud) {
+        const racer = race.racers[0]!;
+        originalHud.update({
+          place: racer.place > 0 ? racer.place : 1,
+          racers: race.racers.length,
+          lap: Math.min(Math.max(racer.stats.lap, 1), Math.max(race.laps, 1)),
+          laps: race.laps,
+          speed: Math.abs(state.speed) * 3.6,
+          speedRatio: Math.abs(state.speed) / s.maxSpeed,
+          boostRatio: fill,
+          healthRatio: health,
+          lowHealth: state.lowHealth,
+          boosts: state.boosts,
+          gear: state.gear,
+          newBest: notes.best > 0,
+        });
+      }
       updateRaceHud(race);
     }
   }
