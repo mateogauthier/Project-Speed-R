@@ -1473,13 +1473,14 @@ async function openFrontMenu(): Promise<void> {
   }
   document.body.append(...screens.map((s) => s.element));
   // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type,
-  // pause (over the main menu), summary (sample rows).
+  // pause (over the main menu), summary (sample rows), end (the race end menu).
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
   if (first === "type") chosen = tracks[0];
   const start =
     { single, speed, car: character, track: trackEnv, type: trackType }[first ?? ""] ?? main;
   showScreen(start);
   if (first === "pause") pauseScreen?.show();
+  if (first === "end") endScreen?.show();
   if (first === "summary") {
     // Sample rows, only for the screenshot.
     raceSummary?.show(

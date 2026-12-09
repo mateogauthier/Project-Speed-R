@@ -597,3 +597,43 @@ td button.listening {
   top: 28%;
   max-width: 32%;
 }
+
+/* The menus' background video panel (front-menu.ts): ours, light grey rays from a vanishing point
+   like the original's greyscale_loop video, slowly moving, with the tint multiplied over them. */
+.front-video {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.front-video-rays {
+  position: absolute;
+  inset: -20%;
+  background:
+    repeating-conic-gradient(
+      from 0deg at 48% 43%,
+      rgb(255 255 255 / 0.35) 0deg 5deg,
+      rgb(0 0 0 / 0.18) 7deg 11deg,
+      rgb(255 255 255 / 0.15) 13deg 17deg
+    ),
+    radial-gradient(ellipse at 48% 43%, #e4e4e4 0%, #b4b4b4 45%, #8c8c8c 100%);
+  filter: blur(7px);
+  animation: front-video-rays 10s linear infinite;
+}
+
+.front-video-tint {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: multiply;
+}
+
+@keyframes front-video-rays {
+  from {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(6deg) scale(1.08);
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+  }
+}
