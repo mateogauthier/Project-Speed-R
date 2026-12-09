@@ -83,7 +83,10 @@ export interface HandlingSettings {
   trackalignAlignmentForce: number;
   trackalignDampeningFactor: number;
   trackalignSecondsAheadToLook: number;
-  /** `trackalign_max_distance`: compared with the squared distance to the track. */
+  /**
+   * `trackalign_max_distance`: the look-ahead runs within this distance of the track (the loader,
+   * `0x004d4a10`, squares it for the squared distance `0x004dbbf0` compares).
+   */
   trackalignMaxDistance: number;
   zoneTrackalignAlignForce: number;
   zoneTrackalignDampingFactor: number;

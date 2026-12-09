@@ -95,7 +95,7 @@ The code that sets `+0x1c` hasn't been read.
 
 ## One tick ahead (`0x004dbbf0`) (read)
 
-Runs only while |track point `+0x1e8` − car position `+0x164`|² ≤ `trackalign_max_distance` (`+0x640`).
+Runs only while |track point `+0x1e8` − car position `+0x164`|² ≤ `+0x640`, which holds `trackalign_max_distance` squared (the loader `0x004d4a10` squares it): within that distance of the track.
 
 1. v = track direction `+0x1dc` · velocity `+0x1a0`.
 2. Lookahead: the distance v · `trackalign_seconds_ahead_to_look` (`+0x63c`) is stored at `+0x3e8`. If v > 0, the forward walker `0x00464bb0` goes that far from the follower's (piece, branch, t); the first result is kept at `+0x3b8..+0x3c0`, and `0x0046a520` there gives the target point `+0x3dc` and direction `+0x3d0`. If the walk returns nothing, the function returns early (no one-tick frame or pitch this tick).
