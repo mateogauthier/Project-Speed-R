@@ -309,6 +309,37 @@ let paused = false;
 let demo = false;
 let noPost = false;
 let ps2Post = false;
+/**
+ * `#…&telemetry`: logs every step that kicks the player's car along the track's up by more than
+ * `KICK_SPEED`, with where the kick came from, to the console and `window.speedrKicks`.
+ */
+let telemetry = false;
+/** A kick worth logging (m/s in one step; ours). */
+const KICK_SPEED = 1.5;
+/** One logged kick. */
+interface Kick {
+  time: number;
+  track: string;
+  layout: string;
+  distance: number;
+  piece: number;
+  speed: number;
+  kick: number;
+  cause: "handling" | "push" | "step";
+  handling: number;
+  push: number;
+  step: number;
+  contacts: number;
+  maxDepth: number;
+  onShape: boolean;
+  wheels: number;
+  jumping: boolean;
+  grinding: boolean;
+  edgeImpact: number;
+  sinceHit: number;
+}
+const kicks: Kick[] = [];
+(globalThis as { speedrKicks?: Kick[] }).speedrKicks = kicks;
 /** `#…&at=<metres>`: start this far along the lap instead of at its start. */
 let startAt = 0;
 /** `#…&aiDebug`: draw each opponent's scan ahead. */
@@ -338,7 +369,7 @@ function writeHash(setup: Setup, go: boolean): void {
     opp: String(setup.opponents),
     seed: String(setup.seed),
   });
-  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}${ps2Post ? "&ps2post" : ""}`;
+  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}${ps2Post ? "&ps2post" : ""}${telemetry ? "&telemetry" : ""}`;
   history.replaceState(null, "", `#${p}${flags}`);
 }
 
@@ -359,6 +390,7 @@ function applyHash(): boolean {
   demo = p.has("demo");
   noPost = p.has("nopost");
   ps2Post = p.has("ps2post");
+  telemetry = p.has("telemetry");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
 }
@@ -861,6 +893,7 @@ function frameUpdate(now: number): void {
         const { stats } = race.racers[0]!;
         notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
         notes.best = stats.newBest ? BEST_LAP_SECONDS : Math.max(0, notes.best - STEP);
+        if (telemetry) noteKick(vehicle, session!);
       });
       if (vehicle.state.respawns !== respawns) session.chase.snap();
       syncCars(alpha);
@@ -885,6 +918,44 @@ function frameUpdate(now: number): void {
   }
   post.render(scene, camera);
   session?.jumbotron.capture();
+}
+
+/** Logs the player's car's latest step if it kicked the car along the track's up (`telemetry`). */
+function noteKick(vehicle: Vehicle, session: Session): void {
+  const t = vehicle.telemetry;
+  const kick = t.handling + t.push + t.step;
+  if (kick < KICK_SPEED) return;
+  const parts = { handling: t.handling, push: t.push, step: t.step };
+  const cause = (Object.keys(parts) as (keyof typeof parts)[]).reduce((a, b) =>
+    parts[b] > parts[a] ? b : a,
+  );
+  const s = vehicle.state;
+  const entry: Kick = {
+    time: Math.round(performance.now()) / 1000,
+    track: session.setup.track,
+    layout: session.setup.layout,
+    distance: Math.round(s.guide.distance),
+    piece: vehicle.guide.pieceAt(s.guide.distance),
+    speed: Math.round(s.speed * 3.6),
+    kick: +kick.toFixed(2),
+    cause,
+    handling: +t.handling.toFixed(2),
+    push: +t.push.toFixed(2),
+    step: +t.step.toFixed(2),
+    contacts: t.contacts,
+    maxDepth: +t.maxDepth.toFixed(3),
+    onShape: t.onShape,
+    wheels: s.wheelsOnGround,
+    jumping: s.jumping,
+    grinding: s.grinding,
+    edgeImpact: +s.edgeImpact.toFixed(1),
+    sinceHit: +s.sinceHit.toFixed(2),
+  };
+  kicks.push(entry);
+  console.log(
+    `kick ${entry.kick} m/s (${cause}) at ${entry.track} ${entry.layout} ${entry.distance} m, ${entry.speed} km/h`,
+    entry,
+  );
 }
 
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
