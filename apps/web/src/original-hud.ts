@@ -44,6 +44,14 @@ type Widget = MenuWindow["widgets"][number];
  */
 const FONT_FIT = 0.72;
 
+/**
+ * The health curve is grey and tinted at run time; the original picks its colour by thresholds
+ * (`0x005ebf40`, `0x005ec024`) whose colours aren't read. Ours: green, and red when health is low.
+ */
+const HEALTH_CURVE = "hud3_speedo_curve_right";
+const HEALTH_COLOUR = "rgb(70 230 110)";
+const LOW_HEALTH_COLOUR = "rgb(255 70 60)";
+
 export class OriginalHud {
   readonly element = document.createElement("div");
   private readonly stage = document.createElement("div");
@@ -114,9 +122,10 @@ export class OriginalHud {
       });
       el.style.width = `${img.naturalWidth}px`;
       el.style.height = `${img.naturalHeight}px`;
-      if (p.colour) {
-        // A tinted grey image: the colour through the image's shape.
-        el.style.backgroundColor = rgba(p.colour);
+      if (p.colour || file === HEALTH_CURVE) {
+        // A tinted grey image: the colour through the image's shape (the health curve's colour
+        // is set each frame).
+        el.style.backgroundColor = p.colour ? rgba(p.colour) : HEALTH_COLOUR;
         el.style.maskImage = `url(${url})`;
       } else {
         el.style.backgroundImage = `url(${url})`;
@@ -181,6 +190,8 @@ export class OriginalHud {
     this.fill("hud3_speedo_curve_top", v.speedRatio, true);
     for (let i = 1; i <= 4; i++) this.show(`hud3_speedo_boost${i}`, v.boosts >= i);
     this.show("hud3_speedo_glyph_lowhp", v.lowHealth);
+    const health = this.clips.get(HEALTH_CURVE);
+    if (health) health.style.backgroundColor = v.lowHealth ? LOW_HEALTH_COLOUR : HEALTH_COLOUR;
     this.show("hud3_speedo_glyph_boost", v.boosts > 0);
     this.show("hud3_speedo_glyph_flag", v.newBest);
   }
