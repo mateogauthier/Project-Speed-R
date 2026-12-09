@@ -98,6 +98,9 @@ function healthColour(ratio: number): string {
  * health curve and the low-health glyph with period 0.5 s, base 0.25 and amplitude 0.75
  * (`0x0042b540`); ours: as their opacity, on the page's clock.
  */
+/** How long the boost glyph pulses after a new boost (s, `0x0042b540`: GLYPH_BOOSTREADY_TIMER). */
+const BOOST_FLASH = 1;
+
 function pulse(t: number, period: number, base: number, amplitude: number): number {
   return base + amplitude * (Math.sin((2 * Math.PI * t) / period) * 0.5 + 0.5);
 }
@@ -113,6 +116,8 @@ export class OriginalHud {
   private splitColours = { first: "", notFirst: "" };
   private wins: HTMLElement | null = null;
   private winTexts = { win: "", other: "" };
+  private lastBoosts = 0;
+  private boostFlashUntil = 0;
 
   /**
    * The finish notice (`PlayerWins`, set by `0x0042a950`): [ID_YOU_WIN] when the player won, else
@@ -353,7 +358,16 @@ export class OriginalHud {
     for (const el of [health, this.glyphs.get("hud3_speedo_glyph_lowhp")]) {
       if (el && el.style.opacity !== glow) el.style.opacity = glow;
     }
-    this.show("hud3_speedo_glyph_boost", v.boosts > 0);
+    // The boost glyph: steady, and pulsing for 1 s after the bar becomes a boost (`+0x60`, the
+    // timer GLYPH_BOOSTREADY_TIMER in `0x0042b540`); ours: a new boost seen as the count going up.
+    const now = performance.now() / 1000;
+    if (v.boosts > this.lastBoosts) this.boostFlashUntil = now + BOOST_FLASH;
+    this.lastBoosts = v.boosts;
+    const boostGlyph = this.glyphs.get("hud3_speedo_glyph_boost");
+    if (boostGlyph) {
+      const a = now < this.boostFlashUntil ? pulse(now, 0.5, 0.25, 0.75).toFixed(2) : "1";
+      if (boostGlyph.style.opacity !== a) boostGlyph.style.opacity = a;
+    }
     this.show("hud3_speedo_glyph_flag", v.newBest);
     // The race's notices: wrong way (`WrongWay`) and the final lap (`FinalLap`, mid-screen).
     this.set("WrongWay.0", v.wrongWay ? (this.texts.get("WrongWay.0")?.dataset.label ?? "") : "");
