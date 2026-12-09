@@ -1111,6 +1111,10 @@ let endScreen: FrontMenu | undefined;
 
 function showScreen(screen: FrontMenu): void {
   for (const s of screens) s.hide();
+  // The race's own screens too (placings, end menu, pause), so none stays over the menus.
+  raceSummary?.hide();
+  endScreen?.hide();
+  pauseScreen?.hide();
   menu.hidden = true;
   screen.show();
 }
