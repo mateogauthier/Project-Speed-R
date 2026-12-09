@@ -214,6 +214,13 @@ export interface StepTelemetry {
   maxDepth: number;
   /** Whether the car was on the road's shape (else the mesh). */
   onShape: boolean;
+  /**
+   * The body's velocity at the step's start, after the handling and after the road's contacts;
+   * with the velocity after Rapier's step (`state.velocity`), any change splits by stage.
+   */
+  velocityAtStart: THREE.Vector3;
+  velocityAfterHandling: THREE.Vector3;
+  velocityAfterPush: THREE.Vector3;
 }
 
 export interface VehicleState {
@@ -311,6 +318,9 @@ export class Vehicle {
     contacts: 0,
     maxDepth: 0,
     onShape: false,
+    velocityAtStart: new THREE.Vector3(),
+    velocityAfterHandling: new THREE.Vector3(),
+    velocityAfterPush: new THREE.Vector3(),
   };
   /** The track's up and the body's speed along it at the latest step's stages. */
   private readonly telemetryUp = new THREE.Vector3();
@@ -599,6 +609,7 @@ export class Vehicle {
     this.guideIndex = guide.index;
     this.telemetryUp.set(...guide.up);
     this.telemetrySpeed = this.upSpeed();
+    this.telemetry.velocityAtStart.copy(body.linvel());
     this.lastDt = dt;
     const driver = "driver" in controls;
     // The original's steering is positive to the left.
@@ -657,8 +668,10 @@ export class Vehicle {
     const t = this.telemetry;
     const afterHandling = this.upSpeed();
     t.handling = afterHandling - this.telemetrySpeed;
+    t.velocityAfterHandling.copy(body.linvel());
     this.pushOutOfRoad(dt);
     this.telemetrySpeed = this.upSpeed();
+    t.velocityAfterPush.copy(body.linvel());
     t.push = this.telemetrySpeed - afterHandling;
     t.contacts = this.shapeContacts.length;
     t.maxDepth = this.shapeContacts.reduce((m, c) => Math.max(m, c.depth), 0);
