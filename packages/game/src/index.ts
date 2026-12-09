@@ -23,3 +23,6 @@ export * from "./road-u.ts";
 export * from "./recovery.ts";
 export * from "./speedup-pads.ts";
 export * from "./slowmo.ts";
+export * from "./engine-sound.ts";
+export * from "./music.ts";
+export * from "./car-sounds.ts";

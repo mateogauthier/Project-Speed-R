@@ -14,5 +14,5 @@ One document per format, covering what we know about it, how we found out, and w
 | Environment physics (`physics/*.xds`) | [physics.md](physics.md)               | Decoded (PS2): all shape types incl. heightfields                     |
 | Settings XML (`game/*.xml`)           | [settings-xml.md](settings-xml.md)     | Vehicle settings and cameras parsed; formulas unknown                 |
 | Menu screens (`ui/menudefs/*.xds`)    | [menudefs.md](menudefs.md)             | Decoded (PS2): window tree, properties, widgets; Lua handlers as text |
-| FSB / FEV (FMOD Ex)                   | `fsb.md`                               | Documented upstream (vgmstream)                                       |
+| FSB / FEV (FMOD Ex)                   | [fsb.md](fsb.md)                       | Banks decoded (PS-ADPCM, DSP-ADPCM) and extracted; FEV events decoded |
 | Bink (`.bik`)                         | —                                      | Decodable with FFmpeg                                                 |

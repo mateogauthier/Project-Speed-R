@@ -5,9 +5,11 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readdir, readFile, mkdir, writeFile, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { availableParallelism } from "node:os";
 import { parseArgs } from "node:util";
 import { crc32, nif, openIso9660, openZip } from "@speed-r/formats";
 import { KNOWN_DISCS, knownPs2DiscBySize } from "./discs.ts";
+import { ffmpegOpusEncoder, hasFfmpegOpus } from "./ffmpeg.ts";
 import { fileSource } from "./node-source.ts";
 import { nifToGltf } from "./nif-to-gltf.ts";
 import { extractPs2 } from "./ps2.ts";
@@ -17,10 +19,12 @@ const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 const USAGE = `Project Speed-R extractor
 
 Usage:
-  extract [--iso <path>] [--wii <wii_wiics.zip> | --no-wii] [--out <dir>] [--only <substring>]
+  extract [--iso <path>] [--wii <wii_wiics.zip> | --no-wii] [--out <dir>] [--only <substring>] [--wav]
       Extract the PS2 disc to the asset folder (default: dumps/*.iso -> extracted/assets).
       With the Wii data archive (extracted from the Wii disc with Dolphin; found automatically
       at extracted/wii-raw/DATA/files/wii_wiics.zip), matching Wii textures replace PS2 ones.
+      Sounds are compressed to Opus when ffmpeg (with libopus) is installed, else written as
+      WAV; --wav always writes WAV.
   verify [--iso <path>]
       Hash the PS2 disc image and compare it with the known good dump (takes ~10 s).
   ls <disc.iso | archive.zip>
@@ -55,6 +59,7 @@ async function extract(args: string[]): Promise<void> {
       "no-wii": { type: "boolean" },
       out: { type: "string" },
       only: { type: "string" },
+      wav: { type: "boolean" },
     },
   });
   const isoPath = values.iso ?? (await findPs2Iso());
@@ -62,8 +67,10 @@ async function extract(args: string[]): Promise<void> {
   const outDir = resolve(values.out ?? join(REPO_ROOT, "extracted/assets"));
   const only = values.only?.toLowerCase();
 
+  const opus = !values.wav && hasFfmpegOpus();
   console.log(
-    `source: ${isoPath}\nwii:    ${wiiPath ?? "none (PS2 textures only)"}\noutput: ${outDir}`,
+    `source: ${isoPath}\nwii:    ${wiiPath ?? "none (PS2 textures only)"}\noutput: ${outDir}\n` +
+      `sounds: ${opus ? "Opus (ffmpeg)" : values.wav ? "WAV" : "WAV (no ffmpeg with libopus found)"}`,
   );
   const { size } = await stat(isoPath);
   if (!knownPs2DiscBySize(size)) {
@@ -93,6 +100,9 @@ async function extract(args: string[]): Promise<void> {
       },
       ...(only ? { filter: (p: string) => p.toLowerCase().includes(only) } : {}),
       ...(wii ? { wii } : {}),
+      ...(opus
+        ? { soundEncoder: ffmpegOpusEncoder(), soundConcurrency: availableParallelism() }
+        : {}),
       onProgress(done, total) {
         if (done % 50 === 0 || done === total) process.stdout.write(`\r${done}/${total} files`);
       },
