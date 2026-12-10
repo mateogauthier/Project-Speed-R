@@ -2,7 +2,18 @@
 
 An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii), with online multiplayer, modern graphics, and button prompts that match your controller.
 
-> **Status: pre-alpha.** The asset pipeline extracts every car and track. A prototype in the browser races any car on any track (grid, laps, results), but its handling, camera and grinding are approximations. **Current focus:** rebuilding the gameplay from the original's own logic, read from the executable with Ghidra. See the [roadmap](docs/PLAN.md) and the [decisions](docs/decisions.md).
+> **Status: pre-alpha.** Single races against the AI are playable in the browser, on any of the six tracks with any of the 25 cars. Multiplayer and the server aren't built yet. **Current focus:** rebuilding the gameplay from the original's own logic, read from the executable with Ghidra. See the [roadmap](docs/PLAN.md), the [decisions](docs/decisions.md) and the [open work](docs/open-work.md).
+
+## Status
+
+**Working now:**
+
+- **Assets:** the extractor turns the PS2 disc into models, textures, tracks, collision, tuning values, sound and music. With the Wii data as well, its sharper textures and car models are used.
+- **Rebuilt from the executable:** the handling, the camera, road contact and road edges (grinding), jumps and respawns, the race rules (grid, laps, standings), the AI with its car-fu, boost and health bars, the controls, and the screen filter. Most of this has been read from the code but not yet compared against the game running in an emulator.
+- **Sound:** the original's engine, car, impact and boost sounds, the race music, and the rivals' spoken lines.
+- **The game in the browser:** menus, race setup (track, layout, laps, car, up to 19 rivals), the race HUD, the pause menu and the results screens. Gamepads work, with button prompts to match, and the controls can be remapped. Graphics options include anisotropic filtering.
+
+**Not yet:** online multiplayer and the server, the championship and player profiles, replays, the countdown and help texts, and the menus' background videos. Handling feel and some AI and road-edge problems still need work. [docs/open-work.md](docs/open-work.md) lists the known problems.
 
 ## No game files included
 
@@ -25,11 +36,13 @@ The approach is the same as projects like OpenMW: the original content, running 
 packages/
   formats/       parsers for the game's file formats (ISO, zip, NIF, XDS, TRK, settings XML)
   extractor/     disc image → normalized assets (runs on the server)
-  engine/        asset loading (AssetSource), input and button prompts, camera, materials
-  game/          driving line, physics world, handling, road edges, race flow
+  engine/        asset loading (AssetSource), input and button prompts, camera, materials,
+                 screen filter, audio
+  game/          driving line, physics world, handling, road edges, race rules, AI,
+                 car-fu, sound rules
   server/        planned: serves the app and assets to invited players; multiplayer
 apps/
-  web/           the game (prototype)
+  web/           the game: menus, races, HUD
   viewer/        dev tool for browsing extracted models
 tools/           inspection scripts for format and executable work
 docs/
