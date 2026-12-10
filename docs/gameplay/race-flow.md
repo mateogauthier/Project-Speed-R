@@ -41,7 +41,7 @@ How a race runs in the prototype: the grid, the start lights, laps, timing, stan
 
 - `packages/game/test/race.test.ts` (synthetic circle of 5 unequal pieces): the line and the lap fraction and distance, the grid table for 1, 5, 6 and 12 cars, the wrap count and the eighths, lap completion and the stats' pulses and timers, the phases and lights, the 30 s limit and the race over, the projection, standings, wrong way, the split times and the debug start (its untimed first lap).
 - `packages/game/test/vehicle.test.ts`: a car placed on a piece's frame faces along the track with the offset to its right.
-- `packages/game/test/track-drive.test.ts` (game data): every layout's entries chain under the append rule and our guide's pieces follow them (backward entries only in medium t03/t04/t05); two cars driven by the original's AI ([ai.md](ai.md)) race one lap from the original's grid on all 18 layouts with every environment collider, and each counts its eighths and finishes. That passes only for this exact start: see the known problem below.
+- `packages/game/test/track-drive.test.ts` (game data): every layout's entries chain under the append rule and our guide's pieces follow them (backward entries only in medium t03/t04/t05); a 20-car grid fits every layout's start piece (no slot clamped, cars over 5 m apart) and holds still for 2 s; two cars driven by the original's AI ([ai.md](ai.md)) race one lap from the original's grid on all 18 layouts with every environment collider, and each counts its eighths and finishes. That passes only for this exact start: see the known problem below.
 
 ## Known problems
 

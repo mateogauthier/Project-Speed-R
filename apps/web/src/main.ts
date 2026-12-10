@@ -4,7 +4,7 @@
 /*
  * Prototype: pick a track, layout, car and lap count, then race from the start grid with keyboard
  * or gamepad. The setup is mirrored in the URL hash (`#t=t01&l=short&car=mach_6&class=1&laps=2&go`),
- * so a session can be reproduced or opened straight into the race (`go`). Opponents (`opp=0…5`,
+ * so a session can be reproduced or opened straight into the race (`go`). Opponents (`opp=0…19`,
  * cars picked at random with `seed=<n>`) are driven by the original's AI (docs/gameplay/ai.md) and
  * start ahead of the player on the original's grid. Debug options: `demo` (the car drives itself),
  * `at=<metres>` (start that far along the lap, racing at once, with the lap counter seeded as if
@@ -383,7 +383,7 @@ interface Setup {
   car: string;
   carClass: 1 | 2 | 3 | 4;
   laps: number;
-  /** AI opponents, 0–5. */
+  /** AI opponents, 0–19. */
   opponents: number;
   /** Picks the opponents' cars and seeds their AI. */
   seed: number;
@@ -607,12 +607,18 @@ async function start(setup: Setup): Promise<void> {
   stop();
   const track = tracks.find((t) => t.dir === setup.track)!;
   const car = cars.find((c) => c.id === setup.car)!;
-  // The opponents' cars, at random from the catalogue (ours: the original's choice of opponents
-  // isn't read), and their AI's generator.
+  // The opponents' cars, at random from the catalogue without repeats or the player's car while
+  // there are enough (ours: the original's choice of opponents isn't read), and their AI's
+  // generator.
   const random = seededRandom(setup.seed);
+  const pool = cars.filter((c) => c.id !== car.id);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+  }
   const opponents = startAt
     ? []
-    : Array.from({ length: setup.opponents }, () => cars[Math.floor(random() * cars.length)]!);
+    : Array.from({ length: setup.opponents }, (_, k) => pool[k % pool.length] ?? car);
   try {
     status.textContent = `Loading ${track.name}…`;
     const dir = `tracks/${track.dir}`;
@@ -1874,15 +1880,17 @@ async function openFrontMenu(): Promise<void> {
   if (first === "pause") pauseScreen?.show();
   if (first === "end") endScreen?.show();
   if (first === "summary") {
-    // Sample rows, only for the screenshot.
+    // Sample rows, only for the screenshot (`&opp=` sets the rivals, 5 by default).
+    const rivals = Number(new URLSearchParams(location.hash.slice(1)).get("opp") ?? 5);
+    const field = cars.slice(0, rivals + 1);
     raceSummary?.showRows(
-      cars.slice(0, 6).map((c, k) => ({
+      field.map((c, k) => ({
         place: k + 1,
         driver: c.driver,
         car: c.name,
         code: c.code,
-        ...(k < 4 ? { time: 95.3 + k * 2.71, best: 30.12 + k * 0.4 } : {}),
-        player: k === 2,
+        ...(k < field.length - 2 ? { time: 95.3 + k * 2.71, best: 30.12 + k * 0.4 } : {}),
+        player: k === (field.length > 7 ? 12 : 2),
       })),
     );
   }

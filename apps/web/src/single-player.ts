@@ -72,7 +72,8 @@ export interface SinglePlayerOptions {
 const ROUTES = ["short", "medium", "long"] as const;
 /** Ours: the race settings' ranges (the old setup form's). */
 const LAPS = [1, 2, 3, 4, 5];
-const OPPONENTS = [0, 1, 2, 3, 4, 5];
+/** Up to 19 rivals, 20 cars in all (ours). */
+const OPPONENTS = Array.from({ length: 20 }, (_, n) => n);
 
 const colour = (c: readonly number[]) =>
   `rgb(${c

@@ -61,7 +61,7 @@ const OUR_TEXT = {
     Language: "The language of the menus, the race and the rivals' lines.",
     Controls: "Choose the keys and buttons for each move, on the keyboard and on a gamepad.",
     Championship: "A season of races, with allies and rivals.",
-    SingleRace: "Pick a car and a track and race up to five rivals.",
+    SingleRace: "Pick a car and a track and race up to 19 rivals.",
     TimeTrial: "Race alone against the clock.",
     SpeedClass1: "The gentlest speeds: good for learning the tracks.",
     SpeedClass2: "Faster cars, closer racing.",
@@ -102,7 +102,7 @@ const OUR_TEXT = {
     Language: "El idioma de los menús, la carrera y las frases de los rivales.",
     Controls: "Elige las teclas y botones de cada movimiento, en el teclado y en un control.",
     Championship: "Una temporada de carreras, con aliados y rivales.",
-    SingleRace: "Elige un auto y una pista y corre contra hasta cinco rivales.",
+    SingleRace: "Elige un auto y una pista y corre contra hasta 19 rivales.",
     TimeTrial: "Corre solo contra el reloj.",
     SpeedClass1: "Las velocidades más suaves: ideal para aprender las pistas.",
     SpeedClass2: "Autos más rápidos, carreras más reñidas.",
@@ -198,7 +198,7 @@ export abstract class SectionScreen implements MenuScreen {
   readonly element: HTMLDivElement;
   protected readonly list: HTMLElement;
   protected readonly card: HTMLElement;
-  private readonly help: HTMLElement;
+  protected readonly help: HTMLElement;
   private readonly titleEl: HTMLElement;
 
   constructor(title: string, brand: boolean) {

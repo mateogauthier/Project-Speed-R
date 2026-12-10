@@ -310,6 +310,50 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
    */
   const KNOWN_UNFINISHED = new Set<string>(["t05 medium"]);
 
+  it("fits a 20-car grid on every layout's start piece", async () => {
+    const rapier = await loadRapier();
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
+    );
+    const byName = profiles();
+    const count = 20;
+    for (const track of ["t01", "t02", "t03", "t04", "t05", "t06"]) {
+      const scenery = trackScenery(track);
+      for (const variant of ["short", "medium", "long"]) {
+        const label = `${track} ${variant}`;
+        const road = resolve(ROOT, `extracted/assets/tracks/${track}/geo/fwd_${variant}.glb`);
+        const world = createTrackWorld(rapier, [glbTriangles(readFileSync(road))], scenery);
+        const guide = TrackGuide.fromLayout(layout(track), variant, byName);
+        const slots = Array.from({ length: count }, (_, i) => gridSlot(guide, i, count));
+        // Every row on the start piece, none clamped onto the same spot.
+        expect(Math.min(...slots.map((s) => s.t)), label).toBeGreaterThan(0);
+        const cars = slots.map(
+          ({ piece, t, lateral }) =>
+            new Vehicle(rapier, world, settings, guide, {
+              startPiece: { piece, t },
+              startLateral: lateral,
+            }),
+        );
+        const start = cars.map((c) => new THREE.Vector3().copy(c.body.translation()));
+        // Apart on the grid (a car is about 5 m long, the rows' columns 3 m apart).
+        let nearest = Infinity;
+        for (let i = 0; i < count; i++)
+          for (let j = i + 1; j < count; j++)
+            nearest = Math.min(nearest, start[i]!.distanceTo(start[j]!));
+        expect(nearest, label).toBeGreaterThan(5);
+        // Two seconds held on the grid (before the green): every car settles where it was put.
+        const sim = new Simulation(world, cars);
+        const idle = { throttle: 0, brake: 0, steer: 0, boost: false };
+        for (let i = 0; i < 2 / STEP; i++) sim.step(() => idle);
+        cars.forEach((c, k) => {
+          const moved = new THREE.Vector3().copy(c.body.translation()).distanceTo(start[k]!);
+          expect(moved, `${label} car ${k}`).toBeLessThan(1);
+        });
+        world.free();
+      }
+    }
+  }, 120_000);
+
   it("races two AI cars from the original's grid to the finish on every layout", async () => {
     const rapier = await loadRapier();
     const settings = parseGameSettings(

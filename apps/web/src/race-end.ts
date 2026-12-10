@@ -43,9 +43,16 @@ export function formatTime(seconds: number | undefined): string {
 }
 
 /** The placings: a table on the left, the player's result on the band, and a continue prompt. */
+/** Rows shown at once; a bigger field scrolls (ours). */
+const VISIBLE_ROWS = 7;
+
 export class PlacingsScreen extends SectionScreen {
   private readonly table: HTMLElement;
   private readonly result: HTMLElement;
+  /** The drivers' rows, scrolled when there are more than `VISIBLE_ROWS`. */
+  private body: HTMLElement | undefined;
+  /** The scrolling's prompt, shown only when the rows scroll. */
+  private readonly scrollPrompt: HTMLElement;
 
   constructor(
     private readonly strings: Strings,
@@ -62,9 +69,19 @@ export class PlacingsScreen extends SectionScreen {
     this.result.className = "home-card-item shown";
     this.card.append(this.result);
     this.prompt(strings.CONTINUE ?? "Continue", "accept");
+    this.prompt(ourText().move, "up", "↑ ↓");
+    this.scrollPrompt = this.help.lastElementChild as HTMLElement;
   }
 
   command(command: MenuCommand): boolean {
+    if (command === "up" || command === "down") {
+      // A long field scrolls a row at a time.
+      const row = this.body?.querySelector<HTMLElement>(".pl-row");
+      if (!this.body || !row) return true;
+      const pitch = row.offsetHeight + parseFloat(getComputedStyle(this.body).rowGap || "0");
+      this.body.scrollBy({ top: command === "up" ? -pitch : pitch, behavior: "smooth" });
+      return true;
+    }
     if (command !== "accept") return false;
     this.onContinue();
     return true;
@@ -103,7 +120,13 @@ export class PlacingsScreen extends SectionScreen {
       }
       return el;
     });
-    this.table.replaceChildren(head, ...body);
+    this.body = document.createElement("div");
+    this.body.className = "pl-body";
+    this.body.append(...body);
+    this.table.replaceChildren(head, this.body);
+    const many = rows.length > VISIBLE_ROWS;
+    this.element.classList.toggle("pl-many", many);
+    this.scrollPrompt.hidden = !many;
 
     // The card: the player's place, race time and best lap.
     const me = rows.find((r) => r.player);
@@ -119,6 +142,12 @@ export class PlacingsScreen extends SectionScreen {
       : "";
     this.result.replaceChildren(...makeCard(art, title, text).children);
     this.show();
+    // The player's row in view.
+    const mine = body[rows.findIndex((r) => r.player)];
+    this.body.scrollTop = 0;
+    if (many && mine) {
+      this.body.scrollTop = mine.offsetTop - this.body.offsetTop - this.body.clientHeight / 2;
+    }
   }
 }
 
