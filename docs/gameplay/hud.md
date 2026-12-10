@@ -12,9 +12,9 @@ The web app draws its own race HUD, pause menu, race placings and race end menu,
 
 ## Ours
 
-- The layout, kept to the window's corners on any shape (one unit as on the menus): standings top left (the player's highlighted row gives the place, so there is no separate place plate), the rivals' lines bottom left, lap top right, the dial bottom right with the car-fu points above it, the start lights top middle, the notices and car-fu popups in the middle.
-- Everything is drawn in code (HTML, CSS and SVG); the only original images are the drivers' portraits, cropped to the face (they sit in a corner of their textures).
-- The dial: the speed round the outside (scaled to the class's top speed), the boost bar's fill on the left and the health on the right inside it, the gear, and a note beside it for 1.2 s after a new boost ("Boost Ready!") or while health is low.
+- The layout, kept to the window's corners on any shape (one unit as on the menus): standings top left (the player's highlighted row gives the place, so there is no separate place plate), the rivals' lines bottom left, lap top right, the dial bottom right (the car-fu points plate is hidden for now), the start lights top middle, the notices and car-fu popups in the middle.
+- Everything is drawn in code (HTML, CSS and SVG); the only original images are the drivers' portraits, cropped to their visible part (they sit in a corner of their textures): the standings' to a square in a round frame, the rivals' lines' whole, since they come with their own frame.
+- The dial: the speed round the outside (scaled to the class's top speed), the boost bar's fill on the left and the health on the right inside it, the gear under the speed, and a note beside it for 1.2 s after a new boost ("Boost Ready!") or while health is low.
 - The standings list every car (the original shows four around the player). The player's row shows its race time, a rival's row its gap at the latest split mark both passed on the same lap.
 - The car-fu popups name the move (from the moves' debug names, English only) with its score, in place of the original's popup images.
 - No control prompts and no debug readout during the race; the bindings are on the controls screen.
