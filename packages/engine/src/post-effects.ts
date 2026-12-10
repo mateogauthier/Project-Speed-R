@@ -476,6 +476,18 @@ export class PostEffects {
     return this.plan !== null;
   }
 
+  /** The scene buffer's multisampling (ours: 4 by default; 0 turns it off). */
+  get samples(): number {
+    return this.scene.samples;
+  }
+
+  set samples(count: number) {
+    if (count === this.scene.samples) return;
+    this.scene.samples = count;
+    // Made again with the new count on its next use.
+    this.scene.dispose();
+  }
+
   /** Draws `scene` from `camera` to the canvas, through the filter when one is configured. */
   render(scene: THREE.Scene, camera: THREE.Camera): void {
     const plan = this.plan;

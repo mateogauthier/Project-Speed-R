@@ -1898,6 +1898,32 @@ body:has(.home.over-race:not([hidden])) #hud {
   gap: calc(0.5 * var(--u));
 }
 
+/* More than seven drivers: the table starts higher and its rows scroll (race-end.ts). */
+.home-placings.pl-many .home-list {
+  top: calc(50vh - 19 * var(--u));
+}
+
+.pl-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.5 * var(--u));
+  /* Room for the rows' slant and shadow, which the scrolling would clip. */
+  margin: 0 calc(-2 * var(--u));
+  padding: 0 calc(2 * var(--u)) calc(0.6 * var(--u));
+}
+
+.pl-many .pl-body {
+  max-height: calc(7 * 4.7 * var(--u));
+  overflow-y: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    transparent,
+    #000 calc(1.6 * var(--u)),
+    #000 calc(100% - 1.6 * var(--u)),
+    transparent
+  );
+}
+
 .pl-row {
   position: relative;
   isolation: isolate;
