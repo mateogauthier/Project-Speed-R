@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Project Speed-R contributors
 
 /*
- * The menus' music (ours; the original's menus play its own score): the operator's songs from
- * music/playlist.json (music/README.md), shuffled and played in turn while a menu shows, with a
+ * The menus' music (ours; the original's menus play its own score): the songs listed in
+ * music/playlist.json (freely licensed; credits in music/README.md), shuffled and played in turn while a menu shows, with a
  * "now playing" plate in the corner that names the song and who made it. It slides in large when
  * a song starts, then settles small; it skips to the next song and mutes. Leaving the menus fades
  * the song out; coming back picks it up where it stopped.

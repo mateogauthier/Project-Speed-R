@@ -1691,7 +1691,7 @@ let pauseScreen: FrontMenu | undefined;
 let raceSummary: RaceSummary | undefined;
 let endScreen: FrontMenu | undefined;
 
-/** The menus' music, when the operator has a playlist (music/README.md). */
+/** The menus' music, when there's a playlist (music/README.md). */
 let menuMusic: MenuMusic | undefined;
 
 function showScreen(screen: MenuScreen): void {

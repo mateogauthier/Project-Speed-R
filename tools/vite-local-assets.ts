@@ -40,7 +40,7 @@ export function localAssets(): Plugin {
         res.setHeader("Content-Type", TYPES[extname(file)] ?? "application/octet-stream");
         createReadStream(file).pipe(res);
       });
-      // The operator's menu music (music/README.md), also only on localhost.
+      // The menu music (music/README.md).
       server.middlewares.use("/music", (req, res) => {
         const path = decodeURIComponent((req.url ?? "/").split("?")[0]!);
         const file = resolve(MUSIC_ROOT, `.${path}`);
