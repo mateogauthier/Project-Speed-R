@@ -1686,16 +1686,16 @@ td button.listening {
   z-index: -1;
   background: rgb(8 9 12 / 0.78);
   border-left: calc(0.5 * var(--u)) solid var(--rh-accent);
-  transform: skewX(-12deg);
+  /* Upright on the left, where the portrait's frame stands, slanted on the right. */
+  clip-path: polygon(0 0, 100% 0, calc(100% - 1.6 * var(--u)) 100%, 0 100%);
 }
 
+/* The original's speech portraits come framed (126×88), so they're drawn as they are. */
 .rh-speech-face {
   flex: none;
-  width: calc(6 * var(--u));
+  width: calc(8.6 * var(--u));
   height: calc(6 * var(--u));
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.15) center / cover no-repeat;
-  box-shadow: 0 0 0 calc(0.25 * var(--u)) #fff;
+  background: center / contain no-repeat;
 }
 
 .rh-speech-name {
@@ -1821,18 +1821,12 @@ td button.listening {
   fill: var(--rh-boost);
 }
 
-/* The gear, on the dial's lower left, and a note (boost ready, health low) left of the dial. */
-.rh-gear {
-  position: absolute;
-  left: calc(-1.2 * var(--u));
-  bottom: calc(1 * var(--u));
-  padding: calc(0.2 * var(--u)) calc(0.9 * var(--u));
-  background: #fff;
-  color: var(--rh-ink);
-  font: 800 calc(1.8 * var(--u)) / 1 var(--display);
-  text-shadow: none;
-  transform: skewX(-12deg);
-  box-shadow: calc(0.3 * var(--u)) calc(0.3 * var(--u)) 0 var(--rh-accent);
+/* The gear, inside the dial under the units, and a note (boost ready, health low) left of
+   the dial. */
+.rh-dial .rh-gear {
+  font: 800 16px / 1 var(--display);
+  font-style: oblique 12deg;
+  fill: var(--rh-accent);
 }
 
 .rh-tag {

@@ -22,7 +22,7 @@ What's known to be missing or wrong in the prototype, with where to look. Writte
 - **The track's light coronas** (`0x003f2850`, `0x003f21d0`): what enables them isn't found. The sun's lens flare (`0x00431660`) needs a `sun_disc` node no PS2 track has.
 - **The menus' background video** (`greyscale_loop.bik`) is imitated with CSS; playing it needs the Bink videos converted at extraction.
 - **HUD**: the countdown (`GOTIMER`, a model clump), the help texts ("Press B for Boost"), the MPH option (`speed_units_mph`, `0x0042c3d0`), the time-trial HUD. When the original shows `PlayerWins` (events 6 and 0xE of `0x0042ad90`) isn't read. See [formats/menudefs.md](formats/menudefs.md#the-race-hud).
-- **The car-fu popups, points and the rivals' speech** use rules of ours (when, how long, where); the original's (the HUD updaters and the speech manager) aren't read.
+- **The car-fu popups, points and the rivals' speech** use rules of ours (when, how long, where), apart from the overtaking lines' 20 s of race time; the original's (the HUD updaters and the speech manager) aren't read. The lines play their recordings ([executable/audio.md](executable/audio.md#speech)).
 - **The results table** shows car names; whether the original's `[ID_NAME]` column is the driver or the car isn't known.
 
 ## Other

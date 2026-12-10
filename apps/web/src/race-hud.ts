@@ -147,6 +147,7 @@ function speedoSvg(): string {
     <path class="rh-health" d="${arc(62, HEALTH_FROM, HEALTH_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <text class="rh-digits" x="${C}" y="111">000</text>
     <text class="rh-units" x="${C}" y="131">km/h</text>
+    <text class="rh-gear" x="${C}" y="155">N</text>
     <text class="rh-side" x="49" y="${C + 4}">B</text>
     <text class="rh-side" x="151" y="${C + 4}">H</text>
     <g class="rh-marks">${marks.join("")}</g>
@@ -167,11 +168,13 @@ const CROP_ALPHA = 96;
 const CROP_SIZE = 96;
 
 /**
- * A portrait cropped to a square round its visible part, as an object URL. The original's
- * portraits sit in a corner of a larger texture (the split-time faces fill 42×38 of 64×64, the
- * speech portraits 126×88 of 128×128), so drawn whole they come out small and off-centre.
+ * A portrait cropped round its visible part, as an object URL. The original's portraits sit in
+ * a corner of a larger texture (the split-time faces fill 42×38 of 64×64, the speech portraits
+ * 126×88 of 128×128), so drawn whole they come out small and off-centre. `square` takes the
+ * largest centred square, for our round frames; otherwise the whole visible part is kept, for
+ * the speech portraits, which carry their own frame.
  */
-async function cropFace(png: Blob): Promise<string> {
+async function cropFace(png: Blob, square: boolean): Promise<string> {
   const bitmap = await createImageBitmap(png);
   const { width: w, height: h } = bitmap;
   const canvas = document.createElement("canvas");
@@ -194,15 +197,24 @@ async function cropFace(png: Blob): Promise<string> {
     }
   }
   if (x1 < 0) return URL.createObjectURL(png);
-  // The largest square inside the visible box, centred, so the round frame is filled.
-  const side = Math.min(x1 - x0 + 1, y1 - y0 + 1);
-  const sx = (x0 + x1 + 1 - side) / 2;
-  const sy = (y0 + y1 + 1 - side) / 2;
+  let sw = x1 - x0 + 1;
+  let sh = y1 - y0 + 1;
+  let sx = x0;
+  let sy = y0;
+  if (square) {
+    // The largest square inside the visible box, centred, so the round frame is filled.
+    const side = Math.min(sw, sh);
+    sx = (x0 + x1 + 1 - side) / 2;
+    sy = (y0 + y1 + 1 - side) / 2;
+    sw = sh = side;
+  }
+  const scale = CROP_SIZE / Math.min(sw, sh);
   const out = document.createElement("canvas");
-  out.width = out.height = CROP_SIZE;
+  out.width = Math.round(sw * scale);
+  out.height = Math.round(sh * scale);
   const o = out.getContext("2d")!;
   o.imageSmoothingQuality = "high";
-  o.drawImage(bitmap, sx, sy, side, side, 0, 0, CROP_SIZE, CROP_SIZE);
+  o.drawImage(bitmap, sx, sy, sw, sh, 0, 0, out.width, out.height);
   bitmap.close();
   const blob = await new Promise<Blob | null>((done) => out.toBlob(done, "image/png"));
   return URL.createObjectURL(blob ?? png);
@@ -243,7 +255,7 @@ export class RaceHud {
         <div class="rh-label" data-q="lapLabel"></div>
         <div class="rh-big"><span data-q="lap">1</span><small data-q="laps">/1</small></div>
       </div>
-      <div class="rh-points rh-plate rh-right">
+      <div class="rh-points rh-plate rh-right" hidden>
         <div class="rh-label" data-q="pointsLabel"></div>
         <div class="rh-value" data-q="points">0</div>
       </div>
@@ -259,12 +271,11 @@ export class RaceHud {
       </div>
       <div class="rh-speedo" data-q="speedo">
         ${speedoSvg()}
-        <div class="rh-gear" data-q="gear"></div>
         <div class="rh-tag" data-q="tag"></div>
       </div>`;
     for (const el of this.element.querySelectorAll<HTMLElement>("[data-q]"))
       this.q[el.dataset.q!] = el;
-    for (const name of ["speed", "boost", "health", "digits", "units"]) {
+    for (const name of ["speed", "boost", "health", "digits", "units", "gear"]) {
       this.svg[name] = this.element.querySelector<SVGElement>(`.rh-${name}`)!;
     }
     for (let i = 0; i < STANDING_ROWS; i++) {
@@ -286,7 +297,7 @@ export class RaceHud {
   }
 
   /** An image by texture name, as an object URL ("" when it's missing). */
-  private image(name: string): Promise<string> {
+  private image(name: string, square = true): Promise<string> {
     let url = this.portraits.get(name);
     if (!url) {
       const path = this.textures[name];
@@ -294,7 +305,7 @@ export class RaceHud {
         path && this.assets
           ? this.assets
               .read(path)
-              .then((d) => cropFace(new Blob([d], { type: "image/png" })))
+              .then((d) => cropFace(new Blob([d], { type: "image/png" }), square))
               .catch(() => "")
           : Promise.resolve("");
       this.portraits.set(name, url);
@@ -307,14 +318,19 @@ export class RaceHud {
     return this.image(`hud_splittime_${code}`);
   }
 
-  private setFace(el: HTMLElement, texture: string | undefined, initials: string): void {
+  private setFace(
+    el: HTMLElement,
+    texture: string | undefined,
+    initials: string,
+    square = true,
+  ): void {
     const key = texture ?? "";
     if (el.dataset.key === key) return;
     el.dataset.key = key;
     el.style.backgroundImage = "";
     el.textContent = initials;
     if (!texture) return;
-    void this.image(texture).then((url) => {
+    void this.image(texture, square).then((url) => {
       if (!url || el.dataset.key !== key) return;
       el.style.backgroundImage = `url(${url})`;
       el.textContent = "";
@@ -338,8 +354,8 @@ export class RaceHud {
   }
 
   /** A rival's line, with its portrait (`portrait_<vehicle id>`) and the driver's name. */
-  say(vehicleId: string, driver: string, text: string): void {
-    this.setFace(this.q.speechFace!, `portrait_${vehicleId}`, "");
+  say(vehicleId: string, driver: string, text: string, ms = SPEECH_MS): void {
+    this.setFace(this.q.speechFace!, `portrait_${vehicleId}`, "", false);
     this.set("speechName", driver);
     this.set("speechText", text);
     const box = this.q.speech!;
@@ -347,7 +363,7 @@ export class RaceHud {
     void box.offsetWidth;
     box.classList.add("shown");
     clearTimeout(this.speechTimer);
-    this.speechTimer = window.setTimeout(() => box.classList.remove("shown"), SPEECH_MS);
+    this.speechTimer = window.setTimeout(() => box.classList.remove("shown"), ms);
   }
 
   /** Shows only the start lights (the `originalhud` flag draws the original's HUD instead). */
@@ -379,7 +395,8 @@ export class RaceHud {
     this.element.querySelectorAll(".rh-mark").forEach((m, i) => {
       m.classList.toggle("on", i < v.boosts);
     });
-    this.set("gear", v.gear > 0 ? `G${v.gear}` : "N");
+    const gear = v.gear > 0 ? `G${v.gear}` : "N";
+    if (this.svg.gear!.textContent !== gear) this.svg.gear!.textContent = gear;
     if (v.boosts > this.lastBoosts) this.boostReadyUntil = now + BOOST_READY_SECONDS;
     this.lastBoosts = v.boosts;
     const tag = v.lowHealth

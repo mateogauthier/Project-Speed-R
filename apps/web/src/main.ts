@@ -92,6 +92,9 @@ import {
   playerActions,
   seasonForms,
   seededRandom,
+  speechKey,
+  speechSamples,
+  SPEECH_EVENT,
   Simulation,
   STEP,
   SpeedupPads,
@@ -501,6 +504,8 @@ interface Session {
 }
 
 let session: Session | undefined;
+/** The running session, for code where a parameter named `session` hides it. */
+const currentSession = () => session;
 let paused = false;
 /** `#…&demo`: the car drives itself along the driving line. */
 let demo = false;
@@ -1473,14 +1478,22 @@ const carfuPoints = { points: 0, session: null as Session | null };
 const lastSeen = new Map<Car, { sinceHit: number; place: number }>();
 /** The speech lines (`ui/language/speech_strings_*`), `<code>_<event>_<nn>`. */
 let speechLines: Record<string, string> | null = null;
+/** The lines' recordings (`sounds/speech.json`) by `speechKey` (speech.ts in game). */
+let speechAudio: Map<string, string> | null = null;
 let speechQuiet = 0;
+/** The original says the overtaking lines only after this much race time (s, race-rules.md). */
+const OVERTAKE_SPEECH_AFTER = 20;
+/** Ours: the shortest gap between two lines (ms), and how long a line's text stays after it. */
+const SPEECH_GAP_MS = 4000;
+const SPEECH_TAIL_MS = 600;
 
 /**
  * The car-fu popups and points, and the rivals' speech (race-hud.ts, original-hud.ts). Ours, since the
  * original's rules weren't read: the player's hit as attacker pops its move and score and adds the
  * score to the points; a rival in a hit with the player says CARFUWIN or CARFULOSE, one passing or
- * passed by the player OTSPLAY or OTBYPLAY, one taking first RIVALTAKEFIRST; one line at a time,
- * at most one every 4 s, picked at random among the driver's lines for that event.
+ * passed by the player OTSPLAY or OTBYPLAY (after 20 s of race time, as the original), one taking
+ * first RIVALTAKEFIRST; one line at a time, at most one every 4 s, picked at random among the
+ * driver's lines for that event, and spoken through `Speech/Speech` with its recording.
  */
 function chatter(session: Session): void {
   if (!raceHud && !originalHud) return;
@@ -1496,19 +1509,39 @@ function chatter(session: Session): void {
     )
       .then((t) => (speechLines = t))
       .catch(() => {});
+    void json<{ samples: { name: string; path: string }[] }>("sounds/speech.json")
+      .then((bank) => (speechAudio = speechSamples(bank.samples)))
+      .catch(() => {});
   }
   const say = (car: Car, event: string) => {
     if (performance.now() < speechQuiet || !car.code || !car.id || !speechLines) return;
     const prefix = `${car.code}_${event}_`;
     const lines = Object.keys(speechLines).filter((k) => k.startsWith(prefix));
     if (!lines.length) return;
-    const line = speechLines[lines[Math.floor(Math.random() * lines.length)]!]!;
-    if (originalHud) originalHud.say(car.id, line);
-    else raceHud?.say(car.id, car.driver ?? car.name, line);
-    speechQuiet = performance.now() + 4000;
+    const key = lines[Math.floor(Math.random() * lines.length)]!;
+    const line = speechLines[key]!;
+    speechQuiet = performance.now() + SPEECH_GAP_MS;
+    const id = car.id;
+    const show = (ms?: number) => {
+      if (originalHud) originalHud.say(id, line);
+      else raceHud?.say(id, car.driver ?? car.name, line, ms);
+    };
+    const recording = speechAudio?.get(speechKey(key));
+    if (!recording) return show();
+    // The text shows when the line starts, for as long as it's spoken.
+    void loadAudio().then(async (a) => {
+      const seconds = (await a?.playProgrammer(SPEECH_EVENT, recording)) ?? 0;
+      if (session !== currentSession()) return;
+      const ms = seconds * 1000 + SPEECH_TAIL_MS;
+      speechQuiet = Math.max(speechQuiet, performance.now() + ms);
+      show(seconds > 0 ? ms : undefined);
+    });
   };
   const racers = session.race.racers;
   const player = session.cars[0]!;
+  // The player's place last time, read before the loop updates it.
+  const mineBefore = lastSeen.get(player)?.place ?? 0;
+  const overtakes = (racers[0]?.stats.total ?? 0) > OVERTAKE_SPEECH_AFTER;
   const playerHit = (lastSeen.get(player)?.sinceHit ?? Infinity) > player.vehicle.state.sinceHit;
   session.cars.forEach((car, k) => {
     const { sinceHit, lastHit } = car.vehicle.state;
@@ -1527,10 +1560,9 @@ function chatter(session: Session): void {
     }
     if (hit && playerHit) say(car, lastHit.attacker ? "CARFUWIN" : "CARFULOSE");
     const me = racers[0]?.place ?? 0;
-    const mineBefore = lastSeen.get(player)?.place ?? me;
-    if (place > 0 && me > 0 && before.place > 0) {
-      if (before.place > mineBefore && place < me) say(car, "OTSPLAY");
-      else if (before.place < mineBefore && place > me) say(car, "OTBYPLAY");
+    if (place > 0 && me > 0 && before.place > 0 && mineBefore > 0) {
+      if (overtakes && before.place > mineBefore && place < me) say(car, "OTSPLAY");
+      else if (overtakes && before.place < mineBefore && place > me) say(car, "OTBYPLAY");
       if (place === 1 && before.place !== 1) say(car, "RIVALTAKEFIRST");
     }
   });

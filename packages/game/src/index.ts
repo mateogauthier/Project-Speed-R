@@ -25,4 +25,5 @@ export * from "./speedup-pads.ts";
 export * from "./slowmo.ts";
 export * from "./engine-sound.ts";
 export * from "./music.ts";
+export * from "./speech.ts";
 export * from "./car-sounds.ts";
