@@ -3,6 +3,7 @@
 
 export * from "./assets.ts";
 export * from "./input.ts";
+export * from "./pad-repair.ts";
 export * from "./glyphs.ts";
 export * from "./chase-camera.ts";
 export * from "./materials.ts";

@@ -243,6 +243,8 @@ export interface InputFrame {
   padId: string | undefined;
 }
 
+/** An axis this far from where it rested counts as the player using that pad (ours). */
+const PAD_USE_TRAVEL = 0.5;
 /** A pad input above this switches the prompts to that pad (ours). */
 const PAD_ACTIVE_THRESHOLD = 0.2;
 
@@ -268,6 +270,9 @@ export class InputManager {
   private padId: string | undefined;
   private capture: { resolve: (b: Binding) => void; device: "keyboard" | "gamepad" } | undefined;
   private captureBaseline: GamepadSnapshot | undefined;
+  /** Each pad's axes when first seen, and the pad used last (`activePad`). */
+  private readonly padRest: Record<string, number[]> = {};
+  private lastPadId: string | undefined;
 
   constructor(
     private readonly target: KeyEventTarget,
@@ -305,10 +310,25 @@ export class InputManager {
     );
   }
 
-  /** The first connected pad with the standard mapping (or any pad, failing that). */
+  /**
+   * The pad the player last used (a button pressed or an axis moved from where it first rested),
+   * else the first with the standard mapping, else the first (ours). Other devices can register
+   * as gamepads (LED controllers, wheels' pedal units); they never move, so they never take over.
+   */
   private activePad(): GamepadSnapshot | undefined {
     const pads = this.gamepads().filter((p): p is GamepadSnapshot => p !== null);
-    return pads.find((p) => p.mapping === "standard") ?? pads[0];
+    for (const p of pads) {
+      const rest = (this.padRest[p.id] ??= [...p.axes]);
+      const used =
+        p.buttons.some((b) => b.pressed) ||
+        p.axes.some((v, i) => Math.abs(v - (rest[i] ?? 0)) > PAD_USE_TRAVEL);
+      if (used) this.lastPadId = p.id;
+    }
+    return (
+      pads.find((p) => p.id === this.lastPadId) ??
+      pads.find((p) => p.mapping === "standard") ??
+      pads[0]
+    );
   }
 
   /** Reads all devices; call once per rendered frame. */

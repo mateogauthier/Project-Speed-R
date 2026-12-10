@@ -3,10 +3,11 @@
 
 /*
  * The menus' music (ours; the original's menus play its own score): the songs listed in
- * music/playlist.json (freely licensed; credits in music/README.md), shuffled and played in turn while a menu shows, with a
- * "now playing" plate in the corner that names the song and who made it. It slides in large when
- * a song starts, then settles small; it skips to the next song and mutes. Leaving the menus fades
- * the song out; coming back picks it up where it stopped.
+ * music/playlist.json (freely licensed; credits in music/README.md), shuffled and played in turn
+ * while a menu shows. A "now playing" plate names the song and who made it, with next-song and
+ * mute buttons. It's docked at the window's right edge with only its tab showing, and slides out
+ * for a few seconds when a song starts, on hover or focus, or while the tab pins it open. Leaving
+ * the menus fades the song out; coming back picks it up where it stopped.
  */
 
 import { ourText } from "./menu-screens.ts";
@@ -20,8 +21,8 @@ export interface Song {
 
 /** The songs' volume (ours). */
 const VOLUME = 0.45;
-/** How long the plate stays large after a song starts (s; ours). */
-const SHOWN = 6;
+/** How long the plate stays out after a song starts (s; ours). */
+const SHOWN = 4;
 /** The fade when leaving the menus (s; ours). */
 const FADE = 0.8;
 const MUTED_KEY = "speed-r.menu-music-muted";
@@ -68,7 +69,7 @@ export class MenuMusic {
     this.element.className = "np";
     this.element.hidden = true;
     this.element.innerHTML = `
-      <div class="np-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <button type="button" class="np-tab" aria-expanded="false"><i></i><i></i><i></i><i></i></button>
       <div class="np-text">
         <div class="np-label"></div>
         <div class="np-title"></div>
@@ -79,6 +80,16 @@ export class MenuMusic {
         <button type="button" class="np-next"><svg viewBox="0 0 24 24" aria-hidden="true">${NEXT}</svg></button>
       </div>`;
     this.element.querySelector(".np-label")!.textContent = ours.nowPlaying;
+    const tab = this.element.querySelector<HTMLButtonElement>(".np-tab")!;
+    tab.title = tab.ariaLabel = ours.nowPlaying;
+    tab.addEventListener("click", () => {
+      // Pins the plate open, or tucks it away (also ending a song's few seconds out).
+      const pinned = !this.element.classList.contains("pinned");
+      this.element.classList.toggle("pinned", pinned);
+      this.element.classList.remove("open");
+      tab.ariaExpanded = String(pinned);
+      if (!pinned) tab.blur();
+    });
     const next = this.element.querySelector<HTMLButtonElement>(".np-next")!;
     next.title = next.ariaLabel = ours.nextSong;
     next.addEventListener("click", () => this.next());
@@ -134,9 +145,7 @@ export class MenuMusic {
     this.audio.src = this.base + song.file.split("/").map(encodeURIComponent).join("/");
     this.element.querySelector(".np-title")!.textContent = song.title;
     this.element.querySelector(".np-artist")!.textContent = song.artist;
-    // Large for a few seconds, then small (the slide plays again for each song).
-    this.element.classList.remove("open");
-    void this.element.offsetWidth;
+    // Out for a few seconds, then back to its tab.
     this.element.classList.add("open");
     clearTimeout(this.settle);
     this.settle = window.setTimeout(() => this.element.classList.remove("open"), SHOWN * 1000);

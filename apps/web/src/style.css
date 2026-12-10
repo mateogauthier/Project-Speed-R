@@ -151,150 +151,6 @@ td button.listening {
   pointer-events: none;
 }
 
-/* A dark, accent-edged panel behind the speed, gear and bars, so the HUD reads as panels rather than
-   bare text over the race. */
-#hud::before {
-  content: "";
-  position: absolute;
-  right: 12px;
-  bottom: 4px;
-  width: 196px;
-  height: 140px;
-  border-radius: 10px;
-  border-right: 3px solid var(--accent);
-  background: linear-gradient(to left, rgb(10 12 16 / 0.72), rgb(10 12 16 / 0.35));
-}
-
-#speed {
-  position: absolute;
-  right: 28px;
-  bottom: 24px;
-  font-size: 44px;
-  font-weight: 800;
-  font-style: italic;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 6px rgb(0 0 0 / 0.7);
-}
-
-#speed small {
-  font-size: 14px;
-  margin-left: 6px;
-  color: var(--accent);
-}
-
-#gear {
-  position: absolute;
-  right: 28px;
-  bottom: 8px;
-  font-size: 12px;
-  color: var(--muted);
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.7);
-}
-
-/* The bars the original's HUD shows (`0x0042b540`): the boost bar's fill and the health. */
-#bars {
-  position: absolute;
-  right: 28px;
-  bottom: 112px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 160px;
-}
-
-.bar {
-  height: 8px;
-  border-radius: 4px;
-  background: rgb(0 0 0 / 0.5);
-  overflow: hidden;
-}
-
-.bar span {
-  display: block;
-  height: 100%;
-  width: 0;
-}
-
-#boost-bar span {
-  background: rgb(80 180 255);
-}
-
-#health-bar span {
-  background: rgb(90 220 120);
-}
-
-#health-bar.low span {
-  background: rgb(240 70 60);
-}
-
-#grind {
-  position: absolute;
-  right: 28px;
-  bottom: 80px;
-  padding: 2px 10px;
-  border-radius: 4px;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  background: rgb(255 170 0 / 0.85);
-  color: #000;
-}
-
-#banner {
-  position: absolute;
-  left: 50%;
-  top: 30%;
-  transform: translate(-50%, -50%);
-  font-size: 72px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-shadow: 0 2px 10px rgb(0 0 0 / 0.8);
-  white-space: nowrap;
-}
-
-#lights {
-  position: absolute;
-  left: 50%;
-  top: 14%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 14px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: rgb(0 0 0 / 0.55);
-}
-
-#lights[hidden] {
-  display: none;
-}
-
-#lights span {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: #333;
-}
-
-#lights[data-light="red"] .red {
-  background: #ff3b30;
-}
-
-#lights[data-light="amber"] .amber {
-  background: #ffb000;
-}
-
-#lights[data-light="green"] .green {
-  background: #34c759;
-}
-
-#banner.small {
-  font-size: 36px;
-}
-
-#banner.warning {
-  color: #ff6b5b;
-}
-
 #lap-times td:last-child {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -303,37 +159,6 @@ td button.listening {
 #lap-times tr.total td {
   border-top: 1px solid var(--line);
   font-weight: 700;
-}
-
-#progress {
-  position: absolute;
-  top: 18px;
-  right: 28px;
-  padding: 6px 14px;
-  border-radius: 10px;
-  border-right: 3px solid var(--accent);
-  background: rgb(10 12 16 / 0.6);
-  font-size: 16px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 4px rgb(0 0 0 / 0.8);
-}
-
-#prompts {
-  position: absolute;
-  left: 24px;
-  bottom: 24px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  max-width: 60%;
-  text-shadow: 0 1px 4px rgb(0 0 0 / 0.8);
-}
-
-.prompt {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .glyph {
@@ -539,19 +364,6 @@ td button.listening {
   z-index: 10;
 }
 
-/* The race placings (race-summary.ts). */
-.front-summary-text {
-  font:
-    italic 700 15px system-ui,
-    sans-serif;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.front-summary-text.player {
-  color: var(--accent) !important;
-}
-
 /* The original's race HUD (original-hud.ts): its 640 × 480 screen over the game. */
 .original-hud {
   position: fixed;
@@ -585,22 +397,10 @@ td button.listening {
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
 }
 
-/* Our speed box goes when the original HUD is shown. */
-#hud.original::before {
-  display: none;
-}
-
 /* A split-time row's background (hud_splittime_player / _other). */
 .split-bg {
   width: 256px;
   height: 64px;
-}
-
-/* With the original HUD its split list takes the lower left, so the prompts move above it. */
-#hud.original #prompts {
-  bottom: auto;
-  top: 28%;
-  max-width: 32%;
 }
 
 /* The menus' background video panel (front-menu.ts): ours, light grey rays from a vanishing point
@@ -817,34 +617,48 @@ td button.listening {
   position: absolute;
 }
 
-/* The wordmark, set in the display font (ours; the original's logo art isn't used). */
+/* The project's wordmark, set in the display font (ours): "PROJECT" over "SPEED", then the R on
+   a white plate. */
 .home-brand {
   left: calc(50vw - 44 * var(--u));
-  top: calc(50vh - 22 * var(--u));
+  top: calc(50vh - 21 * var(--u));
   transform: skewX(-12deg);
 }
 
+.home-pre {
+  display: flex;
+  align-items: center;
+  gap: calc(0.9 * var(--u));
+  font: 800 calc(1.9 * var(--u)) / 1 var(--display);
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.home-pre::before {
+  content: "";
+  width: calc(3 * var(--u));
+  height: calc(0.5 * var(--u));
+  background: var(--accent);
+  transition: background-color 0.35s;
+}
+
 .home-logo {
-  font: 800 calc(5.6 * var(--u)) / 0.85 var(--display);
+  display: flex;
+  align-items: stretch;
+  margin-top: calc(0.3 * var(--u));
+  font: 800 calc(7.4 * var(--u)) / 0.9 var(--display);
   text-transform: uppercase;
   letter-spacing: 0.01em;
 }
 
 .home-logo span {
-  display: block;
+  margin-left: calc(0.6 * var(--u));
+  padding: 0 calc(0.9 * var(--u)) 0 calc(0.7 * var(--u));
   color: var(--home-ink);
   background: #fff;
-  padding: 0 calc(1 * var(--u));
-  margin-top: calc(0.4 * var(--u));
-  width: fit-content;
-}
-
-.home-sub {
-  margin-top: calc(0.8 * var(--u));
-  font: 700 calc(1.1 * var(--u)) var(--body);
-  letter-spacing: 0.35em;
-  text-transform: uppercase;
-  color: rgb(255 255 255 / 0.55);
+  box-shadow: calc(0.5 * var(--u)) calc(0.5 * var(--u)) 0 var(--accent);
+  transition: box-shadow 0.35s;
 }
 
 /* The screen's title, on the band above the card and centred on it; a long title takes two
@@ -1323,79 +1137,78 @@ td button.listening {
   }
 }
 
-/* The menus' "now playing" plate (menu-music.ts): bottom right, over the band. It slides in large
-   when a song starts, then settles small. */
+/* The menus' "now playing" plate (menu-music.ts), docked at the window's right edge, clear of
+   the screens. Only its tab (the bars) shows until it slides out: for a few seconds when a song
+   starts, on hover or focus, or while the tab has pinned it open. */
 .np {
   --u: min(1vw, 1.7778vh);
+  --tab: calc(5.2 * var(--u));
   position: fixed;
   z-index: 20;
-  right: calc(50vw - 47 * var(--u));
-  bottom: calc(50vh - 26.5 * var(--u));
+  right: 0;
+  bottom: calc(3 * var(--u));
   display: flex;
   align-items: center;
   gap: calc(1.2 * var(--u));
   max-width: calc(40 * var(--u));
-  padding: calc(0.9 * var(--u)) calc(1.4 * var(--u)) calc(0.9 * var(--u)) calc(1.6 * var(--u));
-  background: rgb(11 12 16 / 0.88);
-  border-left: calc(0.6 * var(--u)) solid #fff;
+  padding: calc(1 * var(--u)) calc(1.6 * var(--u)) calc(1 * var(--u)) calc(1.8 * var(--u));
+  background: rgb(11 12 16 / 0.9);
+  border-top: calc(0.35 * var(--u)) solid #fff;
+  clip-path: polygon(calc(1.4 * var(--u)) 0, 100% 0, 100% 100%, 0 100%);
   color: #fff;
-  transform: skewX(-12deg);
-  box-shadow: calc(0.5 * var(--u)) calc(0.5 * var(--u)) 0 rgb(0 0 0 / 0.25);
   font-family: "Archivo", system-ui, sans-serif;
   user-select: none;
-  transition: padding 0.3s ease-out;
+  translate: calc(100% - var(--tab)) 0;
+  transition: translate 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
 .np[hidden] {
   display: none;
 }
 
-.np.open {
-  padding-top: calc(1.4 * var(--u));
-  padding-bottom: calc(1.4 * var(--u));
-  animation: np-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+.np.open,
+.np.pinned,
+.np:hover,
+.np:has(:focus-visible) {
+  translate: 0 0;
 }
 
-@keyframes np-in {
-  from {
-    translate: calc(40 * var(--u)) 0;
-    opacity: 0;
-  }
-}
-
-.np > * {
-  transform: skewX(12deg);
-}
-
-.np-eq {
+/* The tab: the bars, and a button that pins the plate open or tucks it away. */
+.np-tab {
   display: flex;
   align-items: flex-end;
   gap: calc(0.25 * var(--u));
+  width: calc(2.4 * var(--u));
   height: calc(2.2 * var(--u));
   flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
 }
 
-.np-eq i {
-  width: calc(0.45 * var(--u));
+.np-tab i {
+  flex: 1;
   height: 30%;
   background: currentColor;
 }
 
-.np.playing .np-eq i {
+.np.playing .np-tab i {
   animation: np-eq 0.9s ease-in-out infinite alternate;
 }
 
-.np.playing .np-eq i:nth-child(2) {
+.np.playing .np-tab i:nth-child(2) {
   animation-duration: 0.6s;
   animation-delay: -0.3s;
 }
 
-.np.playing .np-eq i:nth-child(3) {
+.np.playing .np-tab i:nth-child(3) {
   animation-duration: 0.75s;
   animation-delay: -0.5s;
 }
 
-.np.playing .np-eq i:nth-child(4) {
+.np.playing .np-tab i:nth-child(4) {
   animation-duration: 0.5s;
   animation-delay: -0.2s;
 }
@@ -1414,40 +1227,28 @@ td button.listening {
 }
 
 .np-label {
-  font: 700 calc(0.9 * var(--u)) var(--body, "Archivo", sans-serif);
+  margin-bottom: calc(0.3 * var(--u));
+  font:
+    700 calc(0.85 * var(--u)) "Archivo",
+    system-ui,
+    sans-serif;
   letter-spacing: 0.3em;
   text-transform: uppercase;
   opacity: 0.6;
-  max-height: 0;
-  overflow: hidden;
-  transition: max-height 0.3s;
 }
 
-.np.open .np-label {
-  max-height: calc(1.5 * var(--u));
-  margin-bottom: calc(0.3 * var(--u));
-}
-
+/* A long title takes up to two lines. */
 .np-title {
-  font:
-    800 calc(1.7 * var(--u)) / 1.05 "Saira Condensed",
-    "Arial Narrow",
-    sans-serif;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: font-size 0.3s;
-}
-
-/* Large, a long title takes up to two lines. */
-.np.open .np-title {
-  font-size: calc(2.4 * var(--u));
-  white-space: normal;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+  overflow: hidden;
+  font:
+    800 calc(2 * var(--u)) / 1.05 "Saira Condensed",
+    "Arial Narrow",
+    sans-serif;
+  text-transform: uppercase;
 }
 
 .np-artist {
@@ -1498,7 +1299,7 @@ td button.listening {
   display: inline;
 }
 
-.np.muted .np-eq {
+.np.muted .np-tab {
   opacity: 0.4;
 }
 
@@ -1508,4 +1309,716 @@ td button.listening {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Our race HUD (race-hud.ts): drawn in code in the menus' style, kept to the window's corners.
+   One unit (--u) as on the menus; --m is the margin from the window's edges. */
+.rh {
+  --u: min(1vw, 1.7778vh);
+  --m: calc(2.4 * var(--u));
+  --rh-accent: rgb(245 28 28);
+  --rh-ink: rgb(8 9 12);
+  --display: "Saira Condensed", "Arial Narrow", sans-serif;
+  --body: "Archivo", system-ui, sans-serif;
+  position: absolute;
+  inset: 0;
+  color: #fff;
+  font-family: var(--body);
+  text-shadow: 0 calc(0.15 * var(--u)) calc(0.4 * var(--u)) rgb(0 0 0 / 0.55);
+}
+
+.rh > * {
+  position: absolute;
+}
+
+.rh.lights-only > :not(.rh-lights) {
+  display: none;
+}
+
+/* A slanted dark plate with an accent edge, behind the place, lap and points. */
+.rh-plate {
+  isolation: isolate;
+  padding: calc(0.7 * var(--u)) calc(2.2 * var(--u)) calc(0.5 * var(--u)) calc(1.8 * var(--u));
+}
+
+.rh-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, rgb(8 9 12 / 0.8), rgb(8 9 12 / 0.45));
+  border-left: calc(0.5 * var(--u)) solid var(--rh-accent);
+  transform: skewX(-12deg);
+}
+
+.rh-plate.rh-right {
+  padding: calc(0.7 * var(--u)) calc(1.8 * var(--u)) calc(0.5 * var(--u)) calc(2.2 * var(--u));
+  text-align: right;
+}
+
+.rh-plate.rh-right::before {
+  background: linear-gradient(270deg, rgb(8 9 12 / 0.8), rgb(8 9 12 / 0.45));
+  border-left: 0;
+  border-right: calc(0.5 * var(--u)) solid var(--rh-accent);
+}
+
+.rh-label {
+  font: 700 calc(1.1 * var(--u)) / 1 var(--body);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.rh-big {
+  font: 800 calc(6.4 * var(--u)) / 0.95 var(--display);
+  font-style: oblique 12deg;
+  font-variant-numeric: tabular-nums;
+}
+
+.rh-big small {
+  font-size: 0.45em;
+  color: rgb(255 255 255 / 0.65);
+  margin-left: calc(0.2 * var(--u));
+}
+
+.rh-value {
+  font: 800 calc(3.2 * var(--u)) / 1 var(--display);
+  font-style: oblique 12deg;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The right-hand plates sit a unit further in: their slant leans their tops outwards. */
+.rh-lap {
+  right: calc(var(--m) + 1 * var(--u));
+  top: var(--m);
+}
+
+/* The car-fu points, above the dial. */
+.rh-points {
+  right: calc(var(--m) + 0.6 * var(--u));
+  bottom: calc(var(--m) + 22 * var(--u));
+}
+
+/* The standings, top left (the player's row stands for the place): place, portrait, driver
+   and the time or gap. */
+.rh-standings {
+  left: var(--m);
+  top: var(--m);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.4 * var(--u));
+}
+
+.rh-row {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: calc(2.4 * var(--u)) calc(3 * var(--u)) calc(13 * var(--u)) calc(
+      6 * var(--u)
+    );
+  align-items: center;
+  gap: calc(0.8 * var(--u));
+  height: calc(3.2 * var(--u));
+  padding: 0 calc(1 * var(--u)) 0 calc(0.6 * var(--u));
+  font: 700 calc(1.3 * var(--u)) / 1 var(--body);
+}
+
+.rh-row[hidden] {
+  display: none;
+}
+
+.rh-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(8 9 12 / 0.55);
+  transform: skewX(-12deg);
+}
+
+.rh-row.player::before {
+  background: var(--rh-accent);
+  box-shadow: calc(0.4 * var(--u)) calc(0.4 * var(--u)) 0 rgb(0 0 0 / 0.35);
+}
+
+.rh-row-place {
+  font: 800 calc(2.1 * var(--u)) / 1 var(--display);
+  font-style: oblique 12deg;
+  text-align: center;
+}
+
+.rh-row.first .rh-row-place {
+  color: rgb(255 214 64);
+}
+
+.rh-row.player.first .rh-row-place {
+  color: #fff;
+}
+
+.rh-row-face {
+  width: calc(3 * var(--u));
+  height: calc(3 * var(--u));
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.15) center / cover no-repeat;
+  box-shadow: 0 0 0 calc(0.18 * var(--u)) rgb(255 255 255 / 0.85);
+  font: 800 calc(1.1 * var(--u)) / 1 var(--display);
+}
+
+.rh-row-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.rh-row-time {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 0.8);
+}
+
+.rh-row.player .rh-row-time {
+  color: #fff;
+}
+
+/* The start lights, top middle. */
+.rh-lights {
+  left: 50%;
+  top: calc(3 * var(--u));
+  translate: -50% 0;
+  display: flex;
+  gap: calc(1.2 * var(--u));
+  padding: calc(1 * var(--u)) calc(2.4 * var(--u));
+  isolation: isolate;
+}
+
+.rh-lights::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(8 9 12 / 0.8);
+  transform: skewX(-12deg);
+  border-bottom: calc(0.4 * var(--u)) solid rgb(255 255 255 / 0.85);
+}
+
+.rh-lights[data-light="off"] {
+  display: none;
+}
+
+.rh-lights i {
+  width: calc(3.6 * var(--u));
+  height: calc(3.6 * var(--u));
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.12);
+  transition:
+    background-color 0.1s,
+    box-shadow 0.1s;
+}
+
+.rh-lights[data-light="red"] .red {
+  background: rgb(255 48 40);
+  box-shadow: 0 0 calc(2 * var(--u)) rgb(255 48 40);
+}
+
+.rh-lights[data-light="amber"] .amber {
+  background: rgb(255 184 0);
+  box-shadow: 0 0 calc(2 * var(--u)) rgb(255 184 0);
+}
+
+.rh-lights[data-light="green"] i {
+  background: rgb(60 220 90);
+  box-shadow: 0 0 calc(2 * var(--u)) rgb(60 220 90);
+}
+
+/* The notice in the middle: a slanted plate that slams in. */
+.rh-notice {
+  left: 50%;
+  top: 24vh;
+  translate: -50% 0;
+  isolation: isolate;
+  padding: calc(0.4 * var(--u)) calc(3.4 * var(--u));
+  font: 800 calc(5 * var(--u)) / 1.1 var(--display);
+  font-style: oblique 12deg;
+  text-transform: uppercase;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.rh-notice::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--rh-notice, var(--rh-accent));
+  transform: skewX(-12deg);
+  box-shadow: calc(0.6 * var(--u)) calc(0.6 * var(--u)) 0 rgb(0 0 0 / 0.4);
+}
+
+.rh-notice.shown {
+  visibility: visible;
+  animation: rh-slam 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.rh-notice.final {
+  --rh-notice: rgb(255 102 0);
+}
+
+.rh-notice.best {
+  --rh-notice: rgb(155 195 2);
+}
+
+.rh-notice.win {
+  --rh-notice: #fff;
+  color: var(--rh-ink);
+  text-shadow: none;
+  font-size: calc(7 * var(--u));
+}
+
+.rh-notice.warn.shown {
+  animation:
+    rh-slam 0.35s cubic-bezier(0.2, 1.4, 0.4, 1),
+    rh-blink 0.8s steps(2) 0.35s infinite;
+}
+
+@keyframes rh-slam {
+  from {
+    opacity: 0;
+    scale: 1.6;
+  }
+}
+
+@keyframes rh-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* A car-fu hit: the move's name on a white plate and the score in the accent. */
+.rh-popups {
+  left: 50%;
+  top: 42vh;
+}
+
+.rh-popup {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: calc(1.2 * var(--u));
+  white-space: nowrap;
+  animation: rh-pop 1.4s ease-out forwards;
+}
+
+.rh-popup-name {
+  padding: calc(0.2 * var(--u)) calc(1.6 * var(--u));
+  background: #fff;
+  color: var(--rh-ink);
+  font: 800 calc(3.4 * var(--u)) / 1.1 var(--display);
+  text-transform: uppercase;
+  text-shadow: none;
+  transform: skewX(-12deg);
+  box-shadow: calc(0.5 * var(--u)) calc(0.5 * var(--u)) 0 var(--rh-accent);
+}
+
+.rh-popup-score {
+  font: 800 calc(4 * var(--u)) / 1 var(--display);
+  font-style: oblique 12deg;
+  color: rgb(255 214 64);
+}
+
+@keyframes rh-pop {
+  0% {
+    opacity: 0;
+    scale: 0.5;
+  }
+  12% {
+    opacity: 1;
+    scale: 1.12;
+  }
+  22% {
+    scale: 1;
+  }
+  75% {
+    opacity: 1;
+    translate: -50% 0;
+  }
+  100% {
+    opacity: 0;
+    translate: -50% calc(-3 * var(--u));
+  }
+}
+
+/* A rival's line, bottom left: the portrait and the subtitle on a plate. */
+.rh-speech {
+  left: var(--m);
+  bottom: var(--m);
+  display: flex;
+  align-items: center;
+  gap: calc(1.4 * var(--u));
+  max-width: calc(46 * var(--u));
+  padding: calc(0.8 * var(--u)) calc(2.4 * var(--u)) calc(0.8 * var(--u)) calc(0.8 * var(--u));
+  isolation: isolate;
+  opacity: 0;
+  translate: calc(-3 * var(--u)) 0;
+  transition:
+    opacity 0.25s,
+    translate 0.25s ease-out;
+}
+
+.rh-speech.shown {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.rh-speech::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(8 9 12 / 0.78);
+  border-left: calc(0.5 * var(--u)) solid var(--rh-accent);
+  transform: skewX(-12deg);
+}
+
+.rh-speech-face {
+  flex: none;
+  width: calc(6 * var(--u));
+  height: calc(6 * var(--u));
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.15) center / cover no-repeat;
+  box-shadow: 0 0 0 calc(0.25 * var(--u)) #fff;
+}
+
+.rh-speech-name {
+  font: 800 calc(1.6 * var(--u)) / 1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--rh-accent);
+  text-shadow: none;
+}
+
+.rh-speech-text {
+  margin-top: calc(0.4 * var(--u));
+  font: 500 calc(1.4 * var(--u)) / 1.35 var(--body);
+}
+
+/* The dial, bottom right: speed round the outside, the boost bar (left) and health (right)
+   inside, the speed in the middle and a mark per stored boost at the bottom. */
+.rh-speedo {
+  right: var(--m);
+  bottom: var(--m);
+  width: calc(21 * var(--u));
+  height: calc(21 * var(--u));
+  --rh-health: rgb(30 169 44);
+  --rh-boost: rgb(47 188 242);
+}
+
+.rh-dial {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 calc(0.3 * var(--u)) calc(0.6 * var(--u)) rgb(0 0 0 / 0.45));
+}
+
+.rh-face {
+  fill: rgb(8 9 12 / 0.62);
+  stroke: rgb(255 255 255 / 0.12);
+  stroke-width: 1;
+}
+
+.rh-dial path {
+  fill: none;
+}
+
+.rh-track {
+  stroke: rgb(255 255 255 / 0.2);
+  stroke-width: 10;
+}
+
+.rh-track.thin {
+  stroke-width: 7;
+}
+
+.rh-speed {
+  stroke: url(#rh-speed);
+  stroke-width: 10;
+  transition: stroke-dasharray 0.08s linear;
+}
+
+.rh-boost,
+.rh-health {
+  stroke-width: 7;
+  transition: stroke-dasharray 0.15s;
+}
+
+.rh-boost {
+  stroke: var(--rh-boost);
+}
+
+.rh-health {
+  stroke: var(--rh-health);
+}
+
+.rh-speedo.low .rh-health {
+  animation: rh-pulse 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes rh-pulse {
+  from {
+    opacity: 0.25;
+  }
+}
+
+.rh-ticks line {
+  stroke: rgb(255 255 255 / 0.4);
+  stroke-width: 1.2;
+}
+
+.rh-ticks line.major {
+  stroke: #fff;
+  stroke-width: 2.2;
+}
+
+.rh-dial text {
+  fill: #fff;
+  text-anchor: middle;
+  stroke: none;
+}
+
+.rh-digits {
+  font: 800 46px / 1 var(--display);
+  font-style: oblique 12deg;
+  letter-spacing: 1px;
+}
+
+.rh-units {
+  font: 700 11px / 1 var(--body);
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  fill: rgb(255 255 255 / 0.7) !important;
+}
+
+.rh-side {
+  font: 800 12px / 1 var(--display);
+  fill: rgb(255 255 255 / 0.5) !important;
+}
+
+.rh-dial .rh-mark {
+  fill: rgb(255 255 255 / 0.15);
+  transition: fill 0.2s;
+}
+
+.rh-dial .rh-mark.on {
+  fill: var(--rh-boost);
+}
+
+/* The gear, on the dial's lower left, and a note (boost ready, health low) left of the dial. */
+.rh-gear {
+  position: absolute;
+  left: calc(-1.2 * var(--u));
+  bottom: calc(1 * var(--u));
+  padding: calc(0.2 * var(--u)) calc(0.9 * var(--u));
+  background: #fff;
+  color: var(--rh-ink);
+  font: 800 calc(1.8 * var(--u)) / 1 var(--display);
+  text-shadow: none;
+  transform: skewX(-12deg);
+  box-shadow: calc(0.3 * var(--u)) calc(0.3 * var(--u)) 0 var(--rh-accent);
+}
+
+.rh-tag {
+  position: absolute;
+  right: calc(100% + 1.4 * var(--u));
+  bottom: calc(5 * var(--u));
+  padding: calc(0.3 * var(--u)) calc(1.2 * var(--u));
+  background: var(--rh-boost);
+  font: 800 calc(1.6 * var(--u)) / 1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  transform: skewX(-12deg);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.rh-tag.shown {
+  opacity: 1;
+}
+
+.rh-tag.warn {
+  background: rgb(227 0 0);
+  animation: rh-pulse 0.5s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rh *,
+  .rh *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* The pause menu (menu-screens.ts): over the race, which shows dimmed and blurred behind it. */
+.home.over-race {
+  z-index: 2;
+  background: rgb(5 6 9 / 0.55);
+  backdrop-filter: blur(6px) saturate(0.7);
+}
+
+.home.over-race .home-bg {
+  display: none;
+}
+
+.home.over-race .home-title {
+  font-size: calc(6 * var(--u));
+}
+
+/* The race placings (race-end.ts): a table where the list goes, the player's result on the band.
+   The race HUD hides while any screen is over the race. */
+body:has(.home.over-race:not([hidden])) #hud {
+  visibility: hidden;
+}
+
+.home-placings .home-list {
+  top: calc(50vh - 15 * var(--u));
+}
+
+.pl-table {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.5 * var(--u));
+}
+
+.pl-row {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns:
+    calc(3 * var(--u)) calc(3.6 * var(--u)) calc(17 * var(--u)) calc(8 * var(--u))
+    calc(8 * var(--u));
+  align-items: center;
+  gap: calc(1 * var(--u));
+  height: calc(4.2 * var(--u));
+  padding: 0 calc(1.4 * var(--u));
+  font: 700 calc(1.6 * var(--u)) / 1 var(--body);
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(255 255 255 / 0.07);
+  border-left: calc(0.5 * var(--u)) solid var(--accent);
+  transform: skewX(-12deg);
+}
+
+.pl-row.player::before {
+  background: var(--accent);
+  box-shadow: calc(0.6 * var(--u)) calc(0.6 * var(--u)) 0 rgb(0 0 0 / 0.45);
+}
+
+.pl-head {
+  height: calc(2.4 * var(--u));
+  font-size: calc(1.05 * var(--u));
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.6);
+}
+
+.pl-head::before {
+  display: none;
+}
+
+.pl-head span:first-child {
+  text-align: center;
+}
+
+.pl-head span:nth-child(n + 4),
+.pl-time {
+  text-align: right;
+}
+
+.pl-place {
+  font: 800 calc(2.6 * var(--u)) / 1 var(--display);
+  font-style: oblique 12deg;
+  text-align: center;
+}
+
+.pl-row.first .pl-place {
+  color: rgb(255 214 64);
+}
+
+.pl-row.player.first .pl-place {
+  color: #fff;
+}
+
+.pl-face {
+  width: calc(3.4 * var(--u));
+  height: calc(3.4 * var(--u));
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.15) center / cover no-repeat;
+  box-shadow: 0 0 0 calc(0.18 * var(--u)) rgb(255 255 255 / 0.85);
+}
+
+.pl-name {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.3 * var(--u));
+  min-width: 0;
+}
+
+.pl-name b {
+  font: 800 calc(2 * var(--u)) / 1 var(--display);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pl-name small {
+  font: 500 calc(1.1 * var(--u)) / 1 var(--body);
+  color: rgb(255 255 255 / 0.7);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* The card's art: a trophy (gold, silver, bronze on the podium) or a flag, with the place. */
+.pl-medal {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.pl-medal span {
+  position: absolute;
+  top: 18%;
+  font: 800 calc(4.4 * var(--u)) / 1 var(--display);
+  color: #fff;
+}
+
+.pl-medal:not(.p1, .p2, .p3) span {
+  display: none;
+}
+
+.pl-medal.p1 .home-icon {
+  color: rgb(255 214 64);
+}
+
+.pl-medal.p2 .home-icon {
+  color: rgb(222 226 232);
+}
+
+.pl-medal.p3 .home-icon {
+  color: rgb(222 146 82);
 }

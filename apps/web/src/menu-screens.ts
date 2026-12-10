@@ -70,6 +70,10 @@ const OUR_TEXT = {
     nextSong: "Next song",
     mute: "Mute",
     unmute: "Unmute",
+    paused: "Paused",
+    ResumeGame: "Back to the race, where you left it.",
+    Restart: "Start this race again from the grid.",
+    QuitGame: "Leave the race for the main menu.",
   },
   es: {
     SinglePlayer: "Corre contra la IA en cualquier pista: una carrera o contrarreloj.",
@@ -96,6 +100,10 @@ const OUR_TEXT = {
     nextSong: "Siguiente canción",
     mute: "Silenciar",
     unmute: "Activar sonido",
+    paused: "Pausa",
+    ResumeGame: "Vuelve a la carrera, donde la dejaste.",
+    Restart: "Empieza esta carrera de nuevo desde la parrilla.",
+    QuitGame: "Deja la carrera y vuelve al menú principal.",
   },
 };
 
@@ -131,6 +139,10 @@ const ICONS: Record<string, string> = {
     '<path d="M5.87 7.36A8 8 0 1 1 5.45 17.09"/><path d="M3.69 9.96L3.8 5.62L7.94 9.09Z" fill="currentColor"/><path d="M10.5 9.7v5.6l4.6-2.8z" fill="currentColor"/>',
   chevron:
     '<path d="M8 4l8 8-8 8" stroke-width="3.2" stroke-linecap="butt" stroke-linejoin="miter"/>',
+  play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.2v7.6l6-3.8z" fill="currentColor"/>',
+  restart:
+    '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 3.5v4.5h4.5"/><path d="M9.5 9.5v5h1.6M9.5 9.5h5v5h-5" stroke-width="1.6"/>',
+  exit: '<path d="M14 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M4 12h10.5M10 7.5 14.5 12 10 16.5"/>',
 };
 
 export const icon = (name: string, cls = "") =>
@@ -164,7 +176,7 @@ export abstract class SectionScreen implements MenuScreen {
     this.element.innerHTML = `
       <div class="home-bg"><div class="home-rays"></div><div class="home-streaks"></div></div>
       <div class="home-band"><div class="home-rays"></div></div>
-      ${brand ? '<header class="home-brand"><div class="home-logo">Speed<span>Racer</span></div><div class="home-sub">Project Speed-R</div></header>' : ""}
+      ${brand ? '<header class="home-brand" aria-label="Project Speed-R"><div class="home-pre">Project</div><div class="home-logo">Speed<span>R</span></div></header>' : ""}
       <h1 class="home-title"></h1>
       <nav class="home-list"><div class="home-rows"></div></nav>
       <div class="home-card"></div>
@@ -264,6 +276,8 @@ export interface ListOptions {
   rows?: number;
   accept: (item: ListItem, index: number) => void;
   back?: () => void;
+  /** The back prompt's name (else the original's "Back"). */
+  backLabel?: string;
   /** Called when an item takes the focus (to fill a shared card). */
   focus?: (item: ListItem, index: number) => void;
   /** A card shown for every item, filled by `focus`. */
@@ -327,7 +341,7 @@ export class ListScreen extends SectionScreen {
     }
     if (options.items.length > 1) this.prompt(ours.move, "up", "↑ ↓");
     this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
-    if (options.back) this.prompt(options.strings.HELP_BACK ?? "Back", "back");
+    if (options.back) this.prompt(options.backLabel ?? options.strings.HELP_BACK ?? "Back", "back");
   }
 
   command(command: MenuCommand): boolean {
@@ -618,5 +632,39 @@ export function optionsScreen(
     },
   });
   language.index = current();
+  return screen;
+}
+
+/** The pause menu's items: the original's, without the championship's and the editor's. */
+type PauseItem = "ResumeGame" | "Restart" | "Controls" | "QuitGame";
+
+/**
+ * The pause menu (ours, in place of the original's `pause_menu`), over the race: the original's
+ * items (resume, restart, quit) with their texts, and ours, the controls. Back resumes, as the
+ * pause button does.
+ */
+export function pauseScreen(strings: Strings, actions: Record<PauseItem, () => void>): ListScreen {
+  const ours = ourText();
+  const items: [PauseItem, string, string][] = [
+    ["ResumeGame", strings.RESUME_GAME ?? "Resume Game", "play"],
+    ["Restart", strings.RESTART_RACE ?? "Restart Race", "restart"],
+    ["Controls", strings.OPTIONS_CONTROLS ?? "Controls", "gamepad"],
+    ["QuitGame", strings.QUIT_GAME ?? "Quit Game", "exit"],
+  ];
+  const screen = new ListScreen({
+    title: ours.paused,
+    section: "main",
+    strings,
+    items: items.map(([name, label, art]) => ({
+      name,
+      label,
+      ...(name === "Controls" ? { section: "options" as const } : {}),
+      card: makeCard(art, label, name === "Controls" ? ours.Controls : ours[name]),
+    })),
+    accept: (item) => actions[item.name as PauseItem](),
+    back: actions.ResumeGame,
+    backLabel: strings.HELP_RESUME ?? "Resume",
+  });
+  screen.element.classList.add("over-race");
   return screen;
 }

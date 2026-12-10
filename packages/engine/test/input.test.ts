@@ -206,6 +206,23 @@ describe("InputManager", () => {
     expect(input.poll().held.has("jackForward")).toBe(true);
   });
 
+  it("follows the pad the player last used, not a device that only registers as one", () => {
+    // An LED controller listed first, its axes resting off centre, then a pad without the
+    // standard mapping.
+    const led: GamepadSnapshot = { ...pad("LED Controller"), mapping: "", axes: [-1, -1] };
+    let real: GamepadSnapshot = { ...pad("Wireless Controller 054c"), mapping: "" };
+    const input = new InputManager(new FakeKeys(), () => [led, real]);
+    expect(input.poll().values.accelerate).toBe(0);
+    real = { ...pad("Wireless Controller 054c", [7]), mapping: "" };
+    let f = input.poll();
+    expect(f.values.accelerate).toBe(1);
+    expect(f.padId).toBe("Wireless Controller 054c");
+    // Released, it stays the active pad.
+    real = { ...pad("Wireless Controller 054c", [], [0.8, 0, 0, 0]), mapping: "" };
+    f = input.poll();
+    expect(f.steer).toBeCloseTo(0.8);
+  });
+
   it("rebinds to the next key or newly pressed button", async () => {
     const keys = new FakeKeys();
     let state = pad("xbox", [0]);
