@@ -13,7 +13,7 @@ How a race runs in the prototype: the grid, the start lights, laps, timing, stan
 - **Standings:** finished cars by total time, then the rest by progress (wraps + lap fraction).
 - **The end:** when the car in 1st place finishes, the race is over at once if no human is still racing; otherwise the humans have 30 s. When the race is over, every car is finished; cars still racing when the humans had finished get a projected total (the rest of their current lap at their average speed, at most 5999 s).
 - **Fastest times:** keyed by environment, layout, direction, class and mode; a tie counts as a new record. The prototype keeps them in `localStorage`.
-- **HUD:** lap max(R, 1) / N, place / cars, the three lights, `WRONG WAY`, `FINAL LAP` for 2.5 s and `LAP RECORD` for 5 s after their pulses, then the results (each lap, the best lap, the total and the race's fastest lap) after the race-over wait.
+- **HUD** ([hud.md](hud.md)): lap max(R, 1) / N, place / cars, the three lights, wrong way, final lap for 2.5 s and new best lap for 5 s after their pulses, then the results (each lap, the best lap, the total and the race's fastest lap) after the race-over wait.
 
 ## From the data
 

@@ -11,7 +11,14 @@
  * plays a video.
  */
 
-import { detectFamily, glyphLabel, type AssetSource, type ControllerFamily } from "@speed-r/engine";
+import {
+  detectFamily,
+  glyphLabel,
+  PadRepair,
+  type AssetSource,
+  type ControllerFamily,
+  type GamepadSnapshot,
+} from "@speed-r/engine";
 import { menuText, type MenuWindow } from "@speed-r/formats";
 
 /** The 4:3 screens' coordinate space (the background video's panel is 480 high). */
@@ -100,14 +107,27 @@ export function setMenuFamily(family: ControllerFamily): void {
   }
 }
 
+const padRepair = new PadRepair();
+
+/** The connected pads, with the known browser mix-ups repaired (pad-repair.ts in engine). */
+export function readGamepads(): (GamepadSnapshot | null)[] {
+  return [...(navigator.getGamepads?.() ?? [])].map((p) => p && padRepair.repair(p));
+}
+
+/** Each pad's axes when first seen (`padCommands`). */
+const padRest: Record<string, number[]> = {};
+
 function padCommands(): Set<MenuCommand> {
   const held = new Set<MenuCommand>();
-  for (const pad of navigator.getGamepads?.() ?? []) {
+  for (const pad of readGamepads()) {
     if (!pad) continue;
     const before = held.size;
     for (const [button, command] of PAD_BUTTONS)
       if (pad.buttons[button]?.pressed) held.add(command);
-    const [x = 0, y = 0] = pad.axes;
+    // An axis that rested off centre when the pad was first seen isn't a stick (pedals, other
+    // devices that register as pads): it's left out (ours).
+    const rest = (padRest[pad.id] ??= [...pad.axes]);
+    const [x = 0, y = 0] = pad.axes.map((v, i) => (Math.abs(rest[i] ?? 0) > 0.5 ? 0 : v));
     if (x < -STICK_DEAD) held.add("left");
     if (x > STICK_DEAD) held.add("right");
     if (y < -STICK_DEAD) held.add("up");

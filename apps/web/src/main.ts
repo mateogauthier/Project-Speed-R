@@ -31,7 +31,6 @@ import {
   mergeBindings,
   PostEffects,
   type GradingImage,
-  pairLabel,
   type Action,
   type AssetSource,
   type Bindings,
@@ -107,16 +106,23 @@ import {
   type VehicleControls,
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
-import { FrontMenu, currentLanguage, loadStrings, type MenuScreen } from "./front-menu.ts";
+import { currentLanguage, loadStrings, readGamepads, type MenuScreen } from "./front-menu.ts";
 import { ControlsScreen } from "./controls-screen.ts";
 import { MenuMusic } from "./menu-music.ts";
-import { homeScreen, optionsScreen, reopenOptions } from "./menu-screens.ts";
+import {
+  homeScreen,
+  optionsScreen,
+  pauseScreen as makePauseScreen,
+  reopenOptions,
+  type ListScreen,
+} from "./menu-screens.ts";
 import { singlePlayerScreens } from "./single-player.ts";
 import { OriginalHud, type SplitRow } from "./original-hud.ts";
+import { RaceHud } from "./race-hud.ts";
 import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "./car-effects.ts";
 import { padMeshes } from "./pad-meshes.ts";
 import { hideRoadBlockers } from "./road-blockers.ts";
-import { RaceSummary, type SummaryRow } from "./race-summary.ts";
+import { PlacingsScreen, endMenuScreen, type PlacingRow } from "./race-end.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
 
@@ -912,7 +918,7 @@ function loadBindings(): Bindings {
   return defaultBindings();
 }
 
-const input = new InputManager(window, () => navigator.getGamepads(), loadBindings());
+const input = new InputManager(window, readGamepads, loadBindings());
 const saveBindings = () => localStorage.setItem(BINDINGS_KEY, JSON.stringify(input.bindings));
 const human = new HumanDriver();
 
@@ -941,46 +947,13 @@ const ACTION_NAMES: Record<Action, string> = {
   pause: "Pause",
 };
 
-function deviceBindings(family: ControllerFamily): Bindings["keyboard"] {
-  return family === "keyboard" ? input.bindings.keyboard : input.bindings.gamepad;
-}
-
-function glyph(action: Action, family: ControllerFamily): string {
-  const b = deviceBindings(family)[action][0];
-  return b ? glyphLabel(b, family) : "—";
-}
-
 let promptFamily: ControllerFamily | undefined;
 /** The family of the last pad used, for the controls screen's button names. */
 let padFamily: ControllerFamily = "xbox";
+/** The device in use, on the race setup. */
 function renderPrompts(family: ControllerFamily): void {
   if (family === promptFamily) return;
   promptFamily = family;
-  const prompt = (keys: string[], label: string) => {
-    const el = document.createElement("span");
-    el.className = "prompt";
-    for (const k of keys) {
-      const g = document.createElement("span");
-      g.className = `glyph ${family}`;
-      g.textContent = k;
-      el.append(g);
-    }
-    el.append(label);
-    return el;
-  };
-  const bound = deviceBindings(family);
-  const pair = (negative: Action, positive: Action) =>
-    pairLabel(bound[negative][0], bound[positive][0], family);
-  $("prompts").replaceChildren(
-    prompt([glyph("accelerate", family)], "Accelerate"),
-    prompt([glyph("brake", family)], "Brake"),
-    prompt(pair("steerLeft", "steerRight"), "Steer"),
-    prompt(pair("strafeLeft", "strafeRight"), "Strafe (sliding)"),
-    prompt([glyph("boost", family)], "Boost"),
-    prompt([glyph("camera", family)], "Camera"),
-    prompt([glyph("reset", family)], "Reset"),
-    prompt([glyph("pause", family)], "Pause"),
-  );
   $("device").textContent = `Using: ${familyName(family)}`;
 }
 
@@ -1024,6 +997,8 @@ function renderBindings(): void {
 
 function setPaused(value: boolean): void {
   paused = value;
+  // For headless checks.
+  document.body.dataset.paused = String(value);
   if (value) {
     audio?.suspend();
     music?.pause();
@@ -1032,8 +1007,14 @@ function setPaused(value: boolean): void {
     music?.play();
   }
   if (pauseScreen) {
-    if (value) pauseScreen.show();
-    else pauseScreen.hide();
+    if (value) {
+      pauseScreen.select("ResumeGame");
+      pauseScreen.show();
+    } else {
+      pauseScreen.hide();
+      // Out of the race's controls screen too (restart or quit can't come from it, but be sure).
+      if (session) controlsScreen?.hide();
+    }
   } else pauseMenu.hidden = !value;
   if (!value) controlsMenu.hidden = true;
 }
@@ -1070,8 +1051,12 @@ const quit = () => {
   setPaused(false);
   stop();
   history.replaceState(null, "", location.pathname);
+  raceSummary?.hide();
+  endScreen?.hide();
+  pauseScreen?.hide();
   if (mainScreen) showScreen(mainScreen);
-  else menu.hidden = false;
+  // A race started from the address (a reload keeps it) has no menus yet: make them now.
+  else void openFrontMenu().then(() => (menu.hidden = !!mainScreen));
 };
 $("restart").addEventListener("click", restart);
 $("again").addEventListener("click", restart);
@@ -1080,22 +1065,21 @@ $("results-quit").addEventListener("click", quit);
 
 // --- Main loop ------------------------------------------------------------------------------------
 
-const progress = $("progress");
-const speedValue = $("speed-value");
-const grind = $("grind");
-const gearValue = $("gear");
-const boostBar = $("boost-bar");
-const healthBar = $("health-bar");
-// The original's race HUD (original-hud.ts) in place of ours; `&ourhud` keeps ours.
+// Our race HUD (race-hud.ts); `&originalhud` draws the original's (original-hud.ts) over it,
+// keeping only our start lights.
+let raceHud: RaceHud | null = null;
 let originalHud: OriginalHud | null = null;
-if (!new URLSearchParams(location.hash.slice(1)).has("ourhud")) {
-  void OriginalHud.create(assets).then((h) => {
-    originalHud = h;
-    hud.append(h.element);
-    hud.classList.add("original");
-    for (const id of ["speed", "gear", "bars"]) $(id).style.display = "none";
-  });
-}
+void RaceHud.create(assets).then((h) => {
+  raceHud = h;
+  hud.append(h.element);
+  if (new URLSearchParams(location.hash.slice(1)).has("originalhud")) {
+    h.lightsOnly(true);
+    void OriginalHud.create(assets).then((o) => {
+      originalHud = o;
+      hud.append(o.element);
+    });
+  }
+});
 let last = performance.now();
 /** The car-fu slow motion's seconds left, and the player's car's `sinceHit` last frame (−1: none yet). */
 const slowmo = { left: 0, sinceHit: -1 };
@@ -1119,11 +1103,20 @@ function frameUpdate(now: number): void {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   const frame = input.poll();
+  const pausePressed = frame.pressed.has("pause") && !swallowPause;
+  swallowPause = false;
   if (frame.family !== "keyboard") padFamily = frame.family;
   renderPrompts(frame.family);
 
   if (session) {
-    if (frame.pressed.has("pause") && controlsMenu.hidden) setPaused(!paused);
+    // Not while the controls screen is open (Escape there cancels or goes back), nor just after
+    // a menu's back closed the pause menu or the controls.
+    const canPause =
+      controlsMenu.hidden &&
+      (controlsScreen?.element.hidden ?? true) &&
+      (raceSummary?.element.hidden ?? true) &&
+      (endScreen?.element.hidden ?? true);
+    if (pausePressed && canPause) setPaused(!paused);
     if (!paused) {
       const { race, vehicle } = session;
       if (frame.pressed.has("reset") && race.canDrive(vehicle)) {
@@ -1207,52 +1200,43 @@ function frameUpdate(now: number): void {
       if (player)
         session.speedLines?.update(effectCar(player), player.model.position, dt * timeScale);
       session.jumbotron.update(dt);
-      // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
-      speedValue.textContent = String(Math.round(Math.abs(state.speed) * 3.6));
-      // One label for the car's state at the road edge or past the tyres' grip.
-      grind.textContent = state.grinding ? "GRIND" : state.sliding ? "SLIDE" : "DRIFT";
-      grind.hidden = !(state.grinding || state.sliding || state.drifting);
-      gearValue.textContent = `gear ${state.gear} · boosts ${state.boosts}`;
       // As the original's HUD: the bar's fill over its maximum, the health over its maximum.
+      // World units are metres (roads are 10–30 wide), so m/s × 3.6 is km/h.
       const s = vehicle.settings;
-      const fill = Math.min(1, state.boostFill / s.boostbarMaxLevel);
-      boostBar.firstElementChild!.setAttribute("style", `width: ${(100 * fill).toFixed(1)}%`);
-      const health = Math.min(1, state.health / s.healthbarMaxLevel);
-      healthBar.firstElementChild!.setAttribute("style", `width: ${(100 * health).toFixed(1)}%`);
-      healthBar.classList.toggle("low", state.lowHealth);
-      if (originalHud) {
-        const racer = race.racers[0]!;
-        // The finish notice: once, when the player finishes, for its 2.5 s.
-        if (racer.finished && !notes.finished) notes.wins = WINS_SECONDS;
-        notes.finished = racer.finished;
-        notes.wins = Math.max(0, notes.wins - dt);
-        const winner = race.racers.findIndex((r) => r.place === 1);
-        originalHud.update({
-          wins:
-            notes.wins > 0
-              ? {
-                  player: winner === 0,
-                  winner: session.cars[winner]?.driver ?? session.cars[winner]?.name ?? "",
-                }
-              : null,
-          place: racer.place > 0 ? racer.place : 1,
-          racers: race.racers.length,
-          lap: Math.min(Math.max(racer.stats.lap, 1), Math.max(race.laps, 1)),
-          laps: race.laps,
-          speed: Math.abs(state.speed) * 3.6,
-          speedRatio: Math.abs(state.speed) / s.maxSpeed,
-          boostRatio: fill,
-          healthRatio: health,
-          lowHealth: state.lowHealth,
-          boosts: state.boosts,
-          gear: state.gear,
-          wrongWay: racer.wrongWay,
-          finalLap: notes.finalLap > 0,
-          splits: splitRows(race, session.cars),
-          points: carfuPoints.points,
-          newBest: notes.best > 0,
-        });
-      }
+      const racer = race.racers[0]!;
+      // The finish notice: once, when the player finishes, for its 2.5 s.
+      if (racer.finished && !notes.finished) notes.wins = WINS_SECONDS;
+      notes.finished = racer.finished;
+      notes.wins = Math.max(0, notes.wins - dt);
+      const winner = race.racers.findIndex((r) => r.place === 1);
+      const values = {
+        wins:
+          notes.wins > 0
+            ? {
+                player: winner === 0,
+                winner: session.cars[winner]?.driver ?? session.cars[winner]?.name ?? "",
+              }
+            : null,
+        place: racer.place > 0 ? racer.place : 1,
+        racers: race.racers.length,
+        lap: Math.min(Math.max(racer.stats.lap, 1), Math.max(race.laps, 1)),
+        laps: race.laps,
+        speed: Math.abs(state.speed) * 3.6,
+        speedRatio: Math.abs(state.speed) / s.maxSpeed,
+        boostRatio: Math.min(1, state.boostFill / s.boostbarMaxLevel),
+        healthRatio: Math.min(1, state.health / s.healthbarMaxLevel),
+        lowHealth: state.lowHealth,
+        boosts: state.boosts,
+        gear: state.gear,
+        wrongWay: racer.wrongWay,
+        finalLap: notes.finalLap > 0,
+        splits: splitRows(race, session.cars, 6),
+        points: carfuPoints.points,
+        newBest: notes.best > 0,
+        light: startLight(race),
+      };
+      raceHud?.update(values);
+      originalHud?.update({ ...values, splits: splitRows(race, session.cars, 4) });
       updateRaceHud(race);
     }
   }
@@ -1442,8 +1426,6 @@ window.addEventListener("keydown", (e) => {
 });
 
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
-const banner = $("banner");
-const lights = $("lights");
 /** The player's car-fu points, and each car's last `sinceHit` and place (chatter() below). */
 const carfuPoints = { points: 0, session: null as Session | null };
 const lastSeen = new Map<Car, { sinceHit: number; place: number }>();
@@ -1452,14 +1434,14 @@ let speechLines: Record<string, string> | null = null;
 let speechQuiet = 0;
 
 /**
- * The car-fu popups and points, and the rivals' speech (original-hud.ts). Ours, since the
+ * The car-fu popups and points, and the rivals' speech (race-hud.ts, original-hud.ts). Ours, since the
  * original's rules weren't read: the player's hit as attacker pops its move and score and adds the
  * score to the points; a rival in a hit with the player says CARFUWIN or CARFULOSE, one passing or
  * passed by the player OTSPLAY or OTBYPLAY, one taking first RIVALTAKEFIRST; one line at a time,
  * at most one every 4 s, picked at random among the driver's lines for that event.
  */
 function chatter(session: Session): void {
-  if (!originalHud) return;
+  if (!raceHud && !originalHud) return;
   if (carfuPoints.session !== session) {
     carfuPoints.session = session;
     carfuPoints.points = 0;
@@ -1478,7 +1460,9 @@ function chatter(session: Session): void {
     const prefix = `${car.code}_${event}_`;
     const lines = Object.keys(speechLines).filter((k) => k.startsWith(prefix));
     if (!lines.length) return;
-    originalHud!.say(car.id, speechLines[lines[Math.floor(Math.random() * lines.length)]!]!);
+    const line = speechLines[lines[Math.floor(Math.random() * lines.length)]!]!;
+    if (originalHud) originalHud.say(car.id, line);
+    else raceHud?.say(car.id, car.driver ?? car.name, line);
     speechQuiet = performance.now() + 4000;
   };
   const racers = session.race.racers;
@@ -1494,7 +1478,8 @@ function chatter(session: Session): void {
     if (k === 0) {
       if (hit && lastHit.attacker) {
         carfuPoints.points += Math.round(lastHit.score);
-        originalHud!.popup(lastHit.kind, lastHit.score);
+        if (originalHud) originalHud.popup(lastHit.kind, lastHit.score);
+        else raceHud?.popup(lastHit.kind, lastHit.score);
       }
       return;
     }
@@ -1515,20 +1500,21 @@ const WINS_SECONDS = 2.5;
 const FINAL_LAP_SECONDS = 2.5;
 
 /**
- * The split-time list's rows: four drivers by place around the player (the original centres the
- * player), each with its car's name. The player's row shows its race time; a rival's shows its
- * gap at the latest 30 m split mark both have passed on the same lap ("-" ahead of the player,
- * "+" behind). Ours: which four, the gap's sign, and no gap across laps.
+ * The split-time list's rows: `count` drivers by place around the player (the original shows
+ * four and centres the player; our HUD shows every car), each with its driver's name. The
+ * player's row shows its race time; a rival's shows its gap at the latest 30 m split mark both
+ * have passed on the same lap ("-" ahead of the player, "+" behind). Ours: which ones, the gap's
+ * sign, and no gap across laps.
  */
-function splitRows(race: Race, cars: Car[]): SplitRow[] {
+function splitRows(race: Race, cars: Car[], count: number): SplitRow[] {
   const me = race.racers[0]!;
   const order = race.racers
     .map((r, k) => ({ r, k }))
     .sort((a, b) => (a.r.place || 99) - (b.r.place || 99));
   const at = order.findIndex((o) => o.k === 0);
-  const start = Math.max(0, Math.min(at - 2, order.length - 4));
+  const start = Math.max(0, Math.min(at - Math.floor(count / 2), order.length - count));
   const clock = (s: string) => s.replace(":", "'").replace(".", ",");
-  return order.slice(start, start + 4).map(({ r, k }, i) => {
+  return order.slice(start, start + count).map(({ r, k }, i) => {
     let time = "";
     if (k === 0) time = clock(formatRaceTime(me.stats.total));
     else if (r.stats.lap === me.stats.lap) {
@@ -1551,39 +1537,18 @@ const BEST_LAP_SECONDS = 5;
 /** Ours: how long the green light stays up after the start (s). */
 const GREEN_SECONDS = 1.5;
 
-function showBanner(text: string, kind: "" | "small" | "warning" = ""): void {
-  if (banner.textContent !== text) banner.textContent = text;
-  banner.className = kind;
+/**
+ * The start lights: red at 1 s, amber at 2 s, green at 3 s of phase 3, all dark before; green
+ * stays up for GREEN_SECONDS (ours).
+ */
+function startLight(race: Race): "off" | "dark" | "red" | "amber" | "green" {
+  if (race.light === "green" && race.clock > GREEN_SECONDS) return "off";
+  if (race.light === "off") return race.phase === "lights" ? "dark" : "off";
+  return race.light;
 }
 
-/** Lap counter, place, timers, start lights, notes and, at the end, the results panel. */
+/** At the end of the race, the results. */
 function updateRaceHud(race: Race): void {
-  const racer = race.racers[0]!;
-  const { stats } = racer;
-  const lap = Math.max(stats.lap, 1);
-  progress.textContent = [
-    race.laps >= 1 ? `Lap ${Math.min(lap, race.laps)}/${race.laps}` : `Lap ${lap}`,
-    `Pos ${racer.place > 0 ? racer.place : 1}/${race.racers.length}`,
-    `Time ${formatRaceTime(stats.total)}`,
-    `Lap time ${formatRaceTime(stats.current)}`,
-    ...(stats.best > 0 ? [`Best ${formatRaceTime(stats.best)}`] : []),
-    cameraConfigs[session!.cameraIndex]?.name ?? "",
-  ].join(" · ");
-
-  // The start lights: red at 1 s, amber at 2 s, green at 3 s of phase 3.
-  const light = race.light === "green" && race.clock > GREEN_SECONDS ? "off" : race.light;
-  lights.dataset.light = light;
-  lights.hidden = light === "off" && race.phase !== "lights";
-
-  const notes = session!.notes;
-  // The original HUD shows its own finish, wrong way, final lap and new best lap.
-  if (originalHud) showBanner("");
-  else if (racer.finished) showBanner(race.phase === "results" ? "" : "FINISH");
-  else if (racer.wrongWay) showBanner("WRONG WAY", "warning");
-  else if (notes.finalLap > 0) showBanner("FINAL LAP", "small");
-  else if (notes.best > 0) showBanner("LAP RECORD", "small");
-  else showBanner("");
-
   // Once per race: shown again each frame, the placings came back over the end menu.
   if (race.phase === "results" && !session!.resultsShown) {
     session!.resultsShown = true;
@@ -1624,16 +1589,18 @@ function showResults(race: Race): void {
         : []),
     );
   if (raceSummary && session) {
-    // The original's placings: every driver by place (unplaced ones after), with its car's name.
-    const rows: SummaryRow[] = race.racers.map((r, k) => ({
+    // The placings: every driver by place (unplaced ones after), with the car's name.
+    const rows: PlacingRow[] = race.racers.map((r, k) => ({
       place: r.place > 0 ? r.place : race.racers.length,
-      name: session!.cars[k]?.name ?? `car ${k + 1}`,
+      driver: session!.cars[k]?.driver ?? session!.cars[k]?.name ?? `car ${k + 1}`,
+      car: session!.cars[k]?.name ?? "",
+      code: session!.cars[k]?.code,
       ...(r.finished ? { time: r.stats.total } : {}),
       ...(r.stats.best > 0 ? { best: r.stats.best } : {}),
       player: k === 0,
     }));
     rows.sort((a, b) => a.place - b.place);
-    raceSummary.show(rows);
+    raceSummary.showRows(rows);
     return;
   }
   resultsMenu.hidden = false;
@@ -1682,14 +1649,86 @@ let frontMenu: MenuScreen | undefined;
 const screens: MenuScreen[] = [];
 /** Our home screen, where quitting a race returns. */
 let mainScreen: MenuScreen | undefined;
+/** Our pause menu over the race (menu-screens.ts), and the controls screen it shares. */
+let pauseScreen: ListScreen | undefined;
+let controlsScreen: ControlsScreen | undefined;
+/** Where the controls screen's back goes: the options, or the pause menu. */
+let controlsBack: () => void = () => {};
 /**
- * The original's pause menu, drawn over the race instead of ours. It has no back action: the
- * pause button closes it, as in the original (and Escape is that button on the keyboard).
+ * Set when a menu's back (Escape, or the pad's back) closes the pause menu or the controls: the
+ * next frame ignores the pause button, so the same key doesn't pause again (ours).
  */
-let pauseScreen: FrontMenu | undefined;
-/** The original's race placings and, after them, its race end menu. */
-let raceSummary: RaceSummary | undefined;
-let endScreen: FrontMenu | undefined;
+let swallowPause = false;
+const guardPause = () => (swallowPause = true);
+
+/** The controls screen, made once (the options and the pause menu both open it). */
+function controlsFor(strings: Record<string, string>): ControlsScreen {
+  if (!controlsScreen) {
+    controlsScreen = new ControlsScreen({
+      strings,
+      input,
+      padFamily: () => padFamily,
+      changed: () => {
+        saveBindings();
+        promptFamily = undefined;
+      },
+      back: () => controlsBack(),
+    });
+    document.body.append(controlsScreen.element);
+  }
+  return controlsScreen;
+}
+
+/**
+ * The race's own screens: the pause menu, the placings and the end menu. They need only the
+ * language's strings, so a race started from the address has them too.
+ */
+async function buildRaceMenus(): Promise<void> {
+  const strings = await loadStrings(assets);
+  const placings = new PlacingsScreen(
+    strings,
+    (code) => raceHud?.portrait(code) ?? Promise.resolve(""),
+    () => {
+      placings.hide();
+      end.select("Restart");
+      end.show();
+    },
+  );
+  const end = endMenuScreen(strings, {
+    Restart: restart,
+    MainMenu: quit,
+    back: () => {
+      end.hide();
+      placings.show();
+    },
+  });
+  raceSummary = placings;
+  endScreen = end;
+  document.body.append(placings.element, end.element);
+  const controls = controlsFor(strings);
+  const pause = makePauseScreen(strings, {
+    ResumeGame: () => {
+      guardPause();
+      setPaused(false);
+    },
+    Restart: restart,
+    Controls: () => {
+      controlsBack = () => {
+        guardPause();
+        controls.hide();
+        pause.show();
+      };
+      pause.hide();
+      controls.show();
+    },
+    QuitGame: quit,
+  });
+  pauseScreen = pause;
+  document.body.append(pause.element);
+}
+/** The race placings and, after them, the race end menu (race-end.ts). */
+let raceSummary: PlacingsScreen | undefined;
+let endScreen: ListScreen | undefined;
 
 /** The menus' music, when there's a playlist (music/README.md). */
 let menuMusic: MenuMusic | undefined;
@@ -1754,42 +1793,15 @@ async function openFrontMenu(): Promise<void> {
     options = optionsScreen(
       strings,
       () => showScreen(main),
-      () => showScreen(controls),
-    );
-    controls = new ControlsScreen({
-      strings,
-      input,
-      padFamily: () => padFamily,
-      changed: () => {
-        saveBindings();
-        promptFamily = undefined;
+      () => {
+        controlsBack = () => showScreen(options);
+        showScreen(controls);
       },
-      back: () => showScreen(options),
-    });
+    );
+    controls = controlsFor(strings);
     screens.push(main, options, controls, ...single.all);
     mainScreen = main;
     frontMenu = single.all.at(-1);
-    // Championship and editor items only apply to modes the port doesn't have.
-    pauseScreen = await FrontMenu.create(
-      assets,
-      "pause_menu",
-      { ResumeGame: () => setPaused(false), Restart: restart, QuitGame: quit },
-      { omit: ["ContinueChampionship", "ReturnToEditor"] },
-    );
-    document.body.append(pauseScreen.element);
-    // The end of a race: the placings, then the end menu (replay greyed; the championship's
-    // next race and podium left out).
-    endScreen = await FrontMenu.create(
-      assets,
-      "game_end_menu",
-      { Restart: restart, MainMenu: quit },
-      { omit: ["NextRace", "Podium"] },
-    );
-    raceSummary = await RaceSummary.create(assets, () => {
-      raceSummary!.hide();
-      endScreen!.show();
-    });
-    document.body.append(endScreen.element, raceSummary.element);
   } catch {
     return;
   }
@@ -1809,10 +1821,12 @@ async function openFrontMenu(): Promise<void> {
   if (first === "end") endScreen?.show();
   if (first === "summary") {
     // Sample rows, only for the screenshot.
-    raceSummary?.show(
+    raceSummary?.showRows(
       cars.slice(0, 6).map((c, k) => ({
         place: k + 1,
-        name: c.name,
+        driver: c.driver,
+        car: c.name,
+        code: c.code,
         ...(k < 4 ? { time: 95.3 + k * 2.71, best: 30.12 + k * 0.4 } : {}),
         player: k === 2,
       })),
@@ -1824,14 +1838,6 @@ async function openFrontMenu(): Promise<void> {
 // accept starts the race, back returns to the track type screen. Ignored anywhere else.
 window.addEventListener("front-pad", (e) => {
   const command = (e as CustomEvent<string>).detail;
-  // The race placings: accept continues to the end menu.
-  if (raceSummary && !raceSummary.element.hidden) {
-    if (command === "accept") {
-      raceSummary.hide();
-      endScreen?.show();
-    }
-    return;
-  }
   if (menu.hidden || !controlsMenu.hidden || !frontMenu) return;
   if (command === "accept") $<HTMLFormElement>("setup").requestSubmit();
   else if (command === "back") showScreen(frontMenu);
@@ -1851,6 +1857,7 @@ status.textContent = "Loading…";
 loadCatalogue()
   .then(() => {
     status.textContent = "";
+    void buildRaceMenus();
     if (applyHash()) void start(readSetup());
     else void openFrontMenu();
   })
