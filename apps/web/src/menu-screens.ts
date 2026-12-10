@@ -18,6 +18,14 @@
 
 import { menuText } from "@speed-r/formats";
 import {
+  ANISOTROPY_LEVELS,
+  FILTERS,
+  SAMPLE_COUNTS,
+  SCALES,
+  type Graphics,
+  type ScreenFilter,
+} from "./graphics.ts";
+import {
   LANGUAGES,
   addMenuScreen,
   currentLanguage,
@@ -48,7 +56,7 @@ const OUR_TEXT = {
   en: {
     SinglePlayer: "Race the AI on any track: a single race or a time trial.",
     MultiPlayer: "Race your friends.",
-    Options: "Language and controls.",
+    Options: "Language, graphics and controls.",
     Replay: "Watch your saved races.",
     Language: "The language of the menus, the race and the rivals' lines.",
     Controls: "Choose the keys and buttons for each move, on the keyboard and on a gamepad.",
@@ -74,11 +82,22 @@ const OUR_TEXT = {
     ResumeGame: "Back to the race, where you left it.",
     Restart: "Start this race again from the grid.",
     QuitGame: "Leave the race for the main menu.",
+    graphics: "Graphics",
+    Graphics:
+      "Resolution, texture filtering, antialiasing and the tracks' screen filter. Changes apply at once and are saved.",
+    resolution: "Resolution",
+    anisotropy: "Anisotropic",
+    antialiasing: "Antialiasing",
+    screenFilter: "Screen filter",
+    off: "Off",
+    filterFull: "Full",
+    filterPs2: "PS2",
+    reloadNote: "Without the screen filter, antialiasing changes apply after a reload.",
   },
   es: {
     SinglePlayer: "Corre contra la IA en cualquier pista: una carrera o contrarreloj.",
     MultiPlayer: "Corre contra tus amigos.",
-    Options: "Idioma y controles.",
+    Options: "Idioma, gráficos y controles.",
     Replay: "Mira tus carreras guardadas.",
     Language: "El idioma de los menús, la carrera y las frases de los rivales.",
     Controls: "Elige las teclas y botones de cada movimiento, en el teclado y en un control.",
@@ -104,6 +123,17 @@ const OUR_TEXT = {
     ResumeGame: "Vuelve a la carrera, donde la dejaste.",
     Restart: "Empieza esta carrera de nuevo desde la parrilla.",
     QuitGame: "Deja la carrera y vuelve al menú principal.",
+    graphics: "Gráficos",
+    Graphics:
+      "Resolución, filtrado de texturas, antialiasing y el filtro de pantalla de las pistas. Los cambios se aplican al momento y se guardan.",
+    resolution: "Resolución",
+    anisotropy: "Anisotrópico",
+    antialiasing: "Antialiasing",
+    screenFilter: "Filtro de pantalla",
+    off: "No",
+    filterFull: "Completo",
+    filterPs2: "PS2",
+    reloadNote: "Sin el filtro de pantalla, los cambios de antialiasing se aplican al recargar.",
   },
 };
 
@@ -142,6 +172,8 @@ const ICONS: Record<string, string> = {
   play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.2v7.6l6-3.8z" fill="currentColor"/>',
   restart:
     '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 3.5v4.5h4.5"/><path d="M9.5 9.5v5h1.6M9.5 9.5h5v5h-5" stroke-width="1.6"/>',
+  display:
+    '<rect x="2.5" y="4" width="19" height="13" rx="1.8"/><path d="M9 20.5h6M12 17v3.5"/><path d="M6 13.5l3.5-4 2.5 2.5 2-2 3.5 3.5" stroke-width="1.6"/>',
   exit: '<path d="M14 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M4 12h10.5M10 7.5 14.5 12 10 16.5"/>',
 };
 
@@ -594,6 +626,7 @@ export function optionsScreen(
   strings: Strings,
   back: () => void,
   openControls: () => void,
+  openGraphics: () => void,
 ): SettingsScreen {
   const ours = ourText();
   const card = makeCard("globe", "", ours.Language);
@@ -610,6 +643,11 @@ export function optionsScreen(
     settings: [language],
     card,
     actions: [
+      {
+        label: ours.graphics,
+        run: openGraphics,
+        card: makeCard("display", ours.graphics, ours.Graphics),
+      },
       {
         label: strings.OPTIONS_CONTROLS ?? "Controls",
         run: openControls,
@@ -633,6 +671,62 @@ export function optionsScreen(
   });
   language.index = current();
   return screen;
+}
+
+/**
+ * The graphics options (ours, graphics.ts): left and right change a value, which applies at once
+ * (`change`); confirm and back leave. Anisotropy and antialiasing offer only the levels the GPU
+ * has.
+ */
+export function graphicsScreen(
+  strings: Strings,
+  current: Graphics,
+  limits: { maxAnisotropy: number; maxSamples: number },
+  change: (next: Graphics) => void,
+  back: () => void,
+): SettingsScreen {
+  const ours = ourText();
+  const times = (n: number) => `${n}×`;
+  const anisotropy = ANISOTROPY_LEVELS.filter((n) => n <= Math.max(1, limits.maxAnisotropy));
+  const samples = SAMPLE_COUNTS.filter((n) => n <= limits.maxSamples);
+  const filterNames: Record<ScreenFilter, string> = {
+    full: ours.filterFull,
+    ps2: ours.filterPs2,
+    off: ours.off,
+  };
+  const setting = <T>(label: string, all: readonly T[], value: T, name: (v: T) => string) => {
+    // A saved value the GPU lacks shows as the nearest one below it.
+    let index = all.indexOf(value);
+    if (index < 0) index = all.length - 1;
+    return { setting: { label, values: all.map(name), index } as Setting, all };
+  };
+  const rows = {
+    scale: setting(ours.resolution, SCALES, current.scale, (n) => `${Math.round(n * 100)}%`),
+    anisotropy: setting(ours.anisotropy, anisotropy, current.anisotropy, (n) =>
+      n === 1 ? ours.off : times(n),
+    ),
+    samples: setting(ours.antialiasing, samples, current.samples, (n) =>
+      n === 0 ? ours.off : `${times(n)} MSAA`,
+    ),
+    filter: setting(ours.screenFilter, FILTERS, current.filter, (f) => filterNames[f]),
+  };
+  const card = makeCard("display", ours.graphics, `${ours.Graphics} ${ours.reloadNote}`);
+  return new SettingsScreen({
+    title: ours.graphics,
+    section: "options",
+    settings: Object.values(rows).map((r) => r.setting),
+    card,
+    strings,
+    change: () =>
+      change({
+        scale: rows.scale.all[rows.scale.setting.index]!,
+        anisotropy: rows.anisotropy.all[rows.anisotropy.setting.index]!,
+        samples: rows.samples.all[rows.samples.setting.index]!,
+        filter: rows.filter.all[rows.filter.setting.index]!,
+      }),
+    accept: back,
+    back,
+  });
 }
 
 /** The pause menu's items: the original's, without the championship's and the editor's. */

@@ -107,11 +107,13 @@ import {
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
 import { currentLanguage, loadStrings, readGamepads, type MenuScreen } from "./front-menu.ts";
+import { applyAnisotropy, loadGraphics, saveGraphics, type Graphics } from "./graphics.ts";
 import { ControlsScreen } from "./controls-screen.ts";
 import { MenuMusic } from "./menu-music.ts";
 import {
   homeScreen,
   optionsScreen,
+  graphicsScreen,
   pauseScreen as makePauseScreen,
   reopenOptions,
   type ListScreen,
@@ -171,8 +173,11 @@ const BINDINGS_KEY = "speed-r.bindings.v2";
 
 // --- Rendering --------------------------------------------------------------------------------
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(window.devicePixelRatio);
+// The graphics options (graphics.ts). The canvas's own antialiasing (used without the screen
+// filter) can only be chosen when it's made, so a change to it applies after a reload.
+const graphics = loadGraphics();
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: graphics.samples > 0 });
+renderer.setPixelRatio(window.devicePixelRatio * graphics.scale);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8fb4d8);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x50505a, 1.8));
@@ -182,6 +187,33 @@ scene.add(sun);
 const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 15000);
 // The track's screen filter (docs/executable/post-effects.md); off with the `nopost` flag.
 const post = new PostEffects(renderer);
+post.samples = Math.min(graphics.samples, renderer.capabilities.maxSamples);
+
+/** The levels this GPU allows, for the options. */
+const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+const maxSamples = renderer.capabilities.maxSamples;
+
+/** The track's screen filter, from the options; the `nopost` and `ps2post` flags win. */
+function screenFilter(): Graphics["filter"] {
+  return noPost ? "off" : ps2Post ? "ps2" : graphics.filter;
+}
+
+function configurePost(): void {
+  const filter = screenFilter();
+  post.exact = filter === "ps2";
+  post.configure(filter === "off" ? null : (session?.post[0] ?? null), session?.post[1] ?? null);
+}
+
+/** Applies changed graphics options at once and saves them. */
+function setGraphics(next: Graphics): void {
+  Object.assign(graphics, next);
+  saveGraphics(graphics);
+  renderer.setPixelRatio(window.devicePixelRatio * graphics.scale);
+  resize();
+  post.samples = Math.min(graphics.samples, maxSamples);
+  applyAnisotropy(scene, Math.min(graphics.anisotropy, maxAnisotropy));
+  if (session) configurePost();
+}
 
 function resize(): void {
   const { clientWidth: w, clientHeight: h } = canvas;
@@ -439,6 +471,8 @@ class LoopSound {
 
 interface Session {
   setup: Setup;
+  /** The track's screen-filter settings and grading, kept for the graphics options. */
+  post: [PostSettings | null, GradingImage | null];
   /** The race's results were shown (once: the placings, then the end menu, stay as left). */
   resultsShown?: boolean;
   /** The player's speed lines (car-effects.ts). */
@@ -778,13 +812,12 @@ async function start(setup: Setup): Promise<void> {
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     const jumbotron = new Jumbotron(renderer);
     jumbotron.attach(world);
-    // `ps2post`: the original's buffer sizes (low resolution on today's screens).
-    post.exact = ps2Post;
-    post.configure(noPost ? null : postSettings, grading);
+    applyAnisotropy(scene, Math.min(graphics.anisotropy, maxAnisotropy));
     // The track's environment id (`T01`…), for the fastest-time key.
     const environmentId = track.id.toUpperCase();
     session = {
       setup,
+      post: [postSettings, grading],
       speedLines,
       notes: { finalLap: 0, best: 0, wins: 0, finished: false },
       sim: new Simulation(physicsWorld, vehicles),
@@ -811,6 +844,9 @@ async function start(setup: Setup): Promise<void> {
     resultsMenu.hidden = true;
     paused = false;
     syncCars();
+    // The track's screen filter, as the options and flags choose (`ps2post`: the original's
+    // buffer sizes, low resolution on today's screens).
+    configurePost();
     chase.snap();
     startEngineSounds(session);
     startMusic(session, track.name);
@@ -1749,7 +1785,7 @@ const carLooks = new Map<string, { team: string; color: number[] }>();
 const layouts = new Map<string, Promise<TrackLayout>>();
 
 async function openFrontMenu(): Promise<void> {
-  let main: MenuScreen, options: MenuScreen, controls: MenuScreen;
+  let main: MenuScreen, options: MenuScreen, controls: MenuScreen, graphicsMenu: MenuScreen;
   let single: { first: MenuScreen; all: MenuScreen[] };
   const music = MenuMusic.load();
   try {
@@ -1797,9 +1833,17 @@ async function openFrontMenu(): Promise<void> {
         controlsBack = () => showScreen(options);
         showScreen(controls);
       },
+      () => showScreen(graphicsMenu),
+    );
+    graphicsMenu = graphicsScreen(
+      strings,
+      graphics,
+      { maxAnisotropy, maxSamples },
+      setGraphics,
+      () => showScreen(options),
     );
     controls = controlsFor(strings);
-    screens.push(main, options, controls, ...single.all);
+    screens.push(main, options, graphicsMenu, controls, ...single.all);
     mainScreen = main;
     frontMenu = single.all.at(-1);
   } catch {
@@ -1808,14 +1852,24 @@ async function openFrontMenu(): Promise<void> {
   document.body.append(...screens.map((s) => s.element));
   menuMusic = await music;
   if (menuMusic) document.body.append(menuMusic.element);
-  // `#front=<screen>` opens one of them (for screenshots): options, controls, single, speed, car,
+  // `#front=<screen>` opens one of them (for screenshots): options, graphics, controls, single, speed, car,
   // track, route, race; pause (over the home), summary (sample rows), end (the race end menu).
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
   const [mode, speed, car, track, route, race] = single.all;
   // After a language change the page comes back to the options.
   const opening = reopenOptions()
     ? options
-    : ({ options, controls, single: mode, speed, car, track, route, race }[first ?? ""] ?? main);
+    : ({
+        options,
+        graphics: graphicsMenu,
+        controls,
+        single: mode,
+        speed,
+        car,
+        track,
+        route,
+        race,
+      }[first ?? ""] ?? main);
   showScreen(opening!);
   if (first === "pause") pauseScreen?.show();
   if (first === "end") endScreen?.show();
