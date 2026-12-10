@@ -7,6 +7,10 @@ dumps/*
 # Local extraction output
 extracted/
 
+# The operator's menu music (music/playlist.json lists it); keep only the notice
+music/*
+!music/README.md
+
 # Disc image formats, wherever they end up
 *.iso
 *.rvz

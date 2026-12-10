@@ -1,0 +1,622 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
+
+/*
+ * Our menu screens, in place of the original's (front-menu.ts draws those from their 640 × 480
+ * screen definitions, whose art is too small and broken once extracted). Ours, made for wide
+ * screens: the layout, the shapes, the icons and the options screen's contents. Kept from the
+ * original: the items and their texts (the language's string table), and the colours of its menu
+ * sections (the selection box colours of ui/menus: red for the main and pause menus, blue for the
+ * player menus, orange for the options, green for the speed class). The fonts stand in for the
+ * original's Bullet and Chalet Book Bold, which ship only as bitmap atlases: Saira Condensed and
+ * Archivo (both OFL).
+ *
+ * `ListScreen` is a list of items with a card for the focused one, `SettingsScreen` a list of
+ * values changed with left and right; the home and options screens are made from them, and the
+ * single player screens (single-player.ts) too.
+ */
+
+import { menuText } from "@speed-r/formats";
+import {
+  LANGUAGES,
+  addMenuScreen,
+  currentLanguage,
+  registerHelpGlyph,
+  setLanguage,
+  setMenuFamily,
+  type Language,
+  type MenuCommand,
+  type MenuScreen,
+} from "./front-menu.ts";
+
+/** The original's section colours (its selection boxes' `colour`). */
+export const SECTION_COLOURS = {
+  main: "rgb(245 28 28)",
+  player: "rgb(47 188 242)",
+  options: "rgb(255 102 0)",
+  speed: "rgb(155 195 2)",
+} as const;
+
+export type Section = keyof typeof SECTION_COLOURS;
+export type Strings = Record<string, string>;
+
+/**
+ * Ours: texts the original doesn't have (the cards' descriptions, notes and prompts). English,
+ * and Spanish for the Spanish languages; the others use the English.
+ */
+const OUR_TEXT = {
+  en: {
+    SinglePlayer: "Race the AI on any track: a single race or a time trial.",
+    MultiPlayer: "Race your friends.",
+    Options: "Language and controls.",
+    Replay: "Watch your saved races.",
+    Language: "The language of the menus, the race and the rivals' lines.",
+    Controls: "Choose the keys and buttons for each move, on the keyboard and on a gamepad.",
+    Championship: "A season of races, with allies and rivals.",
+    SingleRace: "Pick a car and a track and race up to five rivals.",
+    TimeTrial: "Race alone against the clock.",
+    SpeedClass1: "The gentlest speeds: good for learning the tracks.",
+    SpeedClass2: "Faster cars, closer racing.",
+    SpeedClass3: "Fast and fierce.",
+    SpeedClass4: "The fastest class.",
+    track: "Pick where to race.",
+    length: "Lap length",
+    start: "Start race",
+    soon: "Coming soon",
+    move: "Move",
+    change: "Change",
+    loading: "Loading…",
+    nowPlaying: "Now playing",
+    nextSong: "Next song",
+    mute: "Mute",
+    unmute: "Unmute",
+  },
+  es: {
+    SinglePlayer: "Corre contra la IA en cualquier pista: una carrera o contrarreloj.",
+    MultiPlayer: "Corre contra tus amigos.",
+    Options: "Idioma y controles.",
+    Replay: "Mira tus carreras guardadas.",
+    Language: "El idioma de los menús, la carrera y las frases de los rivales.",
+    Controls: "Elige las teclas y botones de cada movimiento, en el teclado y en un control.",
+    Championship: "Una temporada de carreras, con aliados y rivales.",
+    SingleRace: "Elige un auto y una pista y corre contra hasta cinco rivales.",
+    TimeTrial: "Corre solo contra el reloj.",
+    SpeedClass1: "Las velocidades más suaves: ideal para aprender las pistas.",
+    SpeedClass2: "Autos más rápidos, carreras más reñidas.",
+    SpeedClass3: "Rápida y feroz.",
+    SpeedClass4: "La clase más rápida.",
+    track: "Elige dónde correr.",
+    length: "Largo de la vuelta",
+    start: "Iniciar carrera",
+    soon: "Próximamente",
+    move: "Mover",
+    change: "Cambiar",
+    loading: "Cargando…",
+    nowPlaying: "Sonando",
+    nextSong: "Siguiente canción",
+    mute: "Silenciar",
+    unmute: "Activar sonido",
+  },
+};
+
+export type OurText = (typeof OUR_TEXT)["en"];
+
+export function ourText(): OurText {
+  return currentLanguage().startsWith("spanish") ? OUR_TEXT.es : OUR_TEXT.en;
+}
+
+/**
+ * Our icons, on a 24 × 24 grid, drawn as 2-unit round-jointed strokes, with solid details
+ * (the flags' checks).
+ */
+const ICONS: Record<string, string> = {
+  flag: '<g transform="translate(4.5 21.5)"><path d="M0 -19L0.94 -18.58L1.88 -18.22L2.81 -17.98L3.75 -17.9L3.75 -14.23L2.81 -14.32L1.88 -14.56L0.94 -14.91L0 -15.33ZM7.5 -19L8.44 -19.42L9.38 -19.78L10.31 -20.02L11.25 -20.1L11.25 -16.43L10.31 -16.35L9.38 -16.11L8.44 -15.75L7.5 -15.33ZM3.75 -14.23L4.69 -14.32L5.62 -14.56L6.56 -14.91L7.5 -15.33L7.5 -11.67L6.56 -11.25L5.62 -10.89L4.69 -10.65L3.75 -10.57ZM11.25 -16.43L12.19 -16.35L13.12 -16.11L14.06 -15.75L15 -15.33L15 -11.67L14.06 -12.09L13.12 -12.44L12.19 -12.68L11.25 -12.77ZM0 -11.67L0.94 -11.25L1.88 -10.89L2.81 -10.65L3.75 -10.57L3.75 -6.9L2.81 -6.98L1.88 -7.22L0.94 -7.58L0 -8ZM7.5 -11.67L8.44 -12.09L9.38 -12.44L10.31 -12.68L11.25 -12.77L11.25 -9.1L10.31 -9.02L9.38 -8.78L8.44 -8.42L7.5 -8Z" fill="currentColor" stroke="none"/><path d="M0 -19L3.75 -17.9L7.5 -19L11.25 -20.1L15 -19L15 -8L11.25 -9.1L7.5 -8L3.75 -6.9L0 -8Z" stroke-width="1.5"/><path d="M0 1V-20"/></g>',
+  flags:
+    '<g transform="translate(6.5 21.5) rotate(28)"><path d="M0 -17.5L0.57 -17.23L1.15 -17.01L1.72 -16.85L2.3 -16.8L2.3 -14.47L1.72 -14.52L1.15 -14.67L0.57 -14.9L0 -15.17ZM4.6 -17.5L5.17 -17.77L5.75 -17.99L6.32 -18.15L6.9 -18.2L6.9 -15.87L6.32 -15.81L5.75 -15.66L5.17 -15.43L4.6 -15.17ZM2.3 -14.47L2.88 -14.52L3.45 -14.67L4.02 -14.9L4.6 -15.17L4.6 -12.83L4.02 -12.57L3.45 -12.34L2.88 -12.19L2.3 -12.13ZM6.9 -15.87L7.47 -15.81L8.05 -15.66L8.62 -15.43L9.2 -15.17L9.2 -12.83L8.62 -13.1L8.05 -13.33L7.47 -13.48L6.9 -13.53ZM0 -12.83L0.57 -12.57L1.15 -12.34L1.72 -12.19L2.3 -12.13L2.3 -9.8L1.72 -9.85L1.15 -10.01L0.57 -10.23L0 -10.5ZM4.6 -12.83L5.17 -13.1L5.75 -13.33L6.32 -13.48L6.9 -13.53L6.9 -11.2L6.32 -11.15L5.75 -10.99L5.17 -10.77L4.6 -10.5Z" fill="currentColor" stroke="none"/><path d="M0 -17.5L2.3 -16.8L4.6 -17.5L6.9 -18.2L9.2 -17.5L9.2 -10.5L6.9 -11.2L4.6 -10.5L2.3 -9.8L0 -10.5Z" stroke-width="1.5"/><path d="M0 1V-18.5"/></g><g transform="translate(17.5 21.5) rotate(-28) scale(-1 1)"><path d="M0 -17.5L0.57 -17.23L1.15 -17.01L1.72 -16.85L2.3 -16.8L2.3 -14.47L1.72 -14.52L1.15 -14.67L0.57 -14.9L0 -15.17ZM4.6 -17.5L5.17 -17.77L5.75 -17.99L6.32 -18.15L6.9 -18.2L6.9 -15.87L6.32 -15.81L5.75 -15.66L5.17 -15.43L4.6 -15.17ZM2.3 -14.47L2.88 -14.52L3.45 -14.67L4.02 -14.9L4.6 -15.17L4.6 -12.83L4.02 -12.57L3.45 -12.34L2.88 -12.19L2.3 -12.13ZM6.9 -15.87L7.47 -15.81L8.05 -15.66L8.62 -15.43L9.2 -15.17L9.2 -12.83L8.62 -13.1L8.05 -13.33L7.47 -13.48L6.9 -13.53ZM0 -12.83L0.57 -12.57L1.15 -12.34L1.72 -12.19L2.3 -12.13L2.3 -9.8L1.72 -9.85L1.15 -10.01L0.57 -10.23L0 -10.5ZM4.6 -12.83L5.17 -13.1L5.75 -13.33L6.32 -13.48L6.9 -13.53L6.9 -11.2L6.32 -11.15L5.75 -10.99L5.17 -10.77L4.6 -10.5Z" fill="currentColor" stroke="none"/><path d="M0 -17.5L2.3 -16.8L4.6 -17.5L6.9 -18.2L9.2 -17.5L9.2 -10.5L6.9 -11.2L4.6 -10.5L2.3 -9.8L0 -10.5Z" stroke-width="1.5"/><path d="M0 1V-18.5"/></g>',
+  road: '<path d="M9.5 3 5 21M14.5 3 19 21"/><path d="M12 4v2.5M12 10v3M12 16.5v4" stroke-width="2.2"/>',
+  trophy:
+    '<path d="M7 3.5h10V9a5 5 0 0 1-10 0z"/><path d="M7 5.5H5a2.5 2.5 0 0 0 0 5h2.3M17 5.5h2a2.5 2.5 0 0 1 0 5h-2.3M12 14v3.5M8 20.5h8v-1a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2z"/>',
+  stopwatch:
+    '<circle cx="12" cy="13.5" r="7.5"/><path d="M9.5 2.5h5M12 2.5V6M12 13.5V9.5M18.2 7.3l1.6-1.6"/>',
+  speedo:
+    '<path d="M4.64 18.75A8.5 8.5 0 1 1 19.36 18.75"/><path d="M6.1 14.5L7.1 14.5" stroke-width="1.6"/><path d="M7.83 10.33L8.54 11.04" stroke-width="1.6"/><path d="M12 8.6L12 9.6" stroke-width="1.6"/><path d="M16.17 10.33L15.46 11.04" stroke-width="1.6"/><path d="M17.9 14.5L16.9 14.5" stroke-width="1.6"/><path d="M12 14.5L15.86 9.9"/><circle cx="12" cy="14.5" r="1.6" fill="currentColor" stroke="none"/>',
+  gear: '<path d="M19.25 14.29 L21.88 13.56 L21.88 10.44 L19.25 9.71 L18.74 8.49 L20.09 6.12 L17.88 3.91 L15.51 5.26 L14.29 4.75 L13.56 2.12 L10.44 2.12 L9.71 4.75 L8.49 5.26 L6.12 3.91 L3.91 6.12 L5.26 8.49 L4.75 9.71 L2.12 10.44 L2.12 13.56 L4.75 14.29 L5.26 15.51 L3.91 17.88 L6.12 20.09 L8.49 18.74 L9.71 19.25 L10.44 21.88 L13.56 21.88 L14.29 19.25 L15.51 18.74 L17.88 20.09 L20.09 17.88 L18.74 15.51Z"/><circle cx="12" cy="12" r="3"/>',
+  globe:
+    '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="3.8" ry="9"/><path d="M3 12h18M4.2 7.5h15.6M4.2 16.5h15.6"/>',
+  keyboard:
+    '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" stroke-width="2.2"/>',
+  gamepad:
+    '<path d="M6.5 7h11a4.5 4.5 0 0 1 4.4 5.4l-1 4.7a2.3 2.3 0 0 1-4 1L15 16H9l-1.9 2.1a2.3 2.3 0 0 1-4-1l-1-4.7A4.5 4.5 0 0 1 6.5 7z"/><path d="M7.5 10v3.5M5.75 11.75h3.5M15.5 11h.01M18 12.5h.01"/>',
+  replay:
+    '<path d="M5.87 7.36A8 8 0 1 1 5.45 17.09"/><path d="M3.69 9.96L3.8 5.62L7.94 9.09Z" fill="currentColor"/><path d="M10.5 9.7v5.6l4.6-2.8z" fill="currentColor"/>',
+  chevron:
+    '<path d="M8 4l8 8-8 8" stroke-width="3.2" stroke-linecap="butt" stroke-linejoin="miter"/>',
+};
+
+export const icon = (name: string, cls = "") =>
+  `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
+
+const KEYS: Record<string, MenuCommand> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  Enter: "accept",
+  " ": "accept",
+  Escape: "back",
+};
+
+/**
+ * The frame our screens share: the background, the band in the section's colour, the title, the
+ * list on the left, the card on the right and the prompts. Each prompt is also a button.
+ */
+export abstract class SectionScreen implements MenuScreen {
+  readonly element: HTMLDivElement;
+  protected readonly list: HTMLElement;
+  protected readonly card: HTMLElement;
+  private readonly help: HTMLElement;
+  private readonly titleEl: HTMLElement;
+
+  constructor(title: string, brand: boolean) {
+    this.element = document.createElement("div");
+    this.element.className = "home";
+    this.element.hidden = true;
+    this.element.innerHTML = `
+      <div class="home-bg"><div class="home-rays"></div><div class="home-streaks"></div></div>
+      <div class="home-band"><div class="home-rays"></div></div>
+      ${brand ? '<header class="home-brand"><div class="home-logo">Speed<span>Racer</span></div><div class="home-sub">Project Speed-R</div></header>' : ""}
+      <h1 class="home-title"></h1>
+      <nav class="home-list"><div class="home-rows"></div></nav>
+      <div class="home-card"></div>
+      <footer class="home-help"></footer>`;
+    this.element.classList.toggle("no-brand", !brand);
+    this.titleEl = this.element.querySelector(".home-title")!;
+    this.titleEl.textContent = title;
+    this.list = this.element.querySelector(".home-rows")!;
+    this.card = this.element.querySelector(".home-card")!;
+    this.help = this.element.querySelector(".home-help")!;
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (this.element.hidden || e.defaultPrevented) return;
+        const command = KEYS[e.key];
+        if (!command) return;
+        setMenuFamily("keyboard");
+        if (this.command(command)) e.preventDefault();
+      },
+      // Capture: before the driving controls, which mark the keys they're bound to as used.
+      true,
+    );
+    addMenuScreen(this);
+  }
+
+  /** A prompt: the device's glyph for accept or back, or fixed keys, and the action's name. */
+  protected prompt(label: string, command: MenuCommand, keys?: string): void {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "home-prompt";
+    const glyph = document.createElement("span");
+    if (keys) {
+      glyph.className = "glyph keyboard";
+      glyph.textContent = keys;
+    } else registerHelpGlyph(glyph, command === "back" ? "back" : "accept");
+    const text = document.createElement("span");
+    text.textContent = label;
+    el.append(glyph, text);
+    if (!keys) el.addEventListener("click", () => this.command(command));
+    this.help.append(el);
+  }
+
+  protected setAccent(section: Section): void {
+    this.element.style.setProperty("--accent", SECTION_COLOURS[section]);
+  }
+
+  abstract command(command: MenuCommand): boolean;
+
+  show(): void {
+    this.element.hidden = false;
+  }
+
+  hide(): void {
+    this.element.hidden = true;
+  }
+}
+
+/** A card on the band: a big icon (or any element), a title and a line of text. */
+export function makeCard(art: string | HTMLElement, title: string, text: string): HTMLDivElement {
+  const el = document.createElement("div");
+  el.className = "home-card-item";
+  el.innerHTML = `<div class="home-card-art"></div><div class="home-card-title"></div><div class="home-card-text"></div>`;
+  const holder = el.querySelector(".home-card-art")!;
+  if (typeof art === "string") holder.innerHTML = icon(art, "home-icon");
+  else holder.append(art);
+  el.querySelector(".home-card-title")!.textContent = title;
+  el.querySelector(".home-card-text")!.textContent = text;
+  return el;
+}
+
+export interface ListItem {
+  /** What the caller knows the item by. */
+  name: string;
+  label: string;
+  /** A short mark before the label (the home screen's numbers). */
+  num?: string;
+  /** Small text at the row's end (a car's driver). */
+  detail?: string;
+  /** A colour chip before the label (a car's colour). */
+  swatch?: string;
+  /** Shown, but not there yet: tagged, and it shakes when chosen. */
+  locked?: boolean;
+  /** The section the item leads to: the row's and the band's colour. */
+  section?: Section;
+  /** The item's own card (else the screen's `focus` fills a shared one). */
+  card?: HTMLElement;
+}
+
+export interface ListOptions {
+  title: string;
+  /** The screen's colour, unless the focused item has its own. */
+  section: Section;
+  items: ListItem[];
+  /** The home screen's brand. */
+  brand?: boolean;
+  /** At most this many rows show; the list scrolls through the rest. */
+  rows?: number;
+  accept: (item: ListItem, index: number) => void;
+  back?: () => void;
+  /** Called when an item takes the focus (to fill a shared card). */
+  focus?: (item: ListItem, index: number) => void;
+  /** A card shown for every item, filled by `focus`. */
+  card?: HTMLElement;
+  strings: Strings;
+}
+
+/** The distance between two rows, in units (the row's 3.9 and the gap's 0.6, style.css). */
+const ROW_PITCH = 4.5;
+
+/** A list of items, a card for the focused one, and move, confirm and back prompts. */
+export class ListScreen extends SectionScreen {
+  protected readonly rowEls: HTMLButtonElement[] = [];
+  protected focus = 0;
+  private top = 0;
+  private readonly rows: number;
+
+  constructor(protected readonly options: ListOptions) {
+    super(options.title, Boolean(options.brand));
+    const ours = ourText();
+    this.rows = options.rows ?? options.items.length;
+    const nav = this.list.parentElement!;
+    if (options.items.length > this.rows) {
+      nav.classList.add("scroll");
+      nav.style.setProperty("--rows", String(this.rows));
+      nav.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+          this.command(e.deltaY > 0 ? "down" : "up");
+        },
+        { passive: false },
+      );
+    }
+    options.items.forEach((item, k) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "home-item";
+      if (item.section) row.style.setProperty("--accent", SECTION_COLOURS[item.section]);
+      if (item.locked) row.classList.add("locked");
+      row.innerHTML = `${icon("chevron", "home-chevron")}${item.num ? `<span class="home-num">${item.num}</span>` : ""}${item.swatch ? '<span class="home-swatch"></span>' : ""}<span class="home-label"></span>${item.detail ? '<span class="home-detail"></span>' : ""}${item.locked ? '<span class="home-tag"></span>' : ""}`;
+      row.querySelector(".home-label")!.textContent = item.label;
+      const swatch = row.querySelector<HTMLElement>(".home-swatch");
+      if (swatch) swatch.style.background = item.swatch!;
+      const detail = row.querySelector(".home-detail");
+      if (detail) detail.textContent = item.detail!;
+      const tag = row.querySelector(".home-tag");
+      if (tag) tag.textContent = ours.soon;
+      row.addEventListener("mouseenter", () => this.setFocus(k));
+      row.addEventListener("click", () => {
+        this.setFocus(k);
+        this.activate();
+      });
+      this.list.append(row);
+      this.rowEls.push(row);
+      if (item.card) this.card.append(item.card);
+    });
+    if (options.card) {
+      options.card.classList.add("shown");
+      this.card.append(options.card);
+    }
+    if (options.items.length > 1) this.prompt(ours.move, "up", "↑ ↓");
+    this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
+    if (options.back) this.prompt(options.strings.HELP_BACK ?? "Back", "back");
+  }
+
+  command(command: MenuCommand): boolean {
+    const n = this.rowEls.length;
+    if (command === "down") this.setFocus((this.focus + 1) % n);
+    else if (command === "up") this.setFocus((this.focus - 1 + n) % n);
+    else if (command === "accept") this.activate();
+    else if (command === "back" && this.options.back) this.options.back();
+    else return false;
+    return true;
+  }
+
+  /** Focuses the item of that name, if there is one. */
+  select(name: string): void {
+    const k = this.options.items.findIndex((i) => i.name === name);
+    if (k >= 0) this.setFocus(k);
+  }
+
+  /** Changes an item's small text at the row's end (it must have been given one). */
+  protected setDetail(index: number, text: string): void {
+    const detail = this.rowEls[index]?.querySelector(".home-detail");
+    if (detail) detail.textContent = text;
+  }
+
+  protected setFocus(index: number): void {
+    this.focus = index;
+    const item = this.options.items[index]!;
+    this.setAccent(item.section ?? this.options.section);
+    if (index < this.top) this.top = index;
+    if (index >= this.top + this.rows) this.top = index - this.rows + 1;
+    this.list.style.translate = `0 calc(${-this.top * ROW_PITCH} * var(--u))`;
+    const nav = this.list.parentElement!;
+    nav.classList.toggle("more-up", this.top > 0);
+    nav.classList.toggle("more-down", this.top + this.rows < this.rowEls.length);
+    this.rowEls.forEach((row, k) => row.classList.toggle("focused", k === index));
+    for (const it of this.options.items) it.card?.classList.toggle("shown", it === item);
+    this.options.focus?.(item, index);
+  }
+
+  protected activate(): void {
+    const item = this.options.items[this.focus]!;
+    if (!item.locked) {
+      this.options.accept(item, this.focus);
+      return;
+    }
+    // A short shake on items the port doesn't have yet.
+    const row = this.rowEls[this.focus]!;
+    row.classList.remove("nope");
+    void row.offsetWidth;
+    row.classList.add("nope");
+  }
+
+  override show(): void {
+    super.show();
+    this.setFocus(this.focus);
+  }
+}
+
+export interface Setting {
+  label: string;
+  /** The values shown, in order. */
+  values: string[];
+  index: number;
+  /** Left out of the screen (e.g. the opponents in a time trial). */
+  hidden?: boolean;
+}
+
+export interface SettingsOptions {
+  title: string;
+  section: Section;
+  settings: Setting[];
+  /** The card, refreshed by `change`. */
+  card: HTMLElement;
+  /**
+   * Rows after the settings that do something when chosen (e.g. "Start race", or open another
+   * screen), each with its own card if given. Confirm on a setting's row calls `accept`.
+   */
+  actions?: SettingsAction[];
+  accept: () => void;
+  back: () => void;
+  /** Called after a value changes, and when the screen shows. */
+  change?: () => void;
+  strings: Strings;
+}
+
+export interface SettingsAction {
+  label: string;
+  run: () => void;
+  card?: HTMLElement;
+}
+
+/** Settings changed with left and right, a card, and change, confirm and back prompts. */
+export class SettingsScreen extends SectionScreen {
+  private readonly rowEls: HTMLElement[] = [];
+  private readonly valueEls: HTMLElement[] = [];
+  private focus = 0;
+
+  constructor(private readonly options: SettingsOptions) {
+    super(options.title, false);
+    this.setAccent(options.section);
+    const ours = ourText();
+    options.settings.forEach((setting, k) => {
+      const row = document.createElement("div");
+      row.className = "home-item home-setting";
+      row.innerHTML = `${icon("chevron", "home-chevron")}<span class="home-label"></span><span class="home-value"><button type="button" class="home-step left" data-by="-1">${icon("chevron")}</button><span></span><button type="button" class="home-step" data-by="1">${icon("chevron")}</button></span>`;
+      row.querySelector(".home-label")!.textContent = setting.label;
+      for (const b of row.querySelectorAll<HTMLButtonElement>(".home-step")) {
+        b.addEventListener("click", () => {
+          this.setFocus(k);
+          this.step(Number(b.dataset.by));
+        });
+      }
+      row.addEventListener("mouseenter", () => this.setFocus(k));
+      this.list.append(row);
+      this.rowEls.push(row);
+      this.valueEls.push(row.querySelector(".home-value > span")!);
+    });
+    for (const action of options.actions ?? []) {
+      const k = this.rowEls.length;
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "home-item home-action";
+      row.innerHTML = `${icon("chevron", "home-chevron")}<span class="home-label"></span>`;
+      row.querySelector(".home-label")!.textContent = action.label;
+      row.addEventListener("mouseenter", () => this.setFocus(k));
+      row.addEventListener("click", () => action.run());
+      this.list.append(row);
+      this.rowEls.push(row);
+      if (action.card) this.card.append(action.card);
+    }
+    this.card.append(options.card);
+    this.prompt(ours.change, "left", "← →");
+    this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
+    this.prompt(options.strings.HELP_BACK ?? "Back", "back");
+  }
+
+  command(command: MenuCommand): boolean {
+    if (command === "left" || command === "right") this.step(command === "left" ? -1 : 1);
+    else if (command === "up" || command === "down") this.move(command === "up" ? -1 : 1);
+    else if (command === "accept") this.activate();
+    else this.options.back();
+    return true;
+  }
+
+  private activate(): void {
+    const action = this.options.actions?.[this.focus - this.options.settings.length];
+    if (action) action.run();
+    else this.options.accept();
+  }
+
+  /** The focused row, skipping hidden settings. */
+  private move(by: number): void {
+    const n = this.rowEls.length;
+    let k = this.focus;
+    for (let i = 0; i < n; i++) {
+      k = (k + by + n) % n;
+      if (!this.rowEls[k]!.hidden) break;
+    }
+    this.setFocus(k);
+  }
+
+  private setFocus(index: number): void {
+    this.focus = index;
+    this.rowEls.forEach((row, k) => row.classList.toggle("focused", k === index));
+    // The focused action's own card, else the screen's.
+    const own = this.options.actions?.[index - this.options.settings.length]?.card;
+    for (const a of this.options.actions ?? []) a.card?.classList.toggle("shown", a.card === own);
+    this.options.card.classList.toggle("shown", !own);
+  }
+
+  private step(by: number): void {
+    const setting = this.options.settings[this.focus];
+    if (!setting) return;
+    const n = setting.values.length;
+    setting.index = (setting.index + by + n) % n;
+    this.update();
+    this.options.change?.();
+  }
+
+  private update(): void {
+    this.options.settings.forEach((s, k) => {
+      this.rowEls[k]!.hidden = Boolean(s.hidden);
+      this.valueEls[k]!.textContent = s.values[s.index] ?? "";
+    });
+  }
+
+  override show(): void {
+    this.update();
+    if (this.rowEls[this.focus]!.hidden) this.move(1);
+    else this.setFocus(this.focus);
+    this.options.change?.();
+    super.show();
+  }
+}
+
+/** The home screen's items: the original's main menu without the ones the port won't have. */
+type HomeItem = "SinglePlayer" | "MultiPlayer" | "Options" | "Replay";
+
+export type HomeActions = Partial<Record<HomeItem, () => void>>;
+
+/**
+ * The home screen: the original's main menu items without the track editor and the tutorial
+ * (not planned for the port) and the PC's quit (a page has nothing to quit to).
+ */
+export function homeScreen(strings: Strings, actions: HomeActions): ListScreen {
+  const text = (id: string) => menuText(`[ID_${id}]`, strings);
+  const ours = ourText();
+  const items: [HomeItem, string, Section, string][] = [
+    ["SinglePlayer", "SINGLE_PLAYER", "player", "flag"],
+    ["MultiPlayer", "MULTI_PLAYER", "player", "flags"],
+    ["Options", "MENU_OPTIONS", "options", "gear"],
+    ["Replay", "MENU_REPLAY", "main", "replay"],
+  ];
+  return new ListScreen({
+    title: text("MAIN_MENU"),
+    section: "main",
+    brand: true,
+    strings,
+    items: items.map(([name, id, section, art], k) => {
+      const locked = !actions[name];
+      return {
+        name,
+        label: text(id),
+        num: `0${k + 1}`,
+        section,
+        locked,
+        card: makeCard(art, text(id), locked ? `${ours.soon} · ${ours[name]}` : ours[name]),
+      };
+    }),
+    accept: (item) => actions[item.name as HomeItem]?.(),
+  });
+}
+
+/** Where the page reopens after a language change (its texts are read once, at the start). */
+const REOPEN_KEY = "speed-r.reopen";
+
+/** Whether the page was reloaded from the options screen; clears the note. */
+export function reopenOptions(): boolean {
+  const reopen = sessionStorage.getItem(REOPEN_KEY) === "options";
+  sessionStorage.removeItem(REOPEN_KEY);
+  return reopen;
+}
+
+/**
+ * The options screen (ours; the original's options aren't used): the language and the controls.
+ * Left and right choose the language, confirm applies it (the page reloads in the new language
+ * and comes back here), back leaves without changing it. The controls row opens their screen.
+ */
+export function optionsScreen(
+  strings: Strings,
+  back: () => void,
+  openControls: () => void,
+): SettingsScreen {
+  const ours = ourText();
+  const card = makeCard("globe", "", ours.Language);
+  const title = card.querySelector(".home-card-title")!;
+  const language: Setting = {
+    label: strings.OPTIONS_LANGUAGE ?? "Language",
+    values: LANGUAGES.map((l) => l.name),
+    index: 0,
+  };
+  const current = () => LANGUAGES.findIndex((l) => l.file === currentLanguage());
+  const screen = new SettingsScreen({
+    title: menuText("[ID_MENU_OPTIONS]", strings),
+    section: "options",
+    settings: [language],
+    card,
+    actions: [
+      {
+        label: strings.OPTIONS_CONTROLS ?? "Controls",
+        run: openControls,
+        card: makeCard("gamepad", strings.OPTIONS_CONTROLS ?? "Controls", ours.Controls),
+      },
+    ],
+    strings,
+    change: () => (title.textContent = language.values[language.index]!),
+    accept: () => {
+      const choice: Language = LANGUAGES[language.index]!.file;
+      if (choice === currentLanguage()) return;
+      setLanguage(choice);
+      sessionStorage.setItem(REOPEN_KEY, "options");
+      location.reload();
+    },
+    back: () => {
+      // A choice left without confirming is dropped.
+      language.index = current();
+      back();
+    },
+  });
+  language.index = current();
+  return screen;
+}

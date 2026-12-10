@@ -107,7 +107,11 @@ import {
   type VehicleControls,
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
-import { FrontMenu, loadStrings } from "./front-menu.ts";
+import { FrontMenu, currentLanguage, loadStrings, type MenuScreen } from "./front-menu.ts";
+import { ControlsScreen } from "./controls-screen.ts";
+import { MenuMusic } from "./menu-music.ts";
+import { homeScreen, optionsScreen, reopenOptions } from "./menu-screens.ts";
+import { singlePlayerScreens } from "./single-player.ts";
 import { OriginalHud, type SplitRow } from "./original-hud.ts";
 import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "./car-effects.ts";
 import { padMeshes } from "./pad-meshes.ts";
@@ -304,8 +308,11 @@ async function loadCatalogue(): Promise<void> {
       code: string;
       vehicleModel: string;
       ratings: number[];
+      team: string;
+      color: number[];
     }[];
   }>("game/vehicles.json");
+  for (const v of registry.vehicles) carLooks.set(v.id, { team: v.team, color: v.color });
   cars = registry.vehicles.flatMap((v) => {
     const model = findCarModel(paths, v.vehicleModel);
     const settings = `game/vehicle_settings_${v.id}.xml`;
@@ -556,6 +563,7 @@ async function start(setup: Setup): Promise<void> {
   endScreen?.hide();
   document.body.dataset.ready = "false";
   menu.hidden = true;
+  menuMusic?.stop();
   stop();
   const track = tracks.find((t) => t.dir === setup.track)!;
   const car = cars.find((c) => c.id === setup.car)!;
@@ -943,6 +951,8 @@ function glyph(action: Action, family: ControllerFamily): string {
 }
 
 let promptFamily: ControllerFamily | undefined;
+/** The family of the last pad used, for the controls screen's button names. */
+let padFamily: ControllerFamily = "xbox";
 function renderPrompts(family: ControllerFamily): void {
   if (family === promptFamily) return;
   promptFamily = family;
@@ -1109,6 +1119,7 @@ function frameUpdate(now: number): void {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   const frame = input.poll();
+  if (frame.family !== "keyboard") padFamily = frame.family;
   renderPrompts(frame.family);
 
   if (session) {
@@ -1456,9 +1467,8 @@ function chatter(session: Session): void {
   }
   if (!speechLines) {
     speechLines = {};
-    const spanish = navigator.languages.some((l) => l.toLowerCase().startsWith("es"));
     void json<Record<string, string>>(
-      `ui/language/speech_strings_${spanish ? "spanishamerican" : "american"}.strings.json`,
+      `ui/language/speech_strings_${currentLanguage()}.strings.json`,
     )
       .then((t) => (speechLines = t))
       .catch(() => {});
@@ -1661,16 +1671,17 @@ function ordinal(n: number): string {
   return `${n}${suffix}`;
 }
 
-// --- The original's main menu ------------------------------------------------------------------
+// --- The menus ---------------------------------------------------------------------------------
 
 /**
- * The original's screens the port has: the main menu and the single player menu. `frontMenu` is
- * the one the race setup goes back to; unset with older extractions (no menu data: the setup stays).
+ * Our menu screens (menu-screens.ts, single-player.ts). `frontMenu` is the screen the old setup
+ * form goes back to (shown only when a track fails to load); unset with older extractions (no
+ * menu data: the form stays).
  */
-let frontMenu: FrontMenu | undefined;
-const screens: FrontMenu[] = [];
-/** The original's main menu, where quitting a race returns. */
-let mainScreen: FrontMenu | undefined;
+let frontMenu: MenuScreen | undefined;
+const screens: MenuScreen[] = [];
+/** Our home screen, where quitting a race returns. */
+let mainScreen: MenuScreen | undefined;
 /**
  * The original's pause menu, drawn over the race instead of ours. It has no back action: the
  * pause button closes it, as in the original (and Escape is that button on the keyboard).
@@ -1680,7 +1691,11 @@ let pauseScreen: FrontMenu | undefined;
 let raceSummary: RaceSummary | undefined;
 let endScreen: FrontMenu | undefined;
 
-function showScreen(screen: FrontMenu): void {
+/** The menus' music, when the operator has a playlist (music/README.md). */
+let menuMusic: MenuMusic | undefined;
+
+function showScreen(screen: MenuScreen): void {
+  menuMusic?.play();
   for (const s of screens) s.hide();
   // The race's own screens too (placings, end menu, pause), so none stays over the menus.
   raceSummary?.hide();
@@ -1690,116 +1705,70 @@ function showScreen(screen: FrontMenu): void {
   screen.show();
 }
 
-/** The race setup, from the single player menu (`opponents` 0 for the time trial). */
-function openSetup(opponents?: number): void {
-  for (const s of screens) s.hide();
-  const select = $<HTMLSelectElement>("opponents");
-  const byDefault = [...select.options].find((o) => o.defaultSelected)?.value ?? select.value;
-  select.value = opponents === undefined ? byDefault : String(opponents);
-  menu.hidden = false;
-}
+/** The registry's colour and team for the car screen (vehicles.json). */
+const carLooks = new Map<string, { team: string; color: number[] }>();
+const layouts = new Map<string, Promise<TrackLayout>>();
 
 async function openFrontMenu(): Promise<void> {
-  // The chain of a single race: main → single player → speed → character → track → track type
-  // → our race setup
-  // (laps, opponents), with the class, car, track and layout already picked.
-  let main: FrontMenu, single: FrontMenu, speed: FrontMenu, character: FrontMenu;
-  let trackEnv: FrontMenu, trackType: FrontMenu;
-  let timeTrial = false;
-  let chosen: TrackEntry | undefined;
-  const byId = (id: string) => tracks.find((t) => t.dir === id.toLowerCase());
+  let main: MenuScreen, options: MenuScreen, controls: MenuScreen;
+  let single: { first: MenuScreen; all: MenuScreen[] };
+  const music = MenuMusic.load();
   try {
     const strings = await loadStrings(assets);
-    const typeText = (item: string) => {
-      const length = /^(Short|Medium|Long)/.exec(item)?.[1]?.toUpperCase();
-      return length ? (strings[length] ?? length) : "";
-    };
-    const pickType = (layout: string) => () => {
-      $<HTMLSelectElement>("track").value = chosen!.dir;
-      $<HTMLSelectElement>("layout").value = layout;
-      openSetup(timeTrial ? 0 : undefined);
-    };
-    trackType = await FrontMenu.create(
-      assets,
-      "pregame_track_type_selection_4x3",
-      // Forward racing only (docs/gameplay/race-flow.md): the reverse types stay grey.
-      {
-        ShortForward: pickType("short"),
-        MediumForward: pickType("medium"),
-        LongForward: pickType("long"),
+    const initial = readSetup();
+    single = singlePlayerScreens({
+      strings,
+      cars: cars.map((c) => ({
+        ...c,
+        team: carLooks.get(c.id)?.team ?? "",
+        color: carLooks.get(c.id)?.color ?? [1, 1, 1],
+      })),
+      tracks,
+      initial,
+      loadModel,
+      loadLayout: (dir) => {
+        let layout = layouts.get(dir);
+        if (!layout) {
+          layout = json<TrackLayout>(`tracks/${dir}/layout.json`);
+          layouts.set(dir, layout);
+        }
+        return layout;
       },
-      {
-        back: () => showScreen(trackEnv),
-        labels: (item) => ({
-          TrackEnvironmentName: chosen?.name ?? "",
-          TrackTypeName: typeText(item),
-        }),
+      show: showScreen,
+      home: () => showScreen(main),
+      start: (choice) => {
+        for (const s of screens) s.hide();
+        $<HTMLSelectElement>("track").value = choice.track;
+        $<HTMLSelectElement>("layout").value = choice.layout;
+        $<HTMLSelectElement>("car").value = choice.car;
+        $<HTMLSelectElement>("class").value = String(choice.carClass);
+        $<HTMLSelectElement>("laps").value = String(choice.laps);
+        $<HTMLSelectElement>("opponents").value = String(choice.opponents);
+        void start(readSetup());
       },
-    );
-    const trackActions: Record<string, () => void> = {};
-    for (const id of ["T01", "T02", "T03", "T04", "T05", "T06"]) {
-      if (!byId(id)) continue;
-      trackActions[id] = () => {
-        chosen = byId(id);
-        showScreen(trackType);
-      };
-    }
-    trackEnv = await FrontMenu.create(assets, "pregame_track_env_selection_4x3", trackActions, {
-      back: () => showScreen(character),
-      labels: (item) => ({ TrackEnvironmentName: byId(item)?.name ?? "" }),
     });
-    // The character (car): the carousel's items are the vehicle ids.
-    const carActions: Record<string, () => void> = {};
-    for (const car of cars) {
-      carActions[car.id] = () => {
-        $<HTMLSelectElement>("car").value = car.id;
-        showScreen(trackEnv);
-      };
-    }
-    character = await FrontMenu.create(assets, "pregame_character_selection_4x3", carActions, {
-      back: () => showScreen(speed),
-      labels: (item) => ({ CharacterName: cars.find((c) => c.id === item)?.name ?? "" }),
-      // The ratings in the order of the bars (speed, acceleration, handling, strength):
-      // deduced from their count and order, not read from the executable.
-      meters: (item) => cars.find((c) => c.id === item)?.ratings ?? [],
+    main = homeScreen(strings, {
+      SinglePlayer: () => showScreen(single.first),
+      Options: () => showScreen(options),
     });
-    // The speed class.
-    const classAction = (c: string) => () => {
-      $<HTMLSelectElement>("class").value = c;
-      showScreen(character);
-    };
-    speed = await FrontMenu.create(
-      assets,
-      "pregame_speed_selection",
-      {
-        SpeedClass1: classAction("1"),
-        SpeedClass2: classAction("2"),
-        SpeedClass3: classAction("3"),
-        SpeedClass4: classAction("4"),
-      },
-      { back: () => showScreen(single) },
+    options = optionsScreen(
+      strings,
+      () => showScreen(main),
+      () => showScreen(controls),
     );
-    single = await FrontMenu.create(
-      assets,
-      "single_player_menu",
-      {
-        SingleRace: () => {
-          timeTrial = false;
-          showScreen(speed);
-        },
-        TimeTrial: () => {
-          timeTrial = true;
-          showScreen(speed);
-        },
+    controls = new ControlsScreen({
+      strings,
+      input,
+      padFamily: () => padFamily,
+      changed: () => {
+        saveBindings();
+        promptFamily = undefined;
       },
-      { back: () => showScreen(main) },
-    );
-    main = await FrontMenu.create(assets, "main_menu", {
-      SinglePlayer: () => showScreen(single),
-      Options: openControls,
+      back: () => showScreen(options),
     });
-    screens.push(main, single, speed, character, trackEnv, trackType);
+    screens.push(main, options, controls, ...single.all);
     mainScreen = main;
+    frontMenu = single.all.at(-1);
     // Championship and editor items only apply to modes the port doesn't have.
     pauseScreen = await FrontMenu.create(
       assets,
@@ -1821,18 +1790,21 @@ async function openFrontMenu(): Promise<void> {
       endScreen!.show();
     });
     document.body.append(endScreen.element, raceSummary.element);
-    frontMenu = trackType;
   } catch {
     return;
   }
   document.body.append(...screens.map((s) => s.element));
-  // `#front=<screen>` opens one of them (for screenshots): single, speed, car, track, type,
-  // pause (over the main menu), summary (sample rows), end (the race end menu).
+  menuMusic = await music;
+  if (menuMusic) document.body.append(menuMusic.element);
+  // `#front=<screen>` opens one of them (for screenshots): options, controls, single, speed, car,
+  // track, route, race; pause (over the home), summary (sample rows), end (the race end menu).
   const first = new URLSearchParams(location.hash.slice(1)).get("front");
-  if (first === "type") chosen = tracks[0];
-  const start =
-    { single, speed, car: character, track: trackEnv, type: trackType }[first ?? ""] ?? main;
-  showScreen(start);
+  const [mode, speed, car, track, route, race] = single.all;
+  // After a language change the page comes back to the options.
+  const opening = reopenOptions()
+    ? options
+    : ({ options, controls, single: mode, speed, car, track, route, race }[first ?? ""] ?? main);
+  showScreen(opening!);
   if (first === "pause") pauseScreen?.show();
   if (first === "end") endScreen?.show();
   if (first === "summary") {
