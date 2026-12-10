@@ -111,6 +111,12 @@ With the disc's order, entry 7 is the `Thunderhead` theme, so a Skorost race can
 
 Ours: the position starts before the first entry, so a race's first track is its theme's first entry; the music option is at its maximum (no options menu yet); tracks are streamed through a media element and fade out over the event's fade-out time (0.5 s) when the race ends.
 
+## Speech
+
+What's known from the data, not the executable: the project has one speech event, `Speech/Speech` (category `speech`, 2D, at most two playing), whose sound definition has a single programmer wave, so the game hands FMOD the sample when it plays it. Each line's text in `ui/language/speech_strings_*` and its recording in the speech bank share a name: the driver's code, the event and the number, with the text's underscores and zero padding and the sample's capitals left out (`SP_OTSPLAY_03`, `SPOTsPlay3.wav`). Every line of the events ours uses has its recording.
+
+Ours (`packages/game/src/speech.ts`, `GameAudio.playProgrammer`): a line plays its recording through that event, and its text shows for as long as it's spoken. When the lines are said is ours too, apart from the overtaking lines' 20 s of race time ([race-rules.md](race-rules.md)); the speech manager isn't read.
+
 ## Not the engine's update
 
 `0x003c07c0`, which a first automated summary took for the live engine update, belongs to the **replay** player: it drains a replay's queued car states (it logs `replay dead time`) and restarts the sounds when playback starts. The live path is `0x004bd420` above.
@@ -132,4 +138,4 @@ Ours: the loops start at random points so the layers don't restart together, par
 - What sets the per-car flag `+0x4b2` bit 0 (the AI's engine updates, impacts, skid and scrape all need it), and what bit 1 of `+0x4b0` is (it silences car-to-car impacts).
 - The envelope kinds other than volume (20, 21) and the curve kinds; check against the linked FMOD code.
 - The music playlist's starting position; the slow-motion dip in the music (`0x004d89c0`, unchecked: down to 0.25); the zone mode (`0x00438070`, the `Zone` subgroup's tracks).
-- Speech and menu sounds: not read yet. When the world effect that plays `Game/Explosion_001` is triggered.
+- The speech manager (which line, when, the allies' and rivals' lines) and the menu sounds: not read yet. When the world effect that plays `Game/Explosion_001` is triggered.

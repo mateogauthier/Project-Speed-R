@@ -338,7 +338,7 @@ export class RaceHud {
   }
 
   /** A rival's line, with its portrait (`portrait_<vehicle id>`) and the driver's name. */
-  say(vehicleId: string, driver: string, text: string): void {
+  say(vehicleId: string, driver: string, text: string, ms = SPEECH_MS): void {
     this.setFace(this.q.speechFace!, `portrait_${vehicleId}`, "");
     this.set("speechName", driver);
     this.set("speechText", text);
@@ -347,7 +347,7 @@ export class RaceHud {
     void box.offsetWidth;
     box.classList.add("shown");
     clearTimeout(this.speechTimer);
-    this.speechTimer = window.setTimeout(() => box.classList.remove("shown"), SPEECH_MS);
+    this.speechTimer = window.setTimeout(() => box.classList.remove("shown"), ms);
   }
 
   /** Shows only the start lights (the `originalhud` flag draws the original's HUD instead). */

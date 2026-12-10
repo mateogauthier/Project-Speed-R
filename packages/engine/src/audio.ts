@@ -163,7 +163,11 @@ export class GameAudio {
   private sample(soundDef: number, index = 0): Promise<AudioBuffer> | undefined {
     const wave = this.project.soundDefs[soundDef]?.waves[index];
     const asset = wave && "asset" in wave ? wave.asset : undefined;
-    if (!asset) return undefined;
+    return asset ? this.decoded(asset) : undefined;
+  }
+
+  /** An extracted sample, decoded once. */
+  private decoded(asset: string): Promise<AudioBuffer> {
     let buffer = this.buffers.get(asset);
     if (!buffer) {
       buffer = this.assets.read(asset).then((bytes) => this.context.decodeAudioData(bytes));
@@ -213,6 +217,33 @@ export class GameAudio {
     } finally {
       this.playing.set(event.path, (this.playing.get(event.path) ?? 1) - 1);
     }
+  }
+
+  /**
+   * Plays an event whose sound the game picks when it plays it (a programmer sound: FMOD asks the
+   * game for the sample, as for `Speech/Speech`), once, with the extracted sample `asset`. Nothing
+   * plays when the event already has its most playbacks. Resolves with the sample's length (s),
+   * or 0 when nothing played, as soon as it starts.
+   */
+  async playProgrammer(name: string, asset: string): Promise<number> {
+    const event = this.event(name);
+    if (!event) return 0;
+    const count = this.playing.get(event.path) ?? 0;
+    if (count >= Math.max(1, event.maxPlaybacks)) return 0;
+    this.playing.set(event.path, count + 1);
+    let buffer: AudioBuffer;
+    try {
+      buffer = await this.decoded(asset);
+    } catch {
+      this.playing.set(event.path, (this.playing.get(event.path) ?? 1) - 1);
+      return 0;
+    }
+    const def = event.kind === "simple" ? this.project.soundDefs[event.soundDef ?? -1] : undefined;
+    const template = def ? this.project.templates[def.template] : undefined;
+    void new EventVoice(this, event, template?.volume ?? 1)
+      .playOnce(buffer)
+      .finally(() => this.playing.set(event.path, (this.playing.get(event.path) ?? 1) - 1));
+    return buffer.duration;
   }
 
   /**
