@@ -26,6 +26,23 @@ const DEFAULT_ROWS = 5;
 
 export type MenuCommand = "up" | "down" | "left" | "right" | "accept" | "back";
 
+/** A front-end screen the keyboard and gamepad drive (the original's, or ours like the home). */
+export interface MenuScreen {
+  readonly element: HTMLElement;
+  /** One menu command; false if the screen has no use for it. */
+  command(command: MenuCommand): boolean;
+  show(): void;
+  hide(): void;
+}
+
+/** The screens built so far; the gamepad drives the one shown. */
+const menuScreens: MenuScreen[] = [];
+
+export function addMenuScreen(screen: MenuScreen): void {
+  menuScreens.push(screen);
+  startPadPolling();
+}
+
 const KEYS: Record<string, MenuCommand> = {
   ArrowUp: "up",
   ArrowDown: "down",
@@ -120,7 +137,7 @@ function startPadPolling(): void {
         fire = true;
       }
       if (!fire) continue;
-      const shown = FrontMenu.all.find((m) => !m.element.hidden);
+      const shown = menuScreens.find((m) => !m.element.hidden);
       if (shown) shown.command(command);
       else window.dispatchEvent(new CustomEvent("front-pad", { detail: command }));
     }
@@ -162,16 +179,65 @@ export async function json<T>(assets: AssetSource, path: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(await assets.read(path))) as T;
 }
 
-/** The language's string table: Latin American Spanish for Spanish browsers, else American. */
-export async function loadStrings(assets: AssetSource): Promise<Strings> {
-  const spanish = navigator.languages.some((l) => l.toLowerCase().startsWith("es"));
-  return json<Strings>(
-    assets,
-    `ui/language/${spanish ? "spanishamerican" : "american"}.strings.json`,
-  );
+/**
+ * The original's languages: its string tables (ui/language/<file>.strings.json, and
+ * speech_strings_<file> for the rivals' lines), each named in its own language (ours).
+ */
+export const LANGUAGES = [
+  { file: "american", name: "English (US)" },
+  { file: "english", name: "English (UK)" },
+  { file: "spanishamerican", name: "Español (Latinoamérica)" },
+  { file: "spanish", name: "Español (España)" },
+  { file: "french", name: "Français" },
+  { file: "frenchcanadian", name: "Français (Canada)" },
+  { file: "german", name: "Deutsch" },
+  { file: "italian", name: "Italiano" },
+  { file: "dutch", name: "Nederlands" },
+  { file: "portuguese", name: "Português" },
+] as const;
+
+export type Language = (typeof LANGUAGES)[number]["file"];
+
+const LANGUAGE_KEY = "speed-r.language";
+
+/**
+ * The language chosen in the options, else one for the browser's (ours): its first language the
+ * game has, Latin American Spanish for any Spanish, else American English.
+ */
+export function currentLanguage(): Language {
+  const saved = localStorage.getItem(LANGUAGE_KEY);
+  const known = LANGUAGES.find((l) => l.file === saved);
+  if (known) return known.file;
+  const browser: Record<string, Language> = {
+    "en-gb": "english",
+    "es-es": "spanish",
+    "fr-ca": "frenchcanadian",
+    en: "american",
+    es: "spanishamerican",
+    fr: "french",
+    de: "german",
+    it: "italian",
+    nl: "dutch",
+    pt: "portuguese",
+  };
+  for (const l of navigator.languages) {
+    const tag = l.toLowerCase();
+    const match = browser[tag] ?? browser[tag.split("-")[0]!];
+    if (match) return match;
+  }
+  return "american";
 }
 
-export class FrontMenu {
+export function setLanguage(language: Language): void {
+  localStorage.setItem(LANGUAGE_KEY, language);
+}
+
+/** The current language's string table. */
+export async function loadStrings(assets: AssetSource): Promise<Strings> {
+  return json<Strings>(assets, `ui/language/${currentLanguage()}.strings.json`);
+}
+
+export class FrontMenu implements MenuScreen {
   readonly element: HTMLDivElement;
   private items: {
     name: string;
@@ -373,19 +439,20 @@ export class FrontMenu {
     this.setFocus(0);
     this.fit();
     window.addEventListener("resize", () => this.fit());
-    window.addEventListener("keydown", (e) => {
-      // A key another screen already used (e.g. the Enter that opened this one) isn't ours.
-      if (this.element.hidden || e.defaultPrevented) return;
-      const command = KEYS[e.key];
-      if (command) setMenuFamily("keyboard");
-      if (command && this.command(command)) e.preventDefault();
-    });
-    FrontMenu.all.push(this);
-    startPadPolling();
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        // A key another screen already used (e.g. the Enter that opened this one) isn't ours.
+        if (this.element.hidden || e.defaultPrevented) return;
+        const command = KEYS[e.key];
+        if (command) setMenuFamily("keyboard");
+        if (command && this.command(command)) e.preventDefault();
+        // Capture: before the driving controls, which mark the keys they're bound to as used.
+      },
+      true,
+    );
+    addMenuScreen(this);
   }
-
-  /** The screens built so far; the gamepad drives the one shown. */
-  static readonly all: FrontMenu[] = [];
 
   /** One menu command from the keyboard or a gamepad; false if this screen has no use for it. */
   command(command: MenuCommand): boolean {
