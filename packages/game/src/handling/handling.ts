@@ -61,6 +61,7 @@ import {
 } from "./forces.ts";
 import { jumpForces, jumpProgress, jumpStartOrEnd } from "./jump.ts";
 import type { HandlingSettings } from "./settings.ts";
+import { recordSparks } from "./sparks.ts";
 import {
   type CarfuTargets,
   createHandlingState,
@@ -174,6 +175,8 @@ export class Handling {
     // `edgeCaught` (`+0x4a9`) isn't cleared here: only the edge catch writes it, so curvature
     // following reads the value from the last tick the catch ran.
 
+    // The sparks come first (`0x004e1350`), from the last tick's wheels and the step's contacts.
+    recordSparks(this, contacts, dt);
     this.readTrack(track);
     // The look-ahead comes before the wheels, as in `0x004dc7d0`: its release pushes with the
     // previous tick's side flag, and the turn side uses the previous tick's `+0x298`.

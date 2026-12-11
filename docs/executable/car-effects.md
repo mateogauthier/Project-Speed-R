@@ -1,6 +1,8 @@
 # Car effects
 
-The cars' engine trails and the player's speed lines. **Read statically (2026-12-09); not confirmed in PCSX2.** Implemented in `apps/web/src/car-effects.ts`; the textures are the texture-only NIFs in `game/fx/`, which the extractor writes as PNG, and the exhaust outlets come from the car models (`packages/extractor/src/engine-trail.ts`, written as `<model>.trail.json`).
+The cars' engine trails, the player's speed lines, the sparks, the tyre trails and the wreck's explosion. **Read statically (engine trail and speed lines 2026-12-09, the rest 2026-12-11); not confirmed in PCSX2.** Implemented in `apps/web/src/car-effects.ts`, `sparks.ts`, `tyre-trails.ts` and `explosion.ts`, on the rules in `packages/game/src/handling/sparks.ts`, `tyre-trails.ts` and `explosions.ts` and the particles in `packages/engine/src/particles.ts`. The textures are the texture-only NIFs in `game/fx/`, which the extractor writes as PNG; the exhaust outlets and the wheel locators come from the car models (`packages/extractor/src/engine-trail.ts`, written as `<model>.trail.json` and `<model>.wheels.json`).
+
+The world's effects belong to one manager (`sr_world_effects`, loaded by `0x004f7d00`): sparks (its `+4`, `0x00456e80`), debris (`+8`), the tyre-trail textures (`+0x24`), the water splash (`+0x28`) and the explosion (`+0x2c`, `0x004cfd20`).
 
 ## Engine trail
 
@@ -25,7 +27,48 @@ Built by `0x00458300`, updated by `0x00457010`. One per racer, shown only for th
 - **Texture** `speedlines_0`, repeated 4 times along; its V offset moves by 4 · speed · dt / 60 each frame and its U offset is random each frame. Additive (source alpha, one), no depth write, two-sided.
 - **When**: a boost level above 0 (or an unidentified car flag) at a speed of 40 or more, not wrecked. On or off, no fade.
 
+## Sparks
+
+Two sources, both read by `0x004e1350` at the start of each car's tick (before the handling's own, so on the last tick's wheel flags and the last physics step's contacts), and both handed to the world's sparks (`0x00455170`):
+
+- **Body contacts.** Each contact of the car's shapes: when fewer than two wheels are on the ground, or the car moves into the surface (velocity · normal) faster than 5. The sparks start at the contact point moved on by one tick of the velocity's part along the surface, are thrown along that part, at full strength. A human's car hitting faster than 6.5 also rumbles the pad.
+- **Wheels in the grind strip.** Each wheel in the strip ([road-edges.md](road-edges.md)) that's on the ground with a hit within 1000: from the point under the wheel (its downforce point moved down its ray's length, in the body's frame), thrown along the car's velocity, with strength speed / `max_speed` (at most 1).
+
+The sparks themselves: only within 200 of the camera; 36 · strength of them (whole numbers) from a pool of 350; direction the given velocity plus 2.5 up, normalised; speed 0.6 of the velocity's length, varied by 0.4 of it; spread 0.0157 rad. Emitter radius 0.05, size 0.04 (± 0.028), life 0.25 (± 0.25). Over their life they grow in and fade out over 0.15 s, fall (gravity 2 along the world's down, the opposite of the smoke's axis), and turn from white (1, 1, 1, 1) to orange (1, 0.7, 0, 0.8) at 0.6 of it and to transparent orange at the end. Drawn as one thin triangle each along the motion, alpha-blended, untextured.
+
+Ours: the streak's length (0.02 s of travel) and the rumble.
+
+## Tyre trails
+
+A per-car object (`+0x1b4`, `0x004eae10`), set up from the model's `WHEEL_LOCATORS` (`0x004e9910`: `front_left`, `front_right`, `back_left`, `back_right`, the order of the table at `0x00577f30`) and the world's `tyre_trail_textures` (`0x004e9e80`); updated by `0x004e89b0`, whose points `0x004e92f0` writes. The cheat `cheat_monsta_trucks` turns them off.
+
+- **Points.** 8, the newest first; a new one every 0.01 s. Each holds the car's model frame, a texture U, a texture row and one flag per wheel. U grows by 0.3 · the distance moved · clamp(1 − 2 · speed / `max_speed`, 0.6, 1); once the newest U passes 1, every point's U drops by its whole part.
+- **Row** (the picture has three, from the top: water, flames, grey dust): water when a wheel is in water; flames with a boost level 1 to 3, the zone (level 4), any speed-up running (`+0x4e4`) or a hyperspin (`+0x4a1`); dust otherwise.
+- **Flag** for a wheel: it's on the ground and the car slides (outside the zone), boosts (levels 1 to 4) or has a speed-up running; otherwise only when that wheel is in water.
+- **Ribbon** per wheel, through the points: with the age share f = k / (n − 1) for the rear wheels and k / (n − 1 − 0.3 n) for the front ones (point k of n), the bottom edge is the locator in the point's frame and the top edge the locator moved by (±0.35 · f, rise · f, 0) in it (− for the left wheels, rise 2 at the front and 3 at the rear). Alpha 1 − f (kept in [0, 1]) where the point's flag is set, else 0. V is 0.34 · row at the top and 0.3333 · (row + 1) at the bottom; U is the point's. Alpha-blended with an alpha test and no depth write.
+- Wheels in water also ask for the world's splash.
+
+Ours: no water (we have no water flags per wheel), and at most one new point a frame.
+
+## The explosion
+
+**When.** Every wreck (driver state 0, whatever its cause, `0x004b9630` case 0; a destroyed driver reaches it from state 4's countdown through `0x004b8db0`) shows the model's `GEO_DEATH` and hides `GEO` and `GEO_REFLECTION`, starts the wreck countdown, rumbles a human's pad, and takes the world's one explosion (`0x004f78e0`, a pool of one) to set it off (`0x004ca2a0`). It goes off only if its ribbon and theme particles are all gone and 1.5 s have passed since the last, so a second car wrecked meanwhile doesn't explode. The respawn (`0x004bdd00`) gives it back and the car its model.
+
+**Going off** (the table at `0x005ea2c0`: update `0x004cda10`, explode `0x004ca2a0`, reset `0x004ce0b0`):
+
+- the sound `Game/Explosion_001` at the car;
+- the **flash**: `explosion_flash_0` on a camera-facing quad of half-size 10 (`0x004cb680`), at the car, scaled 2.5; over 0.45 s its colour and scale fade to nothing (1 − t / 0.45), then it's hidden;
+- the **cartoon smoke** (`explosion_cartoon_smoke`; `0x004ca830` with 400 particles): four bursts of a fifth each (80) along random directions of the upper half (x and z from −1 to 1, y from 0 to 1), each twice as fast (speed and its variation), in a cone of π/2 · 0.025, a size and its variation 0.6 times the emitter's; then two fifths (160) with the emitter's own settings. The emitter: radius 0.5, speed 40 (± 180), spread π/2 · 0.8, size 0.35 (± 2), life 1 (± 0.9). Over their life the particles turn from orange (1, 0.536, 0, 0.7) to grey (0.75, 0.75, 0.66, 0.7) at a quarter and to nothing at the end, grow in over 0.01 s and fade out over 0.1 s, rise (gravity 2.5 along the effects' up axis), spin (0.5 ± 0.4) and slow under a drag the explosion sets to 10 (2 otherwise). Alpha-blended;
+- 150 **ribbons** (`explosion_ribbons`; emitter radius 0.1, speed 70 ± 180, size 0.25);
+- the **debris** (`0x003f64d0`, as the obstacles' hull pieces, [track-loading.md](track-loading.md#obstacles)): direction and speed from (vx, |3 vy|, vz), or (0, 3, 0) for a car at rest, at least 30; `GEO_DEBRIS` four times with spread 0.6 and `GEO_HULL_PIECES` once with spread 1, each piece living 1.25 s;
+- for a human, a camera effect (`0x004c3800` with 0.2 and 0.5), and the camera's own wreck states (`DestroyedTest`, `ExplosionIminent`, [camera.md](camera.md)).
+
+The update also throws a stream of smoke behind a car in some car-fu and bar states (velocity-directed, 120 a second with chance 0.75 a frame); it isn't reached in a single race.
+
+Ours: the ribbons' life, colours and spread and the plain burst's direction (straight up) aren't read; the flash is alpha-blended; the hull pieces fall under 9.81 without turning. Not done: the theme particles (`explosion_theme_money`, `level_explosion_theme_default`), the camera effects and the rumble. The PS2 models have `GEO_DEATH` and `GEO_HULL_PIECES` but no `GEO_DEBRIS`; the Wii models' `GEO_DEBRIS` is in their undecoded display lists.
+
 ## Not done
 
 - The track's light coronas (`0x003f2850`, `0x003f21d0`: pairs 1.1 m inside each edge and 0.7 m up, every 20 m of the lane splines, 3 m additive billboards with `corona_texture_1`, up to 90 within 250 m): what enables them isn't found.
 - The sun's lens flare (`0x00431660`: 8 screen quads along the line through the screen's centre with `flare0`–`flare4`): it needs a `sun_disc` node, which no PS2 track has.
+- The water splash (`0x004f17d0`, from wheels in water and the tyre trails): we have no water flags.

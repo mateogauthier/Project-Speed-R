@@ -17,6 +17,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import {
   ACTIONS,
+  applyHiddenNodes,
   applyMaterialExtras,
   ChaseCamera,
   defaultBindings,
@@ -68,6 +69,7 @@ import {
   SHUNT_EVENT,
   SPEEDUP_EVENT,
   OBSTACLE_EVENT,
+  EXPLOSION_EVENT,
   obstacleItems,
   TrackObstacles,
   EngineSound,
@@ -130,6 +132,9 @@ import { OriginalHud, type SplitRow } from "./original-hud.ts";
 import { RaceHud } from "./race-hud.ts";
 import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "./car-effects.ts";
 import { ObstacleMeshes } from "./obstacle-meshes.ts";
+import { Explosions } from "./explosion.ts";
+import { Sparks } from "./sparks.ts";
+import { TyreTrails, type WheelLocators } from "./tyre-trails.ts";
 import { padMeshes } from "./pad-meshes.ts";
 import { hideRoadBlockers } from "./road-blockers.ts";
 import { PlacingsScreen, endMenuScreen, type PlacingRow } from "./race-end.ts";
@@ -237,6 +242,7 @@ async function loadModel(path: string): Promise<THREE.Group> {
   const gltf = await new Promise<GLTF>((ok, fail) => loader.parse(data, "", ok, fail));
   gltf.scene.name = path;
   await applyMaterialExtras(gltf);
+  applyHiddenNodes(gltf.scene);
   return gltf.scene;
 }
 
@@ -442,6 +448,9 @@ interface Car {
   scan?: THREE.Points;
   /** The engine trail (car-effects.ts), when the model has exhaust outlets. */
   trail?: EngineTrail;
+  /** The tyre trails (tyre-trails.ts), when the model has wheel locators, and the respawns seen. */
+  tyres?: TyreTrails;
+  tyreRespawns?: number;
   /** The original's engine sound for this car, and its playing event once loaded. */
   engine: EngineSound;
   engineVoice?: EventVoice | null;
@@ -495,6 +504,9 @@ interface Session {
   vehicle: Vehicle;
   /** The track's obstacles as drawn, and their flying hull pieces. */
   obstacles: ObstacleMeshes | null;
+  /** The wrecks' explosion and the cars' sparks (explosion.ts, sparks.ts). */
+  explosions: Explosions;
+  sparks: Sparks;
   /** Every car, the player's first. */
   cars: Car[];
   world: THREE.Group;
@@ -846,6 +858,33 @@ async function start(setup: Setup): Promise<void> {
     );
     const speedLines = new SpeedLines(fx);
     world.add(speedLines.mesh);
+    // The tyre trails from each model's wheel locators, the sparks and the wrecks' explosion.
+    const tyreTexture = (await assetTexture("game/fx/tyre_trail_textures.png")) ?? null;
+    await Promise.all(
+      carList.map(async (c, k) => {
+        const modelPath = k === 0 ? car.model : opponents[k - 1]?.model;
+        if (!modelPath) return;
+        try {
+          const wheels = JSON.parse(
+            new TextDecoder().decode(
+              await assets.read(modelPath.replace(/\.glb$/i, ".wheels.json")),
+            ),
+          ) as WheelLocators;
+          c.tyres = new TyreTrails(wheels, tyreTexture);
+          world.add(c.tyres.mesh);
+        } catch {
+          // No wheel locators for this model in the extraction.
+        }
+      }),
+    );
+    const sparks = new Sparks();
+    world.add(sparks.object);
+    const explosions = new Explosions({
+      flash: await assetTexture("game/fx/explosion_flash_0.png"),
+      smoke: await assetTexture("game/fx/explosion_cartoon_smoke.png"),
+      ribbons: await assetTexture("game/fx/explosion_ribbons.png"),
+    });
+    world.add(explosions.group);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     // The models' own animation (glows, banners, screens, the obstacles' lights), before the
@@ -864,6 +903,8 @@ async function start(setup: Setup): Promise<void> {
       notes: { finalLap: 0, best: 0, wins: 0, finished: false },
       sim: new Simulation(physicsWorld, vehicles, obstacles),
       obstacles: obstacleMeshes,
+      explosions,
+      sparks,
       race: new Race(guide, vehicles, {
         laps: setup.laps,
         humans: 1,
@@ -919,6 +960,9 @@ function stop(): void {
   music = undefined;
   session.sim.world.free();
   session.jumbotron.dispose();
+  session.explosions.dispose();
+  session.sparks.dispose();
+  for (const c of session.cars) c.tyres?.dispose();
   post.configure(null);
   session = undefined;
   hud.hidden = true;
@@ -1257,6 +1301,7 @@ function frameUpdate(now: number): void {
       const alpha = session.sim.advance(dt * timeScale, drive, () => {
         race.step(STEP);
         carSoundsTick(session!);
+        carEffectsTick(session!);
         const { stats } = race.racers[0]!;
         notes.finalLap = stats.finalLap ? FINAL_LAP_SECONDS : Math.max(0, notes.finalLap - STEP);
         notes.best = stats.newBest ? BEST_LAP_SECONDS : Math.max(0, notes.best - STEP);
@@ -1289,6 +1334,7 @@ function frameUpdate(now: number): void {
       session.cars.forEach((c, k) =>
         c.trail?.update({ ...effectCar(c), player: k === 0 }, camera, now),
       );
+      updateWearEffects(session, dt * timeScale);
       const player = session.cars[0];
       if (player)
         session.speedLines?.update(effectCar(player), player.model.position, dt * timeScale);
@@ -1347,7 +1393,7 @@ function startEngineSounds(s: Session): void {
     if (!paused) a.resume();
     const sounds = [IMPACT_EVENT, SKID_EVENT, SCRAPE_EVENT, SHUNT_EVENT, JACK_JUMP_EVENT];
     sounds.push(SPEEDUP_EVENT, BOOST_FULL_EVENT, HEALTH_REFILL_EVENT, LAP_RECORD_EVENT);
-    sounds.push(OBSTACLE_EVENT);
+    sounds.push(OBSTACLE_EVENT, EXPLOSION_EVENT);
     sounds.push(FINAL_LAP_EVENT, FINISH_EVENT, ...[1, 2, 3, 4].map(boostEvent));
     for (const name of sounds) a.preload(name);
     await Promise.all(
@@ -1419,6 +1465,44 @@ function carSoundsTick(s: Session): void {
     const body = document.body.dataset;
     body.impacts = String(Number(body.impacts ?? 0) + impacts.length);
   }
+}
+
+/**
+ * One simulation tick of the cars' effects: the sparks the handling recorded, and the wrecks'
+ * explosion with its sound (docs/executable/car-effects.md).
+ */
+function carEffectsTick(s: Session): void {
+  for (const c of s.cars) s.sparks.emit(c.vehicle.handling.state.sparks, camera.position);
+  const fired = s.explosions.step(
+    s.cars.map((c) => ({
+      model: c.model,
+      position: c.vehicle.state.position,
+      velocity: c.vehicle.state.velocity,
+      wrecked: c.vehicle.state.wrecked,
+      respawns: c.vehicle.state.respawns,
+    })),
+    STEP,
+  );
+  for (const at of fired) void audio?.playOnce(EXPLOSION_EVENT, [at.x, at.y, at.z]);
+}
+
+/** Each frame, after the cars moved and the camera followed: tyre trails, sparks, explosions. */
+function updateWearEffects(s: Session, dt: number): void {
+  for (const c of s.cars) {
+    if (!c.tyres) continue;
+    if (c.tyreRespawns !== c.vehicle.state.respawns) {
+      c.tyreRespawns = c.vehicle.state.respawns;
+      c.tyres.clear();
+    }
+    c.tyres.update(dt, {
+      model: c.model,
+      state: c.vehicle.handling.state,
+      speed: Math.abs(c.vehicle.state.speed),
+      maxSpeed: c.vehicle.handling.settings.maxSpeed,
+    });
+  }
+  s.sparks.update(dt, camera);
+  s.explosions.update(dt, camera);
 }
 
 const listenerForward = new THREE.Vector3();

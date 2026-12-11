@@ -74,6 +74,15 @@ describe.skipIf(!existsSync(MACH6))("nifToGltf (PS2 game data)", () => {
     expect(report.issues.numErrors, JSON.stringify(report.issues.messages.slice(0, 5))).toBe(0);
   });
 
+  it("keeps the wreck's models, hidden until the game shows them", async () => {
+    const result = await nifToGltf(nif.parseNif(readFileSync(MACH6), { platform: "ps2" }));
+    const nodes = glbJson(result.glb).nodes as { name?: string; extras?: { hidden?: boolean } }[];
+    for (const name of ["GEO_DEATH", "GEO_HULL_PIECES"]) {
+      const node = nodes.find((n) => n.name === name);
+      expect(node?.extras?.hidden, name).toBe(true);
+    }
+  });
+
   it("layers the decal and the environment map on the car body", async () => {
     const result = await nifToGltf(nif.parseNif(readFileSync(MACH6), { platform: "ps2" }));
     const json = glbJson(result.glb);

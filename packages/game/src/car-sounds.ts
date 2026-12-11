@@ -129,6 +129,8 @@ export const JACK_JUMP_EVENT = "Game/JumpJack_001";
 export const SPEEDUP_EVENT = "Game/Speedup_Square";
 /** A car broke a track obstacle (`0x0045d480`), at the car. */
 export const OBSTACLE_EVENT = "Game/Impact_Pillar";
+/** A wrecked car's explosion went off (`0x004ca2a0`), at the car. */
+export const EXPLOSION_EVENT = "Game/Explosion_001";
 export const BOOST_FULL_EVENT = "Game/BoostFull";
 export const HEALTH_REFILL_EVENT = "Game/HealthRefill";
 export const LAP_RECORD_EVENT = "Game/LapRecord";

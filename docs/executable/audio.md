@@ -80,7 +80,7 @@ Read and implemented (`carEventSounds` and `RaceSounds` in `car-sounds.ts`; the 
 | `Game/FinalLapBell`    | the crossing that starts the final lap (`0x004e5ab0`)                                                                                        | human                 | 2D         |
 | `Game/FinishRace`      | the driver enters state 6, finished (`0x004b9630`)                                                                                           | human                 | 2D         |
 
-Not played by ours: `Game/Explosion_001` belongs to a world effect from `sr_world_effects` (`0x004ca2a0`, a method of the table at `0x005ea2c0`, with debris pieces; at most one every 1.5 s), which doesn't exist in ours yet. `Game/boost_loop` and `Game/Health_Low_Warning` are named by no code or script, so the game doesn't use them.
+`Game/Explosion_001` is played at a wrecked car when the world's explosion goes off (`0x004ca2a0`, at most one every 1.5 s; [car-effects.md](car-effects.md#the-explosion)). Not played by ours: `Game/boost_loop` and `Game/Health_Low_Warning` are named by no code or script, so the game doesn't use them.
 
 Ours: a speed-up pad's sound plays when a touch starts (the original keeps a list of sources, each giving one speed-up at a time, which ours doesn't); the boost burst follows the level going up over a step, so a hyperspin's restart of the boost at the same level (lowered by one and raised again) plays nothing; the jump's speed-up isn't implemented.
 
@@ -139,4 +139,4 @@ Ours: the loops start at random points so the layers don't restart together, par
 - What sets the per-car flag `+0x4b2` bit 0 (the AI's engine updates, impacts, skid and scrape all need it), and what bit 1 of `+0x4b0` is (it silences car-to-car impacts).
 - The envelope kinds other than volume (20, 21) and the curve kinds; check against the linked FMOD code.
 - The music playlist's starting position; the slow-motion dip in the music (`0x004d89c0`, unchecked: down to 0.25); the zone mode (`0x00438070`, the `Zone` subgroup's tracks).
-- The speech manager (which line, when, the allies' and rivals' lines) and the menu sounds: not read yet. When the world effect that plays `Game/Explosion_001` is triggered.
+- The speech manager (which line, when, the allies' and rivals' lines) and the menu sounds: not read yet.

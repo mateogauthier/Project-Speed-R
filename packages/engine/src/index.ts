@@ -12,3 +12,4 @@ export * from "./post-effects.ts";
 export * from "./fmod-event.ts";
 export * from "./audio.ts";
 export * from "./nif-animation.ts";
+export * from "./particles.ts";

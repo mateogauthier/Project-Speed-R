@@ -11,3 +11,4 @@ export * from "./jump.ts";
 export * from "./edge.ts";
 export * from "./bars.ts";
 export * from "./carfu.ts";
+export * from "./sparks.ts";

@@ -24,7 +24,7 @@ import { trackLayoutDebugGlb, trackLayoutJson } from "./track-layout.ts";
 import { trackProfilesJson } from "./track-profiles.ts";
 import { physicsDebugGlb } from "./physics-debug.ts";
 import { extractSounds, type SoundEncoder } from "./audio.ts";
-import { engineTrailOutlets } from "./engine-trail.ts";
+import { engineTrailOutlets, wheelLocators } from "./engine-trail.ts";
 import {
   nifTextureToPng,
   parseTextureResources,
@@ -182,11 +182,22 @@ export async function extractPs2(
       if (wii.upgraded()) item.stats!.wiiTextures = wii.upgraded();
       if (result.warnings.length) item.warnings = result.warnings;
       manifest.entries.push(item);
-      // A car model's engine trail outlets (engine-trail.ts), from the PS2 model.
+      // A car model's engine trail outlets and wheels (engine-trail.ts), from the PS2 model.
       if (/^game\/models\//i.test(relative)) {
-        const outlets = engineTrailOutlets(
-          wiiModel ? nif.parseNif(data, { platform: "ps2" }) : parsed,
-        );
+        const ps2Model = wiiModel ? nif.parseNif(data, { platform: "ps2" }) : parsed;
+        const wheels = wheelLocators(ps2Model);
+        if (wheels) {
+          const wheelsPath = relative.replace(/\.nif$/i, ".wheels.json");
+          const bytes = new TextEncoder().encode(JSON.stringify(wheels));
+          await options.write(wheelsPath, bytes);
+          manifest.entries.push({
+            path: wheelsPath,
+            source: entry.path,
+            kind: "data",
+            bytes: bytes.byteLength,
+          });
+        }
+        const outlets = engineTrailOutlets(ps2Model);
         if (outlets.length) {
           const trailPath = relative.replace(/\.nif$/i, ".trail.json");
           const bytes = new TextEncoder().encode(JSON.stringify(outlets));

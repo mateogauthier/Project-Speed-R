@@ -53,6 +53,9 @@ const PIXEL_DATA_TYPES = new Set(["NiPixelData", "NiPersistentSrcTextureRenderer
 // so no axis conversion is needed (verified from model extents: cars are long along Z).
 
 /** Converts a parsed NIF scene graph into a binary glTF file. */
+/** Hidden nodes the game shows by name (`0x004b9630`, `0x004ca2a0`, `0x0045d480`). */
+const SHOWN_BY_GAME = /^GEO_(DEATH|HULL_PIECES|DEBRIS)$/;
+
 export async function nifToGltf(
   file: nif.NifFile,
   options: NifToGltfOptions = {},
@@ -362,7 +365,10 @@ export async function nifToGltf(
     const tracks: nif.AnimationTrack[] = nif.objectTracks(file.blocks, av);
     const hidden = (av.flags & nif.AV_FLAG_HIDDEN) !== 0;
     // A hidden object with a visibility track is shown by its animation, so it's kept (hidden).
-    const shownLater = tracks.some((t) => t.kind === "visibility");
+    // The game shows some hidden geometry itself, by name (the wrecked shell `GEO_DEATH`, the
+    // pieces thrown when something breaks `GEO_HULL_PIECES` and `GEO_DEBRIS`): those are kept too.
+    const shownLater =
+      tracks.some((t) => t.kind === "visibility") || SHOWN_BY_GAME.test(av.name ?? "");
     let uvRest: nif.TextureTransform[] = [];
     if (!options.includeHidden && hidden && !shownLater) return undefined;
 

@@ -33,6 +33,16 @@ interface Scrolling {
 }
 
 /**
+ * Hides the nodes the extractor kept but marked hidden (`extras.hidden`): ones an animation shows
+ * later, and the geometry the game shows itself (a wreck's `GEO_DEATH`, pieces to throw).
+ */
+export function applyHiddenNodes(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    if (object.userData.hidden) object.visible = false;
+  });
+}
+
+/**
  * The animated nodes below `root`, found once; {@link update} poses them for a scene time.
  * Objects that start hidden (`extras.hidden`) are hidden here. Materials with animated texture
  * transforms are cloned (with their textures), once per material and animation, so meshes that
