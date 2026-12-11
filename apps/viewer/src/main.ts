@@ -9,7 +9,12 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { applyMaterialExtras, HttpAssetSource, type AssetSource } from "@speed-r/engine";
+import {
+  applyMaterialExtras,
+  HttpAssetSource,
+  NifAnimator,
+  type AssetSource,
+} from "@speed-r/engine";
 import type { AssetManifestEntry } from "@speed-r/formats";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
@@ -53,7 +58,13 @@ function resize(): void {
 }
 new ResizeObserver(resize).observe(canvas);
 
+/** The models' own animation, played from when the page opened. */
+const animators = new WeakMap<THREE.Object3D, NifAnimator>();
+const started = performance.now();
+
 renderer.setAnimationLoop(() => {
+  const time = (performance.now() - started) / 1000;
+  for (const object of loaded.values()) animators.get(object)?.update(time);
   controls.update();
   renderer.render(scene, camera);
 });
@@ -68,6 +79,8 @@ async function loadModel(path: string): Promise<THREE.Object3D> {
   const gltf = await new Promise<GLTF>((ok, fail) => loader.parse(data, "", ok, fail));
   gltf.scene.name = path;
   await applyMaterialExtras(gltf);
+  const animator = new NifAnimator(gltf.scene);
+  if (animator.animated) animators.set(gltf.scene, animator);
   return gltf.scene;
 }
 

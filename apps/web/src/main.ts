@@ -28,6 +28,7 @@ import {
   HttpAssetSource,
   InputManager,
   Jumbotron,
+  NifAnimator,
   mergeBindings,
   PostEffects,
   type GradingImage,
@@ -501,6 +502,9 @@ interface Session {
   cameraIndex: number;
   /** The stadium screens showing a piece of the screen (`jumbotrn`). */
   jumbotron: Jumbotron;
+  animator: NifAnimator;
+  /** The scene time the models' animation plays on: race time, slowed with the slow motion. */
+  sceneTime: number;
   /** `telemetry`: the player's car's last seconds, saved with `TRACE_KEY`. */
   recorder?: TraceRecorder;
   /** The impact sounds' shared wait (the original's global). */
@@ -844,6 +848,10 @@ async function start(setup: Setup): Promise<void> {
     world.add(speedLines.mesh);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
+    // The models' own animation (glows, banners, screens, the obstacles' lights), before the
+    // screens take their textures.
+    const animator = new NifAnimator(world);
+    animator.update(0);
     const jumbotron = new Jumbotron(renderer);
     jumbotron.attach(world);
     applyAnisotropy(scene, Math.min(graphics.anisotropy, maxAnisotropy));
@@ -869,6 +877,8 @@ async function start(setup: Setup): Promise<void> {
       chase,
       cameraIndex: 0,
       jumbotron,
+      animator,
+      sceneTime: 0,
       recorder: telemetry ? new TraceRecorder(vehicle, TRACE_TICKS, STEP) : undefined,
       impacts: new ImpactSounds(),
       raceSounds: new RaceSounds(),
@@ -1260,6 +1270,8 @@ function frameUpdate(now: number): void {
       // Obstacles broken on these steps: hidden, their hull pieces thrown.
       for (const hit of session.sim.takeBreaks()) session.obstacles?.break(hit);
       session.obstacles?.update(dt * timeScale);
+      session.sceneTime += dt * timeScale;
+      session.animator.update(session.sceneTime);
       const { state } = vehicle;
       session.chase.update(dt, view);
       updateEngineSounds(session);
