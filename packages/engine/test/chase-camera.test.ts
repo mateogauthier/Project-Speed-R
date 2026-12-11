@@ -43,7 +43,7 @@ const target = (z = 0): ChaseTarget => ({
 const rig = (c = config()) => new ChaseCamera(new THREE.PerspectiveCamera(), c);
 
 describe("ChaseCamera (docs/executable/camera.md)", () => {
-  it("places the eye at the car's pose times eye_offset on a cut", () => {
+  it("places the eye at eye_offset behind the car on a cut", () => {
     const cam = rig();
     cam.update(1 / 60, target());
     expect(cam.eye.distanceTo(new THREE.Vector3(0, 2, 5))).toBeLessThan(1e-9);
@@ -97,6 +97,36 @@ describe("ChaseCamera (docs/executable/camera.md)", () => {
     const deep = rig(config({ cameraSize: 30 }));
     deep.update(1 / 60, t);
     expect(deep.eye.y).toBeCloseTo(12, 6); // 2 + the largest push of 10
+  });
+
+  it("follows the track, not the car's spins and rolls, in mode 0", () => {
+    const cam = rig();
+    const t = target();
+    t.trackForward = new THREE.Vector3(0, 0, -1);
+    t.upSource = new THREE.Vector3(0, 1, 0);
+    cam.update(1 / 60, t);
+    // A hyperspin's yaw and a torpedo's roll: the eye stays behind along the track.
+    for (let i = 1; i <= 60; i++) {
+      t.quaternion.setFromEuler(new THREE.Euler(0, i * 0.3, i * 0.5));
+      cam.update(1 / 60, t);
+    }
+    expect(cam.eye.distanceTo(new THREE.Vector3(0, 2, 5))).toBeLessThan(1e-6);
+    expect(cam.up.distanceTo(new THREE.Vector3(0, 1, 0))).toBeLessThan(1e-6);
+
+    // The track turning left a quarter turn takes the eye round with it.
+    const turned = rig();
+    t.trackForward = new THREE.Vector3(-1, 0, 0);
+    turned.update(1 / 60, t);
+    expect(turned.eye.distanceTo(new THREE.Vector3(5, 2, 0))).toBeLessThan(1e-6);
+  });
+
+  it("places the eye with the car's own pose in mode 1", () => {
+    const cam = rig(config({ mode: 1 }));
+    const t = target();
+    t.trackForward = new THREE.Vector3(0, 0, -1);
+    t.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+    cam.update(1 / 60, t);
+    expect(cam.eye.distanceTo(new THREE.Vector3(5, 2, 0))).toBeLessThan(1e-6);
   });
 
   it("widens the field of view with speed and boost, up to 120", () => {

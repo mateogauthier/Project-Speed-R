@@ -906,6 +906,9 @@ const view = {
   velocity: new THREE.Vector3(),
   /** The camera's ground plane: under the car (ride height) along the road normal. */
   ground: { point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0) },
+  /** The track's direction at the car, and the camera's up source (`0x004c47f0`). */
+  trackForward: new THREE.Vector3(0, 0, -1),
+  upSource: new THREE.Vector3(0, 1, 0),
 };
 
 const pose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
@@ -924,6 +927,10 @@ function syncCars(alpha = 1): void {
   view.velocity.copy(state.velocity);
   view.ground.point.copy(state.position).addScaledVector(state.groundNormal, -vehicle.rideHeight);
   view.ground.normal.copy(state.groundNormal);
+  const hs = vehicle.handling.state;
+  view.trackForward.copy(hs.trackForward);
+  const touching = hs.bodyContact || hs.wheels.some((w) => w.grounded);
+  view.upSource.copy(touching ? hs.groundNormal : hs.trackUp);
 }
 
 /** Places one car's model and wheels, and (`aiDebug`) its scan points. */
