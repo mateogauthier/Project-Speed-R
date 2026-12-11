@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import {
+  applyHiddenNodes,
   applyMaterialExtras,
   HttpAssetSource,
   NifAnimator,
@@ -79,6 +80,7 @@ async function loadModel(path: string): Promise<THREE.Object3D> {
   const gltf = await new Promise<GLTF>((ok, fail) => loader.parse(data, "", ok, fail));
   gltf.scene.name = path;
   await applyMaterialExtras(gltf);
+  applyHiddenNodes(gltf.scene);
   const animator = new NifAnimator(gltf.scene);
   if (animator.animated) animators.set(gltf.scene, animator);
   return gltf.scene;
