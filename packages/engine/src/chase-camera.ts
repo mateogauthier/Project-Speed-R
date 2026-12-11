@@ -11,7 +11,19 @@ import type { VehicleCameraConfig } from "@speed-r/formats";
 
 export interface ChaseTarget {
   position: THREE.Vector3;
+  /** The car's orientation: mode 1 places the eye with it. */
   quaternion: THREE.Quaternion;
+  /**
+   * The track's direction at the car (`+0x1dc`): mode 0 places the eye behind the car along it,
+   * whatever the car's own heading. Without it, the car's forward is used.
+   */
+  trackForward?: THREE.Vector3;
+  /**
+   * What the vector smoother follows in mode 0 (`0x004c47f0`): the ground normal while a wheel or
+   * the body touches the road, else the track's up. Without it, the ground plane's normal or the
+   * car's up.
+   */
+  upSource?: THREE.Vector3;
   /** 0..1, how much boost is active (`B` in the field-of-view formula). */
   boost: number;
   /** World velocity; its length widens the field of view. */
@@ -43,6 +55,10 @@ const side = new THREE.Vector3();
 const viewUp = new THREE.Vector3();
 const idealEye = new THREE.Vector3();
 const carUp = new THREE.Vector3();
+const trackAhead = new THREE.Vector3();
+const trackBack = new THREE.Vector3();
+const trackSide = new THREE.Vector3();
+const trackUp = new THREE.Vector3();
 
 /** Normalises in place, or zeroes a vector too short to have a direction. */
 function normalizeOrZero(v: THREE.Vector3): THREE.Vector3 {
@@ -111,18 +127,32 @@ export class ChaseCamera {
     const cut = this.cut;
     this.cut = false;
 
-    // Vector smoother: the target up follows the road normal (or the car's up) at 20 per second.
+    // Vector smoother: the target up follows its source at 20 per second. In mode 1 the target up
+    // is the car's own up instead (0x004c39d0).
     carUp.set(0, 1, 0).applyQuaternion(target.quaternion);
-    const source = target.ground?.normal ?? carUp;
+    const source = target.upSource ?? target.ground?.normal ?? carUp;
     if (cut || this.smoothedUp.lengthSq() === 0) this.smoothedUp.copy(source);
     else this.smoothedUp.lerp(source, THREE.MathUtils.clamp(dt * SMOOTHER_RATE, 0, 1));
-    const targetUp = this.smoothedUp;
+    const targetUp = config.mode === 1 ? carUp : this.smoothedUp;
 
-    // Step 4, live ideal pose (assumed): the car's pose applied to eye_offset.
-    idealEye
-      .set(...config.eyeOffset)
-      .applyQuaternion(target.quaternion)
-      .add(target.position);
+    // Step 4, live ideal pose (0x004c3a20). Mode 1: the car's pose applied to eye_offset. Mode 0:
+    // eye_offset in a frame built from the track's direction and the smoothed up, so the car's
+    // spins and rolls (the car-fu moves) don't turn the camera.
+    const [ex, ey, ez] = config.eyeOffset;
+    if (config.mode === 1) {
+      idealEye.set(ex, ey, ez).applyQuaternion(target.quaternion).add(target.position);
+    } else {
+      if (target.trackForward) trackAhead.copy(target.trackForward);
+      else trackAhead.set(0, 0, -1).applyQuaternion(target.quaternion);
+      normalizeOrZero(trackSide.crossVectors(trackAhead, this.smoothedUp));
+      normalizeOrZero(trackUp.crossVectors(trackSide, trackAhead));
+      normalizeOrZero(trackBack.copy(trackAhead)).negate();
+      idealEye
+        .copy(target.position)
+        .addScaledVector(trackSide, ex)
+        .addScaledVector(trackUp, ey)
+        .addScaledVector(trackBack, ez);
+    }
     const carFocus = target.position;
     if (cut) {
       this.eye.copy(idealEye);

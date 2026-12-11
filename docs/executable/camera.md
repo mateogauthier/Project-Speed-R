@@ -54,7 +54,7 @@ Every config on the disc sets these keys, so the defaults only matter for hand-w
 2. **Change camera** (read; the action's meaning is deduced). On the press edge of input action 0x3c, the updater steps to the next config in the list, wrapping around, whose `selectable` is set. It switches without a cut and remembers the choice (see [Switching configs](#switching-configs-0x004c13e0)).
 3. **Helpers.** The shake and field-of-view helpers are advanced by `dt`.
 4. **Ideal pose** (`0x004c3810`, read). This gives three vectors: the ideal eye, the car focus and the target up.
-   - If bit `0x100` of the state word is set (normal play: `0x102`, `0x103`), they come from two helper objects through virtual calls (updater `+0x50` slot `0x34`, and `+0x54` slots `0x0c` and `0x18`), and the eye and focus are cached in the updater. **Those helpers aren't read yet.**
+   - If bit `0x100` of the state word is set (normal play: `0x102`, `0x103`), they come from two helper objects through virtual calls, and the eye and focus are cached in the updater. See [Live ideal pose](#live-ideal-pose-0x004c3a20) below (read).
    - If the bit is clear (the state is set to 1 by the `FalloutTest` and `DestroyedTest` events), the camera freezes on the last cached values. The focus is the cached focus, the ideal eye is the cached eye plus `eye_offset` in **world** axes (not rotated by the car), and the target up is world up.
 5. **Focus offset** (read). Build a basis from the ideal pose:
    - `forward = normalize(carFocus − idealEye)`, or `(0, 0, 1)` if that is zero;
@@ -81,6 +81,20 @@ Every config on the disc sets these keys, so the defaults only matter for hand-w
 
 10. **Commit** (read). The eye and focus are stored. The up vector becomes `normalize(currentUp + L.y · (targetUp − currentUp))`, and `far_clip` is applied. Any non-finite vector is replaced by zero before it's stored.
 
+## Live ideal pose (`0x004c3a20`)
+
+The two helpers are made by the updater's constructor (`0x004c43c0`). Both get the car (`0x004c26e0`) and the config's `mode` (`0x004c3da0`, called from the config switch). Read:
+
+- **Car focus** (helper `+0x50`, slot `0x34` = `0x004c2630`): the car's position, the translation of its main body (`car+0x7c` `+0x754`, through `0x004ba5a0`).
+- **Ideal eye** (helper `+0x54`, slot `0x0c` = `0x004c3a20`), by `mode`:
+  - **Mode 0:** the car's body orientation is **not used**. Let `H` be the **track direction** at the car (`+0x1dc`, from the spline, [track-frame.md](track-frame.md)) and `U` the smoothed up (the helper's own vector, below). Then `side = normalize(H × U)`, `up = normalize(side × H)`, `back = −normalize(H)`, and the ideal eye is `position + eye_offset.x · side + eye_offset.y · up + eye_offset.z · back`. When the car's speed along `H` is 10 or more, `H` is first scaled by that speed, which normalising cancels.
+  - **Mode 1:** `eye_offset` transformed by the car's main body (its own pose).
+  - Any other mode gives a zero vector.
+- **Target up** (helper `+0x54`, slot `0x18` = `0x004c39d0`): mode 1 gives the car's up (`+0x170`); otherwise the smoothed up `U`.
+- **The smoothed up `U`** is the [vector smoother](#vector-smoother-0x004c4bb0)'s output (the same helper, slot `0x14`). Its source (`0x004c47f0`) is the ground normal `+0x280` while any wheel is on the ground (`+0x7a4`–`+0x7a7`) or the body has road contacts this tick (count `+0x158`), and otherwise the track's up `+0x1f4`.
+
+Every config on the disc has `mode` 0. So in play the camera sits behind the car **along the track** and upright with the road: the car's spins, rolls and other car-fu moves don't turn it, and it only follows the car's position.
+
 ## Field of view (`0x004c48a0`)
 
 Advanced by `dt` each frame (read):
@@ -102,11 +116,11 @@ When a config is switched in with a cut, `fov` jumps to `baseFov` (read, `0x004c
 
 Each frame, it moves a stored vector towards a vector from the car's state object (read):
 
-- The source vector is `+0x1f4` (the clearance plane's normal) or `+0x280`, chosen by a mode.
+- The source vector is `+0x280` (the ground normal) while a wheel or the body touches the road, else `+0x1f4` (the track's up) (`0x004c47f0`).
 - The fraction is `clamp(dt · 20, 0, 1)` (the rate 20 is the constant at `0x005eca10`).
 - The step is a linear interpolation, and a zero vector snaps to the source.
 
-Which output it feeds isn't traced. It's most likely the target up from step 4 (deduced).
+It feeds the ideal eye's frame and, in mode 0, the target up (read, see [Live ideal pose](#live-ideal-pose-0x004c3a20)).
 
 ## Switching configs (`0x004c13e0`)
 
@@ -126,7 +140,7 @@ Unconfirmed, **not reviewed yet**: game events switch to the `FalloutTest`, `Exp
 
 `ChaseCamera` (`packages/engine/src/chase-camera.ts`) implements steps 5 and 7–10, the field of view and the smoother as read. It adds these choices of ours, each a named constant or option there:
 
-- **Ideal pose (assumed):** ideal eye = the car's pose applied to `eye_offset`, car focus = the car's position, and target up = the road normal (or the car's up) through the smoother. These are what the unread helpers most plausibly do.
+- **Ideal pose:** as read (mode 0 from the track's direction and the smoothed up, mode 1 from the car's pose). The game passes the handling's track direction and up source (`trackForward`, `upSource`); the car's position is the drawn one, interpolated between physics steps, while the track direction is the last step's.
 - **Clearance plane:** the caller passes the point under the car (its position minus the ride height along the road normal) and that normal. A plane through the driving line pushed the camera up to 45 m away when the car left the line.
 - **Field-of-view rate:** the blend is evaluated at a reference step of 1/60 s and converted to the actual frame time, so the response doesn't depend on the browser's frame rate.
 - **Rates:** each `L` component is capped at 1, which the original doesn't need at a fixed frame rate.
@@ -142,6 +156,10 @@ Look back, the shake, the frozen state and the events aren't implemented yet. Ch
 | `0x004c13e0` | switch config        | Finds a config by name, applies it with the cut and remember flags       |
 | `0x004c2a50` | per-frame update     | Steps 1–10 above                                                         |
 | `0x004c3810` | ideal pose           | Live or frozen ideal eye, car focus and target up                        |
+| `0x004c3a20` | live ideal eye       | `eye_offset` in the track's frame (mode 0) or the car's (mode 1)         |
+| `0x004c2630` | car focus            | The car's position                                                       |
+| `0x004c39d0` | target up            | The smoothed up (mode 0) or the car's up (mode 1)                        |
+| `0x004c47f0` | up source            | Ground normal while touching the road, else the track's up               |
 | `0x004c2740` | ground clearance     | Keeps the eye `camera_size` above the car's plane, then updates the node |
 | `0x004c48a0` | field-of-view update | Speed and boost widening, blend, tangent                                 |
 | `0x004c4bb0` | vector smoother      | Moves a vector at 20 per second towards a car vector                     |
@@ -150,9 +168,8 @@ Look back, the shake, the frozen state and the events aren't implemented yet. Ch
 
 ## Open questions
 
-1. The live ideal pose: what the helpers behind `+0x50` and `+0x54` compute. Our implementation assumes the car's pose with `eye_offset`.
-2. The original frame rate, which the field-of-view blend depends on.
-3. What `car+0x7c` is (the plane point and normal, `+0x41c`, `+0x280`): ground contact or the track spline.
-4. The meaning of input actions 0x13 and 0x3c and of car state 2. To be confirmed in PCSX2.
-5. The shake helper's content and what sets its timer.
-6. The three gp-relative globals used as defaults (`eye_offset.y`, `near_clip`, `fov_slope`).
+1. The original frame rate, which the field-of-view blend depends on.
+2. The clearance plane: `+0x1e8` and `+0x1f4` are the track point and the track's up ([vehicle-handling.md](vehicle-handling.md)), so the original's plane runs through the driving line; ours runs under the car (see above). What `+0x41c` is.
+3. The meaning of input actions 0x13 and 0x3c and of car state 2. To be confirmed in PCSX2.
+4. The shake helper's content and what sets its timer.
+5. The three gp-relative globals used as defaults (`eye_offset.y`, `near_clip`, `fov_slope`).
