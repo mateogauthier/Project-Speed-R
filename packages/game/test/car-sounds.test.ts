@@ -101,12 +101,20 @@ describe("carEventSounds", () => {
   const events = (s: ReturnType<typeof state>, human: boolean) =>
     carEventSounds(s, human).map((c) => [c.event, c.at === null ? "2D" : "3D"].join(" "));
 
-  it("plays shunts, jack jumps and speed-ups at any car", () => {
-    const all = { shunt: true, jackJump: true, speedup: true, boostFull: true, healthRefill: true };
+  it("plays shunts, jack jumps, speed-ups and broken obstacles at any car", () => {
+    const all = {
+      shunt: true,
+      jackJump: true,
+      speedup: true,
+      obstacle: true,
+      boostFull: true,
+      healthRefill: true,
+    };
     expect(events(state({ boostLevelUp: 2 }, all), false)).toEqual([
       "Game/Shunt_001 3D",
       "Game/JumpJack_001 3D",
       "Game/Speedup_Square 3D",
+      "Game/Impact_Pillar 3D",
     ]);
   });
 

@@ -16,7 +16,7 @@ import type RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import type { GameSettings, Vec3 } from "@speed-r/formats";
 import { carContact, type HitCar, type HitKind, tailToss } from "./carfu-hits.ts";
-import { HEALTH_CRUSHED_WRECK_SECONDS } from "./handling/bars.ts";
+import { changeHealth, HEALTH_CRUSHED_WRECK_SECONDS } from "./handling/bars.ts";
 import { ROOF_CONTACT_RADII } from "./handling/edge.ts";
 import { wheelAnchor } from "./handling/forces.ts";
 import { Handling } from "./handling/handling.ts";
@@ -40,6 +40,7 @@ import {
   GROUP_ROAD,
   GROUP_TERRAIN,
   GROUP_CONCRETE,
+  GROUP_OBSTACLE,
   GROUP_WRECKS,
   groups,
   roadSurface,
@@ -133,8 +134,8 @@ const TOUCH_DISTANCE = 0.01;
 const TARGET_RANGE = 100;
 /** The car ahead is a target within this angle of the track's direction (rad, `0x005ebf98`). */
 const TARGET_AHEAD_CONE = Math.PI / 4;
-/** What a car's capsules collide with: the road and other cars (`0x0043a3d0`). */
-const CAPSULE_FILTER = GROUP_ROAD | GROUP_CAR;
+/** What a car's capsules collide with: the road, other cars and the obstacles (`0x0043a3d0`). */
+const CAPSULE_FILTER = GROUP_ROAD | GROUP_CAR | GROUP_OBSTACLE;
 /** Steps that put the road's shape's section through the car (`shapeAtCar`, ours). */
 const SHAPE_PROJECTIONS = 2;
 const NO_CONTROLS: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
@@ -953,6 +954,19 @@ export class Vehicle {
     if (!attacker && hit.victim !== this.hitCar) return;
     this.state.lastHit = { kind: hit.kind, attacker, score: hit.score };
     this.state.sinceHit = 0;
+  }
+
+  /**
+   * The car broke a track obstacle (`0x0045d480`): outside the zone (boost level 4) it
+   * loses `healthbar_max_obstacle_damage` × `damage` health (operation 2 of the bars), and the
+   * impact's sound plays at it.
+   */
+  obstacleHit(damage: number): void {
+    const hs = this.handling.state;
+    if (hs.boostLevel !== 4) {
+      changeHealth(this.handling, -this.handling.settings.healthbarMaxObstacleDamage * damage);
+    }
+    hs.sounds.obstacle = true;
   }
 
   /** Lets the car pass through other cars (`seconds` > 0) or not. */

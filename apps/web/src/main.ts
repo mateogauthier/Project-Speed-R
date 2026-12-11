@@ -28,6 +28,7 @@ import {
   HttpAssetSource,
   InputManager,
   Jumbotron,
+  NifAnimator,
   mergeBindings,
   PostEffects,
   type GradingImage,
@@ -66,6 +67,9 @@ import {
   LAP_RECORD_EVENT,
   SHUNT_EVENT,
   SPEEDUP_EVENT,
+  OBSTACLE_EVENT,
+  obstacleItems,
+  TrackObstacles,
   EngineSound,
   RaceSounds,
   type SoundCue,
@@ -125,6 +129,7 @@ import { singlePlayerScreens } from "./single-player.ts";
 import { OriginalHud, type SplitRow } from "./original-hud.ts";
 import { RaceHud } from "./race-hud.ts";
 import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "./car-effects.ts";
+import { ObstacleMeshes } from "./obstacle-meshes.ts";
 import { padMeshes } from "./pad-meshes.ts";
 import { hideRoadBlockers } from "./road-blockers.ts";
 import { PlacingsScreen, endMenuScreen, type PlacingRow } from "./race-end.ts";
@@ -488,6 +493,8 @@ interface Session {
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
+  /** The track's obstacles as drawn, and their flying hull pieces. */
+  obstacles: ObstacleMeshes | null;
   /** Every car, the player's first. */
   cars: Car[];
   world: THREE.Group;
@@ -495,6 +502,9 @@ interface Session {
   cameraIndex: number;
   /** The stadium screens showing a piece of the screen (`jumbotrn`). */
   jumbotron: Jumbotron;
+  animator: NifAnimator;
+  /** The scene time the models' animation plays on: race time, slowed with the slow motion. */
+  sceneTime: number;
   /** `telemetry`: the player's car's last seconds, saved with `TRACE_KEY`. */
   recorder?: TraceRecorder;
   /** The impact sounds' shared wait (the original's global). */
@@ -707,6 +717,23 @@ async function start(setup: Setup): Promise<void> {
       ]);
       world.add(padMeshes(layout, guide, padMap, signMap));
     }
+    // The track's obstacles (`level_obstacle`) on the layout's road, with their physics.
+    const obstacles = new TrackObstacles(
+      rapier,
+      physicsWorld,
+      profiles ? obstacleItems(layout, setup.layout, profiles) : [],
+    );
+    let obstacleMeshes: ObstacleMeshes | null = null;
+    const obstaclePath = parseModelResources(await text(`${dir}/resources.xml`)).get(
+      "level_obstacle",
+    );
+    const obstacleModel = obstaclePath
+      ? await loadModel(modelAssetPath(obstaclePath)).catch(() => null)
+      : null;
+    if (obstacleModel && obstacles.obstacles.length) {
+      obstacleMeshes = new ObstacleMeshes(obstacleModel, obstacles.obstacles);
+      world.add(obstacleMeshes.group);
+    }
     // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
     // (debugging) `at` metres along the lap.
     const count = 1 + rivals.length;
@@ -821,6 +848,10 @@ async function start(setup: Setup): Promise<void> {
     world.add(speedLines.mesh);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
+    // The models' own animation (glows, banners, screens, the obstacles' lights), before the
+    // screens take their textures.
+    const animator = new NifAnimator(world);
+    animator.update(0);
     const jumbotron = new Jumbotron(renderer);
     jumbotron.attach(world);
     applyAnisotropy(scene, Math.min(graphics.anisotropy, maxAnisotropy));
@@ -831,7 +862,8 @@ async function start(setup: Setup): Promise<void> {
       post: [postSettings, grading],
       speedLines,
       notes: { finalLap: 0, best: 0, wins: 0, finished: false },
-      sim: new Simulation(physicsWorld, vehicles),
+      sim: new Simulation(physicsWorld, vehicles, obstacles),
+      obstacles: obstacleMeshes,
       race: new Race(guide, vehicles, {
         laps: setup.laps,
         humans: 1,
@@ -845,6 +877,8 @@ async function start(setup: Setup): Promise<void> {
       chase,
       cameraIndex: 0,
       jumbotron,
+      animator,
+      sceneTime: 0,
       recorder: telemetry ? new TraceRecorder(vehicle, TRACE_TICKS, STEP) : undefined,
       impacts: new ImpactSounds(),
       raceSounds: new RaceSounds(),
@@ -1233,6 +1267,11 @@ function frameUpdate(now: number): void {
       });
       if (vehicle.state.respawns !== respawns) session.chase.snap();
       syncCars(alpha);
+      // Obstacles broken on these steps: hidden, their hull pieces thrown.
+      for (const hit of session.sim.takeBreaks()) session.obstacles?.break(hit);
+      session.obstacles?.update(dt * timeScale);
+      session.sceneTime += dt * timeScale;
+      session.animator.update(session.sceneTime);
       const { state } = vehicle;
       session.chase.update(dt, view);
       updateEngineSounds(session);
@@ -1308,6 +1347,7 @@ function startEngineSounds(s: Session): void {
     if (!paused) a.resume();
     const sounds = [IMPACT_EVENT, SKID_EVENT, SCRAPE_EVENT, SHUNT_EVENT, JACK_JUMP_EVENT];
     sounds.push(SPEEDUP_EVENT, BOOST_FULL_EVENT, HEALTH_REFILL_EVENT, LAP_RECORD_EVENT);
+    sounds.push(OBSTACLE_EVENT);
     sounds.push(FINAL_LAP_EVENT, FINISH_EVENT, ...[1, 2, 3, 4].map(boostEvent));
     for (const name of sounds) a.preload(name);
     await Promise.all(

@@ -11,18 +11,8 @@
  * and the tunnel caps close the mouths of the tunnels inside a piece.
  */
 
-import {
-  keyPair,
-  layoutPath,
-  pieceFrame,
-  pieceKind,
-  sortedKeys,
-  splineCursor,
-  type TrackLayout,
-  type TrackPiece,
-  type TrackProfile,
-  type Vec3,
-} from "@speed-r/formats";
+import { pieceKind, type TrackLayout, type TrackPiece, type TrackProfile } from "@speed-r/formats";
+import { placedMatrix, usedBranches } from "./track-items.ts";
 
 /** One cap: the model (`track_endcap` or `track_tunnelcap`) at a point of a piece. */
 export interface EndCap {
@@ -51,12 +41,7 @@ export interface EndCap {
  * layout's joins, `0x00462920`).
  */
 export function endCaps(track: TrackLayout, variant: string): EndCap[] {
-  const used = new Map<string, Set<number>>();
-  for (const step of layoutPath(track, variant).steps) {
-    if (!used.has(step.piece)) used.set(step.piece, new Set());
-    used.get(step.piece)!.add(step.spline);
-  }
-  return endCapsFor(track.pieces, used);
+  return endCapsFor(track.pieces, usedBranches(track, variant));
 }
 
 /** `endCaps` for pieces whose used branches are given (piece name → branches the layout drives). */
@@ -103,46 +88,11 @@ export function endCapsFor(
 /** The profile point a cap stands on: point 4, the middle of the road. */
 const CAP_POINT = 4;
 
-/**
- * The cap's transform as a column-major 4×4 matrix (`0x0045bb40`): the track frame at the cap's
- * point of the piece, in the piece's own direction; on it the profile's point 4 and its normal,
- * lerped between the two keys around the point; a frame with that normal as up and the track's
- * direction as forward; and the half turn about up first, when the cap is turned. Null when the
- * piece or a key's profile is missing.
- */
+/** The cap's transform as a column-major 4×4 matrix (`placedMatrix` on point 4). */
 export function capMatrix(
   piece: TrackPiece,
   cap: EndCap,
   profiles: ReadonlyMap<string, TrackProfile> | Record<string, TrackProfile>,
 ): number[] | null {
-  const spline = piece.splines[cap.branch];
-  if (!spline || spline.length < 2) return null;
-  const keys = sortedKeys(piece);
-  const frame = pieceFrame(piece, keys, splineCursor(spline), cap.branch, cap.t, false);
-  const pair = keyPair(piece, keys, cap.branch, cap.t);
-  if (!pair) return null;
-  const get = (name: string) =>
-    profiles instanceof Map ? profiles.get(name) : (profiles as Record<string, TrackProfile>)[name];
-  const a = get(pair.a.profile);
-  const b = get(pair.b.profile);
-  const pa = a?.points[CAP_POINT];
-  const pb = b?.points[CAP_POINT];
-  if (!a || !b || !pa || !pb) return null;
-  const f = pair.f;
-  const q = [pa[0] + (pb[0] - pa[0]) * f, pa[1] + (pb[1] - pa[1]) * f];
-  const na = a.normals[CAP_POINT]!;
-  const nb = b.normals[CAP_POINT]!;
-  let n = [na[0] + (nb[0] - na[0]) * f, na[1] + (nb[1] - na[1]) * f];
-  const length = Math.hypot(n[0]!, n[1]!);
-  n = length > 1e-6 ? [n[0]! / length, n[1]! / length] : [0, 1];
-  // In the profile's plane (x along the frame's left, y up, z forward): up = the normal, the side
-  // axis = normal × forward = (ny, −nx).
-  const combine = (x: number, y: number, z: number): Vec3 =>
-    [0, 1, 2].map((i) => x * frame.left[i]! + y * frame.up[i]! + z * frame.forward[i]!) as Vec3;
-  const sign = cap.turned ? -1 : 1;
-  const xAxis = combine(sign * n[1]!, sign * -n[0]!, 0);
-  const yAxis = combine(n[0]!, n[1]!, 0);
-  const zAxis = combine(0, 0, sign);
-  const origin = combine(q[0]!, q[1]!, 0).map((v, i) => v + frame.position[i]!);
-  return [...xAxis, 0, ...yAxis, 0, ...zAxis, 0, ...origin, 1];
+  return placedMatrix(piece, cap.branch, cap.t, CAP_POINT, cap.turned, profiles);
 }

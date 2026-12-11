@@ -358,7 +358,13 @@ export async function nifToGltf(
     if (!b || nif.isUnknown(b)) return undefined;
     if (!("translation" in b)) return undefined; // not an NiAVObject
     const av = b as nif.NiAVObject & { type: string };
-    if (!options.includeHidden && av.flags & nif.AV_FLAG_HIDDEN) return undefined;
+    // Animation: the object's own tracks, and on geometry its texturing property's UV tracks.
+    const tracks: nif.AnimationTrack[] = nif.objectTracks(file.blocks, av);
+    const hidden = (av.flags & nif.AV_FLAG_HIDDEN) !== 0;
+    // A hidden object with a visibility track is shown by its animation, so it's kept (hidden).
+    const shownLater = tracks.some((t) => t.kind === "visibility");
+    let uvRest: nif.TextureTransform[] = [];
+    if (!options.includeHidden && hidden && !shownLater) return undefined;
 
     // Properties apply to the object and everything below it; nearer ones override.
     const props = new Map(inherited);
@@ -401,6 +407,15 @@ export async function nifToGltf(
     if (av.type === "NiTriStrips" || av.type === "NiTriShape") {
       const mesh = await geometry(ref, av as nif.NiGeometry, props, env);
       if (mesh !== undefined) node.mesh = mesh;
+      const texturing = props.get("NiTexturingProperty") as nif.NiTexturingProperty | undefined;
+      const uv = texturing ? nif.propertyTracks(file.blocks, texturing) : [];
+      if (uv.length) {
+        tracks.push(...uv);
+        uvRest = nif.textureTransforms(
+          texturing!,
+          uv.map((t) => t.slot),
+        );
+      }
     } else if ("children" in av) {
       const n = av as nif.NiNode;
       let children = n.children;
@@ -415,6 +430,12 @@ export async function nifToGltf(
       if (childIndices.length) node.children = childIndices;
     }
     if (node.mesh === undefined && !node.children) return undefined; // prune empty branches
+    if (tracks.length || (hidden && shownLater)) {
+      node.extras = {};
+      if (tracks.length) node.extras.animations = tracks;
+      if (uvRest.length) node.extras.textureTransforms = uvRest;
+      if (hidden) node.extras.hidden = true;
+    }
     return gltf.addNode(node);
   }
 

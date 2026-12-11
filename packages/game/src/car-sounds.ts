@@ -127,6 +127,8 @@ export class ImpactSounds {
 export const SHUNT_EVENT = "Game/Shunt_001";
 export const JACK_JUMP_EVENT = "Game/JumpJack_001";
 export const SPEEDUP_EVENT = "Game/Speedup_Square";
+/** A car broke a track obstacle (`0x0045d480`), at the car. */
+export const OBSTACLE_EVENT = "Game/Impact_Pillar";
 export const BOOST_FULL_EVENT = "Game/BoostFull";
 export const HEALTH_REFILL_EVENT = "Game/HealthRefill";
 export const LAP_RECORD_EVENT = "Game/LapRecord";
@@ -146,7 +148,7 @@ export interface SoundCue {
 
 /**
  * A car's sounds for the latest step's events (docs/executable/audio.md#race-and-car-sounds):
- * a shunt, jack jump or speed-up at any car; for a human's car also the boost burst of each new
+ * a shunt, jack jump, speed-up or broken obstacle at any car; for a human's car also the boost burst of each new
  * boost level, `BoostFull` while racing and `HealthRefill`.
  */
 export function carEventSounds(
@@ -158,6 +160,7 @@ export function carEventSounds(
   if (s.sounds.shunt) out.push({ event: SHUNT_EVENT, at: at.clone() });
   if (s.sounds.jackJump) out.push({ event: JACK_JUMP_EVENT, at: at.clone() });
   if (s.sounds.speedup) out.push({ event: SPEEDUP_EVENT, at: at.clone() });
+  if (s.sounds.obstacle) out.push({ event: OBSTACLE_EVENT, at: at.clone() });
   if (!human) return out;
   if (s.boostLevelUp > 0) out.push({ event: boostEvent(s.boostLevelUp), at: at.clone() });
   if (s.sounds.boostFull && !s.wrecked && !s.destroyed)

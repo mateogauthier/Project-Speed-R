@@ -12,7 +12,7 @@ What's known to be missing or wrong in the prototype, with where to look. Writte
 
 - **Cars fall off at loop entrances.** In two-car AI races about one car in five is wrecked by the edge catch (`edge-catch`), all at loop entrances (t03 short at 1698 and 2717 m, t05 short at 1540 and 2005 m): the car goes airborne at the entrance, slides, loses its speed on the wall (56 to 17 m/s in 2 s) and falls. To check: what launches it, and the original's loop handling. The two-car race harness is the one in `packages/game/test/track-drive.test.ts`.
 - **The AI's throttle** in those races is 0.7 (the arbitrator's scale, `0x004f1c10`: class 1's `speed_scale` 0.9, the form and the track length); in a race with a human, the alliance pacing changes it.
-- Not built: avoiding obstacles and steering for speed-up pads (`0x003db890`), the start boost (`0x003f7c80`, `0x003f80a0`), `post_race_braking`. See [executable/ai.md](executable/ai.md).
+- Not built: avoiding obstacles (the AI cars drive into them, breaking them above 20 m/s and losing health) and steering for speed-up pads (`0x003db890`), the start boost (`0x003f7c80`, `0x003f80a0`), `post_race_braking`. See [executable/ai.md](executable/ai.md).
 
 ## Visuals
 

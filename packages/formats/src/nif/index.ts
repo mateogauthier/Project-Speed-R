@@ -99,3 +99,5 @@ export * from "./texture.ts";
 export * from "./gx-texture.ts";
 export * from "./ps2-geometry.ts";
 export * from "./track.ts";
+export * from "./animation.ts";
+export * from "./animation-tracks.ts";

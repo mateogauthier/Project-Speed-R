@@ -10,7 +10,7 @@ Parser: [`packages/formats/src/nif/`](../../packages/formats/src/nif/).
 - Block sizes are stored, so blocks without a parser can be skipped safely. The parser checks that every block it does decode consumes **exactly** its recorded size, so a field-layout mistake is always reported, never silent.
 - The footer is `u32 count` followed by that many root block references.
 
-Validation status: **all 92,933 blocks in the 892 PS2 NIF/TRK files** either parse exactly or have no parser yet (animation, particles, lights and the game's `SR*` blocks).
+Validation status: **all 92,933 blocks in the 892 PS2 NIF/TRK files** either parse exactly or have no parser yet (morphs, particles, lights and the game's `SR*` blocks). The animation blocks below parse exactly in all 34 animated files.
 
 ## PS2 differences from nif.xml
 
@@ -101,6 +101,31 @@ entry × entryCount:
 **Axes:** the assets come from Maya and are already **Y-up**, right-handed. Cars are long along Z. No axis conversion is needed for glTF.
 
 **Node rotations** (`NiAVObject`, 9 floats): stored row by row for column vectors, so glTF's column-major matrix is the **transpose** of the file order. Read from the executable: the loader (`0x0027cae0`) puts file values 0, 3 and 6 in the first of three 16-byte axis vectors (1, 4, 7 in the second; 2, 5, 8 in the third), and the world update (`0x0027c310`) turns a child's translation by axis0·x + axis1·y + axis2·z, then scales it and adds the parent's translation. Writing the file order unchanged turns every rotated node the opposite way. On Aurora that put all of `Layer_0` (a quarter turn) half a turn off: the stadium, terrain and buildings sat off the road, and the crowd (under `cameraflash`, a quarter turn the other way) landed 315 m from the stands. With the transpose, the road runs through the stadium and the crowd ring's centre lands on the stands' centre.
+
+## Animation
+
+34 of the PS2 NIFs are animated: the obstacle (`t99gobs1`, three glow planes that move and loop each second), each track's scenery file (`tNNg*.nif`: scrolling and turning textures on screens, banners and lights, a few moving nodes), the countdown (`321go`), the menus' camera paths and the tracks' camera rigs (`*cam.nif`). Parsers: [`animation.ts`](../../packages/formats/src/nif/animation.ts); tracks and evaluation: [`animation-tracks.ts`](../../packages/formats/src/nif/animation-tracks.ts).
+
+The blocks follow nif.xml for 20.3.0.9: `NiTransformController`, `NiVisController`, `NiTextureTransformController` and `NiFloatExtraDataController` (each with its interpolator), `NiTransform`/`NiBool`/`NiFloatInterpolator`, and `NiTransformData`/`NiBoolData`/`NiFloatData`. Not parsed: `NiGeomMorpherController` (two blocks).
+
+| Block count                    | PS2 |
+| ------------------------------ | --- |
+| `NiTransformController`        | 540 |
+| `NiVisController`              | 100 |
+| `NiTextureTransformController` | 38  |
+| `NiFloatExtraDataController`   | 154 |
+
+What the data uses, checked on all 34 files:
+
+- **Keys:** Euler rotations (three float groups), quadratic translations, scales and floats, constant booleans, and a few linear quaternion groups. No TBC keys.
+- **Quaternions** are stored w, x, y, z, as ordinary rotations: the first key matches the node's rest rotation on 505 of 505 groups.
+- **Euler keys** turn about X, then Y, then Z (Rz · Ry · Rx for column vectors; three.js order `ZYX`), angles positive: the first keys match the rest rotation on 455 of 481 groups.
+- **Quadratic tangents:** the two stored values are the key's in-tangent, then its out-tangent, each already scaled to its interval (nif.xml calls them "forward" and "backward"). A Hermite segment uses the earlier key's out-tangent and the later key's in-tangent; with that, 1249 of 1286 keys meet their neighbours smoothly.
+- **Timing:** time · frequency + phase, then looped, bounced or clamped over start..stop by the flags' cycle (bits 1–2: 0 loop, 1 reverse, 2 clamp). Most controllers loop with frequency 1 and phase 0. 76 visibility controllers have start = stop = 0, a constant value; 16 of them show nodes the file stores hidden.
+- **Interpolator pose:** a part with no keys takes the interpolator's own value, unless it's −FLT_MAX (unset), in which case the node keeps its rest value.
+- **Texture transforms:** only the 32 animated texturing properties store a transform, all with the "Maya" method and centre (0.5, 0.5). The controllers change the base slot (0) and the glow slot (4): translate U, translate V and rotate (no scaling). The UV matrix is C · R · C⁻¹ · T · S, as niftools describes the Maya method. The rotation's direction is read from nowhere yet: compare a turning texture with PCSX2.
+
+The extractor writes each animated node's tracks to `extras.animations` (geometry also gets its texturing property's UV tracks, with the slots' rest transforms in `extras.textureTransforms`), and keeps hidden nodes that a visibility track shows, marked `extras.hidden`. The engine's `NifAnimator` plays them on one scene time; the game runs it on the race's time (slowed with the slow motion, stopped while paused), the viewer on the page's. The camera files have no geometry, so their paths aren't exported yet.
 
 ## Wii differences
 

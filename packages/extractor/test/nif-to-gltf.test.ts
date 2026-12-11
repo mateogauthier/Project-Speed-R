@@ -168,6 +168,43 @@ describe.skipIf(!existsSync(MACH6))("nifToGltf (PS2 game data)", () => {
   );
 });
 
+const OBSTACLE = PS2_MODEL("tracks/generic/models/t99gobs1.nif");
+const T02_SCENERY = PS2_MODEL("tracks/t02/models/t02gocc.nif");
+
+describe.skipIf(!existsSync(OBSTACLE))("nifToGltf animation (PS2 game data)", () => {
+  type AnimatedNode = {
+    name?: string;
+    extras?: { animations?: nif.AnimationTrack[]; textureTransforms?: nif.TextureTransform[] };
+  };
+  const animated = async (path: string) => {
+    const result = await nifToGltf(nif.parseNif(readFileSync(path), { platform: "ps2" }));
+    const report = await validateBytes(result.glb);
+    expect(report.issues.numErrors).toBe(0);
+    return (glbJson(result.glb).nodes as AnimatedNode[]).filter((n) => n.extras?.animations);
+  };
+
+  it("records the obstacle's glow planes' tracks in node extras", async () => {
+    const nodes = await animated(OBSTACLE);
+    expect(nodes.map((n) => n.name).sort()).toEqual(["pPlane1", "pPlane2", "pPlane3"]);
+    for (const n of nodes) {
+      expect(n.extras!.animations!.map((t) => t.kind).sort()).toEqual(["transform", "visibility"]);
+    }
+  });
+
+  it("records scenery's texture tracks with their slots' rest transforms", async () => {
+    const nodes = (await animated(T02_SCENERY)).filter((n) =>
+      n.extras!.animations!.some((t) => t.kind === "uv"),
+    );
+    expect(nodes.length).toBeGreaterThan(30);
+    for (const n of nodes) {
+      const slots = n.extras!.animations!.flatMap((t) => (t.kind === "uv" ? [t.slot] : []));
+      expect(n.extras!.textureTransforms!.map((t) => t.slot).sort()).toEqual(
+        [...new Set(slots)].sort(),
+      );
+    }
+  });
+});
+
 describe("vertexLighting", () => {
   const props = (flags?: number) =>
     new Map(

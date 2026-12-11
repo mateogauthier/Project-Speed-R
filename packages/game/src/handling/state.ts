@@ -572,8 +572,17 @@ export interface HandlingSounds {
   healthRefill: boolean;
   /** A speed-up pad's push started (ours: the start of a touch, see `Vehicle`). */
   speedup: boolean;
+  /** The car broke a track obstacle (`0x0045d480`). */
+  obstacle: boolean;
 }
 
 export function noSounds(): HandlingSounds {
-  return { shunt: false, jackJump: false, boostFull: false, healthRefill: false, speedup: false };
+  return {
+    shunt: false,
+    jackJump: false,
+    boostFull: false,
+    healthRefill: false,
+    speedup: false,
+    obstacle: false,
+  };
 }

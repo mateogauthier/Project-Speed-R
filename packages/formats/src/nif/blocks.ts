@@ -7,6 +7,17 @@
  */
 
 import { BinaryReader } from "../binary.ts";
+import {
+  readBoolData,
+  readBoolInterpolator,
+  readFloatData,
+  readFloatInterpolator,
+  readSingleInterpController,
+  readTextureTransformController,
+  readTransformData,
+  readTransformInterpolator,
+  type AnimationBlock,
+} from "./animation.ts";
 import { readPs2GeometryStreamer, type NiPS2GeometryStreamer } from "./ps2-geometry.ts";
 import {
   readTrackGeometry,
@@ -614,7 +625,8 @@ export type NifBlock =
   | NiExtraData
   | NiPS2GeometryStreamer
   | SRTrackPieceSaveData
-  | SRTrackGeometrySaveExtraData;
+  | SRTrackGeometrySaveExtraData
+  | AnimationBlock;
 
 type BlockParser = (r: NifReader) => NifBlock;
 
@@ -650,4 +662,14 @@ export const BLOCK_PARSERS: Readonly<Record<string, BlockParser>> = {
   NiIntegerExtraData: (r) => readExtraData(r, "NiIntegerExtraData"),
   NiBooleanExtraData: (r) => readExtraData(r, "NiBooleanExtraData"),
   NiFloatExtraData: (r) => readExtraData(r, "NiFloatExtraData"),
+  NiTransformController: (r) => readSingleInterpController(r, "NiTransformController"),
+  NiVisController: (r) => readSingleInterpController(r, "NiVisController"),
+  NiFloatExtraDataController: (r) => readSingleInterpController(r, "NiFloatExtraDataController"),
+  NiTextureTransformController: readTextureTransformController,
+  NiTransformInterpolator: readTransformInterpolator,
+  NiBoolInterpolator: readBoolInterpolator,
+  NiFloatInterpolator: readFloatInterpolator,
+  NiTransformData: readTransformData,
+  NiBoolData: readBoolData,
+  NiFloatData: readFloatData,
 };
