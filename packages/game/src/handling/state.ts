@@ -416,6 +416,11 @@ export interface HandlingState {
    * handling and the car-fu hits, read and cleared by the vehicle after each step.
    */
   sounds: HandlingSounds;
+  /**
+   * The sparks this tick's start asked for (`0x004e1350`, before the handling's tick): from body
+   * contacts and from wheels in the grind strip. Cleared each tick; see handling/sparks.ts.
+   */
+  sparks: SparkSource[];
   /** The car-fu moves. */
   carfu: CarfuState;
 
@@ -553,11 +558,22 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     boostFill: s.boostbarStartLevel,
     boostFull: false,
     sounds: noSounds(),
+    sparks: [],
     carfu: createCarfuState(),
     jump: createJumpState(),
     jumpRefused: false,
     wrecked: false,
   };
+}
+
+/**
+ * One call to the world's sparks (`0x004f7a40` → `0x00455170`): where, the velocity they're thrown
+ * along (its length is the speed), and the strength (0 to 1) that scales their number.
+ */
+export interface SparkSource {
+  point: THREE.Vector3;
+  velocity: THREE.Vector3;
+  intensity: number;
 }
 
 /** See `HandlingState.sounds`. */

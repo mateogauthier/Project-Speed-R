@@ -28,7 +28,7 @@ export function wheelAnchor(s: HandlingSettings, i: number): [number, number, nu
 }
 
 /** Where wheel `i`'s downforce is applied, in the car's axes. */
-function wheelPosition(s: HandlingSettings, i: number): [number, number, number] {
+export function wheelPosition(s: HandlingSettings, i: number): [number, number, number] {
   const [x, , z] = wheelAnchor(s, i);
   return [x, -s.wheelOffsetHeight, z];
 }
