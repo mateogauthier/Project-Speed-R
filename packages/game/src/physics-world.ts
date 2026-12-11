@@ -62,6 +62,8 @@ export const GROUP_CAR_SCENERY = 0x0010;
 export const GROUP_TERRAIN = 0x0020;
 /** Scenery of the concrete kind (`0x20000000`), whose contacts the car's impacts read. */
 export const GROUP_CONCRETE = 0x0040;
+/** The track's obstacles (`0x20000`): their contacts with the cars' capsules are decided per hit. */
+export const GROUP_OBSTACLE = 0x0080;
 
 /** Restitution of the original's scenery contacts that bounce (`0x0043ae70`). */
 const SCENERY_BOUNCE = 0.5;

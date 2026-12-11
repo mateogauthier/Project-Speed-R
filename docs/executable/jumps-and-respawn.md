@@ -88,7 +88,7 @@ The driver keeps a **stored track position** (`+0x454` piece, `+0x458` spline, `
 
 - **Stored on a jump piece** (the car fell during or after a jump): the car goes to the first piece after the jump pieces, **two car lengths** (`physics_shape_box_length`) into it. A car that falls in a gap is never sent back before the ramp.
 - **Otherwise**: looking ahead in steps of 10, `dj` is the distance to the next jump piece within 150 (else 150) and `ds` to the next point within 80 that climbs more than 20° (else 80). The search then walks **back** in steps of 10, adding 10 to both, until `dj` ≥ 150 and `ds` ≥ 80: an invalid point sets `ds` to 0; the search stops at a jump piece or the start of the track, and at an invalid point met after a valid one (then the last valid point is used). So a car gets **a run-up of 150 before a jump and 80 before a steep climb or bad road**, where the track allows.
-- **Obstacle shift**: an item of type 6 on the piece (not identified) near the point moves the point 4 car lengths past it, or before it if that would land on a jump piece.
+- **Obstacle shift**: an item of type 6 (an obstacle, [track-loading.md](track-loading.md#obstacles)) on the piece near the point moves the point 4 car lengths past it, or before it if that would land on a jump piece.
 - **Lateral slot**: the frame is taken at a point of the road's cross-section profile (`0x00461900`), trying indices 4, 3, 5, 2, 6 (table `0x005bfbf0`; deduced: the centre, then alternate sides), skipping one with another car 0–300 behind within 2 sideways; index 4 if none is free.
 
 ## AI drivers that are stuck
@@ -110,5 +110,5 @@ The driver keeps a **stored track position** (`+0x454` piece, `+0x458` spline, `
 - Runtime piece `+0x1c` (the jump set-up needs it to be zero), layout bytes 80, 82 and 83, the car state `+0x486` (it interacts oddly with the jump start), and `+0x3ac` (atan2(5, L), no reader found).
 - What the ride height of 5 is measured from, and what adds spin during a jump (car-fu, collisions).
 - Driver states 3, 4, 6, 8, 10, 11 and 13; the lap bookkeeping in `0x004bdd00`; `0x004d8710` in full.
-- The item type in the obstacle shift and the profile point indices.
+- The profile point indices in the obstacle shift.
 - In PCSX2: the 1.8 s countdown, the fallout timer's quarter speed, the jump's minimum speed and the ride height.

@@ -42,7 +42,7 @@ What to expect when driving, all of it from the original's rules and the game's 
 - In a slide the car keeps going along the road whichever way it points, at a reduced speed, and turns slowly back in line. It ends when the nose is back in line, or when the car slows below `slide_min_speed`. The HUD shows `DRIFT` and `SLIDE`.
 - Boosts come from a bar that fills at speed and from car-fu (below). The HUD shows how many are in hand.
 
-Not there yet: speed-up pads (so a 270° trick in a jump earns nothing), the slipstream, the second body, and damage from scenery and obstacles. Car-fu, contacts between cars and the health are in [Boost, health and car-fu](#boost-health-and-car-fu).
+Not there yet: the jump's speed-up (so a 270° trick in a jump earns nothing), the slipstream, the second body, and damage from scenery. The track's obstacles stop a car slower than 20 m/s and break under a faster one, which loses health ([executable/track-loading.md](../executable/track-loading.md#obstacles)). Car-fu, contacts between cars and the health are in [Boost, health and car-fu](#boost-health-and-car-fu).
 
 Constants that aren't from the game are named where they are used: the spawn and wheel constants at the top of `vehicle.ts`, the terrain rule in `Vehicle.setTerrainContact`, and the fallbacks for missing keys in `handling/settings.ts`. Constants in `forces.ts` and `handling.ts` are the original's, from the executable.
 
@@ -114,7 +114,7 @@ None of this says the car feels like the original: that needs the comparison in 
 1. Compare with the original in PCSX2: the frame rate, top speeds, how a drift and a slide start and end.
 2. Confirm the road edge and the track frame in PCSX2; the along-track direction at the car's u (`+0x2b0`) with its roll correction.
 3. The terrain across the road at Fuji and Skorost.
-4. Speed-up pads and obstacles; the AI's car-fu (the alliance behaviour).
+4. The AI steering round obstacles and for speed-up pads (`0x003db890`).
 5. Confirm the car-fu moves and hits in PCSX2.
 
 ## Speed-up pads

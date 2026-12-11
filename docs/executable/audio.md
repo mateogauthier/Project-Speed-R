@@ -74,12 +74,13 @@ Read and implemented (`carEventSounds` and `RaceSounds` in `car-sounds.ts`; the 
 | `Game/Shunt_001`       | a shunt starts (`0x004ddab0`)                                                                                                                | any                   | at the car |
 | `Game/JumpJack_001`    | a jack jump kicks the car (`0x004de370` → `0x004b8c70`)                                                                                      | any, per-car flag     | at the car |
 | `Game/Speedup_Square`  | a source (a speed-up pad, or a whole turn in a jump) first gives the car its speed-up, moving with a speed² of at least 0.1 (`0x004d8710`)   | any, per-car flag     | at the car |
+| `Game/Impact_Pillar`   | the car breaks a track obstacle (`0x0045d480`, [track-loading.md](track-loading.md#obstacles))                                               | any                   | at the car |
 | `Game/HealthRefill`    | a life-support press with health below 0.99 (`0x005ebfa4`) and a boost in hand or a fill above 0.01 (`0x004da120`), tested before the refill | human                 | 2D         |
 | `Game/LapRecord`       | a lap that's the driver's best in this race, the first counted lap included (`0x004e5ab0`)                                                   | human                 | 2D         |
 | `Game/FinalLapBell`    | the crossing that starts the final lap (`0x004e5ab0`)                                                                                        | human                 | 2D         |
 | `Game/FinishRace`      | the driver enters state 6, finished (`0x004b9630`)                                                                                           | human                 | 2D         |
 
-Not played by ours: `Game/Explosion_001` belongs to a world effect from `sr_world_effects` (`0x004ca2a0`, a method of the table at `0x005ea2c0`, with debris pieces; at most one every 1.5 s), and `Game/Impact_Pillar` to a breakable obstacle (`0x0045d480`, table `0x005e73d0`); neither exists in ours yet. `Game/boost_loop` and `Game/Health_Low_Warning` are named by no code or script, so the game doesn't use them.
+Not played by ours: `Game/Explosion_001` belongs to a world effect from `sr_world_effects` (`0x004ca2a0`, a method of the table at `0x005ea2c0`, with debris pieces; at most one every 1.5 s), which doesn't exist in ours yet. `Game/boost_loop` and `Game/Health_Low_Warning` are named by no code or script, so the game doesn't use them.
 
 Ours: a speed-up pad's sound plays when a touch starts (the original keeps a list of sources, each giving one speed-up at a time, which ours doesn't); the boost burst follows the level going up over a step, so a hyperspin's restart of the boost at the same level (lowered by one and raised again) plays nothing; the jump's speed-up isn't implemented.
 

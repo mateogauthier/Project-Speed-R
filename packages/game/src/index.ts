@@ -6,6 +6,8 @@ export * from "./track-guide.ts";
 export * from "./physics-world.ts";
 export * from "./scenery.ts";
 export * from "./end-caps.ts";
+export * from "./track-items.ts";
+export * from "./obstacles.ts";
 export * from "./handling/index.ts";
 export * from "./vehicle.ts";
 export * from "./carfu-hits.ts";
