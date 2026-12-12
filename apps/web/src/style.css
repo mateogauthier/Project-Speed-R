@@ -2163,3 +2163,105 @@ body:has(.home.over-race:not([hidden])) #hud {
   font: 700 calc(1.6 * var(--u)) var(--body);
   text-transform: none;
 }
+
+/* A match's roster (lobby-screens.ts): in the card's place, a title, a row per member and notes. */
+.home-card-item.roster {
+  top: calc(-3 * var(--u));
+  bottom: auto;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: calc(1.2 * var(--u));
+  text-align: left;
+}
+
+.roster-title {
+  font: 800 calc(2.8 * var(--u)) / 1 var(--display);
+  text-transform: uppercase;
+  transform: skewX(-12deg);
+}
+
+.roster-rows {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.45 * var(--u));
+  max-height: calc(21 * var(--u));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.roster-row {
+  display: flex;
+  align-items: center;
+  gap: calc(0.9 * var(--u));
+  min-height: calc(3 * var(--u));
+  padding: 0 calc(1 * var(--u));
+  border-radius: calc(0.4 * var(--u));
+  background: rgb(0 0 0 / 0.14);
+  font: 600 calc(1.4 * var(--u)) var(--body);
+}
+
+.roster-row.you {
+  background: rgb(255 255 255 / 0.24);
+}
+
+.roster-chip {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(7.5 * var(--u));
+  padding: calc(0.25 * var(--u)) calc(0.6 * var(--u));
+  border-radius: calc(0.3 * var(--u));
+  font: 700 calc(0.9 * var(--u)) var(--body);
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.roster-chip.host {
+  background: #fff;
+  color: var(--home-ink);
+}
+
+.roster-chip.ready {
+  background: #1f9d55;
+  color: #fff;
+}
+
+.roster-chip.waiting {
+  border: 1px solid rgb(255 255 255 / 0.6);
+  color: rgb(255 255 255 / 0.85);
+}
+
+.roster-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.roster-you {
+  flex: none;
+  font: 700 calc(0.9 * var(--u)) var(--body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.roster-car {
+  flex: none;
+  max-width: calc(10 * var(--u));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.roster-foot {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.35 * var(--u));
+  font: 500 calc(1.2 * var(--u)) / 1.35 var(--body);
+  color: rgb(255 255 255 / 0.9);
+}

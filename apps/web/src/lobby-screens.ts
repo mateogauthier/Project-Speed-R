@@ -70,6 +70,39 @@ function listCard(art: string): HTMLDivElement {
   return card;
 }
 
+/** A match's roster card: a title, a row per member, and lines under them. */
+function rosterCard(): HTMLDivElement {
+  const card = document.createElement("div");
+  card.className = "home-card-item roster";
+  card.innerHTML = `<div class="roster-title"></div><div class="roster-rows"></div><div class="roster-foot"></div>`;
+  return card;
+}
+
+/** One member's row: their state's chip, name, "you", car. */
+function rosterRow(
+  chip: string,
+  kind: string,
+  name: string,
+  you: string,
+  car: string,
+): HTMLElement {
+  const row = document.createElement("div");
+  row.className = `roster-row${you ? " you" : ""}`;
+  for (const [cls, text] of [
+    [`roster-chip ${kind}`, chip],
+    ["roster-name", name],
+    ["roster-you", you],
+    ["roster-car", car],
+  ] as const) {
+    if (!text && cls === "roster-you") continue;
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = text;
+    row.append(el);
+  }
+  return row;
+}
+
 function fillCard(card: HTMLElement, title: string, text: string): void {
   card.querySelector(".home-card-title")!.textContent = title;
   card.querySelector(".home-card-text")!.textContent = text;
@@ -269,7 +302,7 @@ export class OnlineLobby {
       values: o.cars.map((c) => c.name),
       index: 0,
     };
-    this.members = listCard("flags");
+    this.members = rosterCard();
     this.readyAction = {
       label: ours.ready,
       run: () => {
@@ -491,21 +524,32 @@ export class OnlineLobby {
     this.readyAction.label = me?.ready ? ours.notReady : ours.ready;
     this.startAction.hidden = !host;
     const carName = (id: string) => this.o.cars.find((c) => c.id === id)?.name ?? id;
-    const lines = room.people.map((p) => {
-      const tags = [p.host ? ours.host : "", p.id === room.you ? ours.you : ""].filter(Boolean);
-      const mark = p.host ? "★" : p.ready ? "✓" : "·";
-      return `${mark} ${p.name}${tags.length ? ` (${tags.join(", ")})` : ""} · ${carName(p.car)}`;
-    });
-    fillCard(
-      this.members,
-      `${ours.players} ${room.people.length}/${room.seats}`,
-      [
-        rules(this.o, room.settings),
-        "",
-        ...lines,
-        "",
-        host ? ours.hostHint : ours.waitingHost,
-      ].join("\n"),
+    const card = this.members;
+    card.querySelector(".roster-title")!.textContent =
+      `${ours.players} ${room.people.length}/${room.seats}`;
+    card.querySelector(".roster-rows")!.replaceChildren(
+      ...room.people.map((p) => {
+        const [chip, kind] = p.host
+          ? [`★ ${ours.host}`, "host"]
+          : p.ready
+            ? [`✓ ${ours.ready}`, "ready"]
+            : [ours.notReady, "waiting"];
+        return rosterRow(chip, kind, p.name, p.id === room.you ? ours.you : "", carName(p.car));
+      }),
+    );
+    const free = Math.max(0, room.seats - room.people.length);
+    const bots = room.settings.bots
+      ? ours.botsFill.replace("{n}", String(free))
+      : `${ours.bots}: ${ours.off}`;
+    const foot = card.querySelector(".roster-foot")!;
+    foot.replaceChildren(
+      ...[bots, rules(this.o, room.settings), host ? ours.hostHint : ours.waitingHost].map(
+        (text) => {
+          const line = document.createElement("div");
+          line.textContent = text;
+          return line;
+        },
+      ),
     );
     this.roomScreen.refresh();
   }
