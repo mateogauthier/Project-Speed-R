@@ -10,12 +10,15 @@
       "title": "Speed Racing Music",
       "artist": "IEPMusic"
     },
-    { "file": "audiogreen-phonk-167055.mp3", "title": "Phonk", "artist": "AudioGreen" },
     {
-      "file": "allworldmusic-energetic-fast-violin-driven-music-260272.mp3",
-      "title": "Energetic Fast Violin Driven Music",
-      "artist": "AllWorldMusic"
+      "file": "audiogreen-phonk-167055.mp3",
+      "title": "Phonk",
+      "artist": "AudioGreen"
     },
-    { "file": "joyinsound-speed-beats-390227.mp3", "title": "Speed Beats", "artist": "JoyInSound" }
+    {
+      "file": "joyinsound-speed-beats-390227.mp3",
+      "title": "Speed Beats",
+      "artist": "JoyInSound"
+    }
   ]
 }

@@ -6,13 +6,12 @@ The menus play the songs listed in `playlist.json`, from this folder, with a "no
 
 All from [Pixabay](https://pixabay.com/music/), under the [Pixabay Content License](https://pixabay.com/service/license-summary/): free to use in a project, with no attribution required (given here anyway). The licence doesn't allow distributing the files on their own, apart from a project like this one.
 
-| Song                               | Artist        | Pixabay id | File                                                          |
-| ---------------------------------- | ------------- | ---------- | ------------------------------------------------------------- |
-| Extreme Racing                     | StudioKolomna | 636589     | `studiokolomna-extreme-racing-636589.mp3`                     |
-| Speed Racing Music                 | IEPMusic      | 615206     | `iepmusic-speed-racing-music-615206.mp3`                      |
-| Phonk                              | AudioGreen    | 167055     | `audiogreen-phonk-167055.mp3`                                 |
-| Energetic Fast Violin Driven Music | AllWorldMusic | 260272     | `allworldmusic-energetic-fast-violin-driven-music-260272.mp3` |
-| Speed Beats                        | JoyInSound    | 390227     | `joyinsound-speed-beats-390227.mp3`                           |
+| Song               | Artist        | Pixabay id | File                                      |
+| ------------------ | ------------- | ---------- | ----------------------------------------- |
+| Extreme Racing     | StudioKolomna | 636589     | `studiokolomna-extreme-racing-636589.mp3` |
+| Speed Racing Music | IEPMusic      | 615206     | `iepmusic-speed-racing-music-615206.mp3`  |
+| Phonk              | AudioGreen    | 167055     | `audiogreen-phonk-167055.mp3`             |
+| Speed Beats        | JoyInSound    | 390227     | `joyinsound-speed-beats-390227.mp3`       |
 
 ## Adding or changing songs
 
