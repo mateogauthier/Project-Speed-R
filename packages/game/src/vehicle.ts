@@ -617,6 +617,31 @@ export class Vehicle {
   }
 
   /**
+   * Puts the car's body where another copy of the race has it (an online race's server, net.ts):
+   * its pose `ahead` seconds on at its velocity (the time the snapshot spent reaching us), and its
+   * velocities. The handling's own state stays, and the drawn pose eases from where it was.
+   */
+  correct(
+    snapshot: {
+      position: readonly number[];
+      rotation: readonly number[];
+      linvel: readonly number[];
+      angvel: readonly number[];
+    },
+    ahead = 0,
+  ): void {
+    const [px, py, pz] = snapshot.position as [number, number, number];
+    const [vx, vy, vz] = snapshot.linvel as [number, number, number];
+    const [qx, qy, qz, qw] = snapshot.rotation as [number, number, number, number];
+    const [ax, ay, az] = snapshot.angvel as [number, number, number];
+    this.body.setTranslation({ x: px + vx * ahead, y: py + vy * ahead, z: pz + vz * ahead }, true);
+    this.body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
+    this.body.setLinvel({ x: vx, y: vy, z: vz }, true);
+    this.body.setAngvel({ x: ax, y: ay, z: az }, true);
+    this.readState();
+  }
+
+  /**
    * Writes the pose `alpha` (0..1) of the way from the previous physics step to the latest one.
    * Rendering this instead of the latest pose hides the fixed physics rate: without it, frames
    * that take no step or two steps make the car visibly judder against the camera.

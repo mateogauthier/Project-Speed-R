@@ -20,6 +20,7 @@ import {
   createTrackWorld,
   gridSlot,
   Race,
+  RaceSim,
   loadRapier,
   parseAiSettings,
   castShapeRay,
@@ -36,9 +37,9 @@ import {
   VehicleAi,
   ImpactSounds,
   SurfaceSounds,
+  glbTriangles,
   type AiSettings,
 } from "../src/index.ts";
-import { glbTriangles } from "./glb.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const PS2 = resolve(ROOT, "extracted/ps2-raw/zip/ps2_ps2");
@@ -400,6 +401,106 @@ describe.skipIf(!hasData || !existsSync(ROAD))("racing", () => {
       }
     }
   }, 300_000);
+});
+
+describe.skipIf(!hasData || !existsSync(ROAD))("RaceSim", () => {
+  it("runs a 20-car race with nothing drawn: one human seat and 19 bots, all to the finish", async () => {
+    const rapier = await loadRapier();
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
+    );
+    const sim = new RaceSim(
+      rapier,
+      {
+        layout: layout("t01"),
+        route: "short",
+        profiles: profiles(),
+        road: [glbTriangles(readFileSync(ROAD))],
+        scenery: trackScenery("t01"),
+      },
+      [{ settings }, ...Array.from({ length: 19 }, () => ({ settings, bot: true }))],
+      { laps: 1, carClass: 1, ai: aiSettings(), random: seededRandom(1), seed: 1 },
+    );
+    expect(sim.humans).toBe(1);
+    expect(sim.bots.filter(Boolean)).toHaveLength(19);
+    // The human seat follows the driving line (the autopilot), as a remote player's inputs would.
+    const human = (_seat: number, v: Vehicle) =>
+      sim.race.canDrive(v)
+        ? { throttle: 1, brake: 0, steer: autopilotSteer(v), boost: false }
+        : { throttle: 0, brake: 0, steer: 0, boost: false };
+    for (let i = 0; i < 60 * 240 && sim.race.phase !== "over"; i++) sim.step(human);
+    sim.free();
+    expect(sim.race.phase).toBe("over");
+    // Every car finished, or was still racing when the time limit ran out (projected).
+    for (const r of sim.race.racers) expect(r.finished || r.stats.project).toBe(true);
+    expect(sim.race.racers[0]!.lapTimes).toHaveLength(1);
+  }, 120_000);
+
+  it("keeps every car's grid slot when a browser lists its own seat first", async () => {
+    const rapier = await loadRapier();
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
+    );
+    const track = {
+      layout: layout("t01"),
+      route: "short",
+      road: [glbTriangles(readFileSync(ROAD))],
+      scenery: [],
+    };
+    const options = {
+      laps: 1,
+      carClass: 1,
+      ai: aiSettings(),
+      random: seededRandom(1),
+      seed: 1,
+    } as const;
+    // The server's pool: two players, then three bots; the second player's browser order.
+    const bots = [false, false, true, true, true];
+    const server = new RaceSim(
+      rapier,
+      track,
+      bots.map((bot) => ({ settings, bot })),
+      options,
+    );
+    const order = [1, 0, 2, 3, 4];
+    const browser = new RaceSim(
+      rapier,
+      track,
+      order.map((k) => ({ settings, bot: bots[k] })),
+      { ...options, random: seededRandom(1), pool: order },
+    );
+    order.forEach((k, i) => {
+      const a = server.vehicles[k]!.body.translation();
+      const b = browser.vehicles[i]!.body.translation();
+      expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(1e-4);
+      expect(browser.race.racers[i]!.human).toBe(!bots[k]);
+    });
+    server.free();
+    browser.free();
+  });
+
+  it("keeps the human seats first", async () => {
+    const rapier = await loadRapier();
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
+    );
+    const track = {
+      layout: layout("t01"),
+      route: "short",
+      road: [glbTriangles(readFileSync(ROAD))],
+      scenery: [],
+    };
+    const options = {
+      laps: 1,
+      carClass: 1,
+      ai: aiSettings(),
+      random: seededRandom(1),
+      seed: 1,
+    } as const;
+    expect(
+      () => new RaceSim(rapier, track, [{ settings, bot: true }, { settings }], options),
+    ).toThrow();
+  });
 });
 
 describe.skipIf(!hasData || !existsSync(ROAD))("AI opponents", () => {

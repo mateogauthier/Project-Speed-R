@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Project Speed-R contributors
+
+/*
+ * Online races' messages (ours; the original has no online play). The server runs the race
+ * (`RaceSim`) and is its authority; each browser runs its own copy of it and corrects every car to
+ * the server's snapshots, and a player's browser sends its driver's controls for every step.
+ * Control messages are JSON text; snapshots and controls are binary.
+ */
+
+import type { SpeedClass } from "./handling/index.ts";
+import type { DriverControls, Vehicle } from "./vehicle.ts";
+
+/** The protocol's version: a client and a server of different versions don't race together. */
+export const NET_VERSION = 2;
+
+/** The server sends a snapshot every this many physics steps (20 a second at 60 steps). */
+export const SNAPSHOT_EVERY = 3;
+
+/** A race as the server set it up: enough for a browser to build the same one. */
+export interface NetRaceSetup {
+  /** The track's folder (`t01`…). */
+  track: string;
+  /** The route: `short`, `medium` or `long`. */
+  layout: string;
+  carClass: SpeedClass;
+  laps: number;
+  /** Seeds the bots' forms and their AI. */
+  seed: number;
+  /** Every seat's car id, in the grid's pool order (humans first). */
+  cars: string[];
+  /** Which seats a bot drives. */
+  bots: boolean[];
+}
+
+/** Server to browser (JSON). */
+export type ServerMessage =
+  | { type: "welcome"; version: number }
+  /**
+   * A race to build; the browser answers `ready` once it's loaded. `seat` is the one this browser
+   * drives, if any (else it watches).
+   */
+  | { type: "race"; setup: NetRaceSetup; seat?: number }
+  | { type: "error"; message: string };
+
+/** Browser to server (JSON). `play` asks for a seat, in that car, from the next race on. */
+export type ClientMessage =
+  { type: "hello"; version: number; play?: { car: string } } | { type: "ready" };
+
+/** One car in a snapshot: its body's pose and velocities, as Rapier holds them. */
+export interface CarSnapshot {
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+  linvel: [number, number, number];
+  angvel: [number, number, number];
+}
+
+export interface Snapshot {
+  /** The server's physics step the snapshot was taken after. */
+  tick: number;
+  cars: CarSnapshot[];
+}
+
+/** Message kind bytes of the binary messages. */
+const SNAPSHOT = 1;
+const CONTROLS = 2;
+/** Floats per car: position 3, rotation 4, linear 3 and angular velocity 3. */
+const CAR_FLOATS = 13;
+/** Kind (1), count (1), padding (2), tick (4). */
+const HEADER = 8;
+
+/** The cars' bodies after step `tick`, as a binary message. */
+export function encodeSnapshot(tick: number, vehicles: readonly Vehicle[]): ArrayBuffer {
+  const buffer = new ArrayBuffer(HEADER + vehicles.length * CAR_FLOATS * 4);
+  const view = new DataView(buffer);
+  view.setUint8(0, SNAPSHOT);
+  view.setUint8(1, vehicles.length);
+  view.setUint32(4, tick, true);
+  const f = new Float32Array(buffer, HEADER);
+  vehicles.forEach((v, k) => {
+    const p = v.body.translation();
+    const q = v.body.rotation();
+    const l = v.body.linvel();
+    const a = v.body.angvel();
+    f.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w, l.x, l.y, l.z, a.x, a.y, a.z], k * CAR_FLOATS);
+  });
+  return buffer;
+}
+
+/** A binary message's snapshot, or null if it isn't one. */
+export function decodeSnapshot(buffer: ArrayBuffer): Snapshot | null {
+  if (buffer.byteLength < HEADER) return null;
+  const view = new DataView(buffer);
+  if (view.getUint8(0) !== SNAPSHOT) return null;
+  const count = view.getUint8(1);
+  if (buffer.byteLength !== HEADER + count * CAR_FLOATS * 4) return null;
+  const f = new Float32Array(buffer, HEADER);
+  const cars = Array.from({ length: count }, (_, k): CarSnapshot => {
+    const o = k * CAR_FLOATS;
+    return {
+      position: [f[o]!, f[o + 1]!, f[o + 2]!],
+      rotation: [f[o + 3]!, f[o + 4]!, f[o + 5]!, f[o + 6]!],
+      linvel: [f[o + 7]!, f[o + 8]!, f[o + 9]!],
+      angvel: [f[o + 10]!, f[o + 11]!, f[o + 12]!],
+    };
+  });
+  return { tick: view.getUint32(4, true), cars };
+}
+
+/** Controls: kind (1), flags (1), jack, shunt, spin, spin held (1 each), step (4), 3 floats. */
+const CONTROLS_BYTES = 20;
+const FLAG = { boost: 1, slide: 2, torpedo: 4, lifeSupport: 8, roll: 16 } as const;
+
+/** A driver's controls for the browser's step `tick`, as a binary message. */
+export function encodeControls(tick: number, c: DriverControls): ArrayBuffer {
+  const buffer = new ArrayBuffer(CONTROLS_BYTES);
+  const view = new DataView(buffer);
+  const f = c.carfu ?? {};
+  view.setUint8(0, CONTROLS);
+  view.setUint8(
+    1,
+    (c.boost ? FLAG.boost : 0) |
+      (c.slide ? FLAG.slide : 0) |
+      (f.torpedo ? FLAG.torpedo : 0) |
+      (f.lifeSupport ? FLAG.lifeSupport : 0) |
+      (f.roll ? FLAG.roll : 0),
+  );
+  view.setInt8(2, f.jack ?? 0);
+  view.setInt8(3, f.shunt ?? 0);
+  view.setInt8(4, f.spin ?? 0);
+  view.setInt8(5, f.spinHeld ?? 0);
+  view.setUint32(6, tick, true);
+  view.setFloat32(10, c.throttle, true);
+  view.setFloat32(14, c.steering, true);
+  // The strafe needs less: a signed byte's steps of 1/127.
+  view.setInt8(18, Math.round(Math.max(-1, Math.min(1, c.strafe ?? 0)) * 127));
+  return buffer;
+}
+
+/** A binary message's controls and their step, or null if it isn't controls. */
+export function decodeControls(
+  buffer: ArrayBuffer,
+): { tick: number; controls: DriverControls } | null {
+  if (buffer.byteLength !== CONTROLS_BYTES) return null;
+  const view = new DataView(buffer);
+  if (view.getUint8(0) !== CONTROLS) return null;
+  const flags = view.getUint8(1);
+  const finite = (v: number, min: number, max: number) =>
+    Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : 0;
+  const small = (v: number, max: number) => Math.max(-max, Math.min(max, v));
+  return {
+    tick: view.getUint32(6, true),
+    controls: {
+      driver: true,
+      // The human driver's ranges (player.ts): a throttle of −1 to 1, the steering −1 to 1.
+      throttle: finite(view.getFloat32(10, true), -1, 1),
+      steering: finite(view.getFloat32(14, true), -1, 1),
+      strafe: view.getInt8(18) / 127,
+      boost: Boolean(flags & FLAG.boost),
+      slide: Boolean(flags & FLAG.slide),
+      carfu: {
+        jack: Math.max(0, Math.min(5, view.getInt8(2))),
+        shunt: small(view.getInt8(3), 1),
+        spin: small(view.getInt8(4), 1),
+        spinHeld: small(view.getInt8(5), 1),
+        torpedo: Boolean(flags & FLAG.torpedo),
+        lifeSupport: Boolean(flags & FLAG.lifeSupport),
+        roll: Boolean(flags & FLAG.roll),
+      },
+    },
+  };
+}
+
+/**
+ * The controls a step uses when the player's next ones haven't come: the same stick and held
+ * buttons, without the presses (a press counts on one step only).
+ */
+export function heldControls(c: DriverControls): DriverControls {
+  const f = c.carfu ?? {};
+  return {
+    ...c,
+    boost: false,
+    carfu: { jack: f.jack, spinHeld: f.spinHeld, roll: f.roll },
+  };
+}

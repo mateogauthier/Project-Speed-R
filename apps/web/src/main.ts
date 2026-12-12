@@ -4,13 +4,14 @@
 /*
  * Prototype: pick a track, layout, car and lap count, then race from the start grid with keyboard
  * or gamepad. The setup is mirrored in the URL hash (`#t=t01&l=short&car=mach_6&class=1&laps=2&go`),
- * so a session can be reproduced or opened straight into the race (`go`). Opponents (`opp=0…19`,
- * cars picked at random with `seed=<n>`) are driven by the original's AI (docs/gameplay/ai.md) and
- * start ahead of the player on the original's grid. Debug options: `demo` (the car drives itself),
- * `at=<metres>` (start that far along the lap, racing at once, with the lap counter seeded as if
- * past the line; no opponents) and `aiDebug` (each opponent's scan ahead, its corner sample in
- * red). The race rules are the original's (docs/executable/race-rules.md); the HUD shows what the
- * original's HUD (`0x0042b540`) shows.
+ * so a session can be reproduced or opened straight into the race (`go`). Opponents (19 from the
+ * menu, `opp=0…19` in the URL for tests, cars picked at random with `seed=<n>`) are driven by the
+ * original's AI (docs/gameplay/ai.md) and start ahead of the player on the original's grid. The
+ * race itself is `RaceSim` (game), which runs the same with nothing drawn. Debug options: `demo`
+ * (the car drives itself), `at=<metres>` (start that far along the lap, racing at once, with the
+ * lap counter seeded as if past the line; no opponents) and `aiDebug` (each opponent's scan
+ * ahead, its corner sample in red). The race rules are the original's
+ * (docs/executable/race-rules.md); the HUD shows what the original's HUD (`0x0042b540`) shows.
  */
 
 import * as THREE from "three";
@@ -56,7 +57,6 @@ import {
 import {
   autopilotSteer,
   capMatrix,
-  createTrackWorld,
   endCaps,
   BOOST_FULL_EVENT,
   boostEvent,
@@ -70,8 +70,6 @@ import {
   SPEEDUP_EVENT,
   OBSTACLE_EVENT,
   EXPLOSION_EVENT,
-  obstacleItems,
-  TrackObstacles,
   EngineSound,
   RaceSounds,
   type SoundCue,
@@ -86,7 +84,6 @@ import {
   musicFadeIn,
   findCarModel,
   formatRaceTime,
-  gridSlot,
   HumanDriver,
   humanDriverControls,
   loadRapier,
@@ -96,25 +93,25 @@ import {
   type Racer,
   sceneryFromResources,
   playerActions,
-  seasonForms,
   seededRandom,
   speechKey,
   speechSamples,
   SPEECH_EVENT,
   Simulation,
   STEP,
-  SpeedupPads,
   slowmoScale,
   TRACE_TICKS,
   TraceRecorder,
-  TrackGuide,
   Vehicle,
   VehicleAi,
   type CollisionMesh,
   type DriverControls,
   type VehicleControls,
+  RaceSim,
+  type AiSettings,
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
+import { RaceClient } from "./net-race.ts";
 import { currentLanguage, loadStrings, readGamepads, type MenuScreen } from "./front-menu.ts";
 import { applyAnisotropy, loadGraphics, saveGraphics, type Graphics } from "./graphics.ts";
 import { ControlsScreen } from "./controls-screen.ts";
@@ -402,6 +399,14 @@ interface Setup {
   opponents: number;
   /** Picks the opponents' cars and seeds their AI. */
   seed: number;
+  /**
+   * An online race's cars, every seat's in the grid's order (`opponents` and the player's `car`
+   * are then unused), and which seats a bot drives; the server's (net-race.ts).
+   */
+  field?: string[];
+  bots?: boolean[];
+  /** The seat of `field` this browser drives, if any (else it watches the first). */
+  seat?: number;
 }
 
 /** One visible wheel's nodes in the car model, with their modelled poses. */
@@ -500,6 +505,14 @@ interface Session {
    * original HUD's finish notice (`PlayerWins`), set once when the player finishes.
    */
   notes: { finalLap: number; best: number; wins: number; finished: boolean };
+  /** The race without its drawing (race-sim.ts in game); `sim` and `race` are its parts. */
+  raceSim: RaceSim;
+  /** An online race's connection (net-race.ts): its snapshots correct every car. */
+  remote?: RaceClient;
+  /** Physics steps run, matched to the server's at its first snapshot. */
+  tick: number;
+  /** An online race's seat of each of our cars, in the server's order (its snapshots'). */
+  pool?: number[];
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
@@ -636,19 +649,36 @@ async function start(setup: Setup): Promise<void> {
   menuMusic?.stop();
   stop();
   const track = tracks.find((t) => t.dir === setup.track)!;
-  const car = cars.find((c) => c.id === setup.car)!;
+  const byId = (id: string) => {
+    const found = cars.find((c) => c.id === id);
+    if (!found) throw new Error(`No car ${id} in this extraction`);
+    return found;
+  };
+  // An online race's seats with ours (or, watching, the first) listed first: the rest of the page
+  // knows the player as the first car. Each keeps its grid slot (`RaceSim`'s `pool`).
+  const own = setup.seat ?? 0;
+  const order = setup.field && [own, ...[...setup.field.keys()].filter((k) => k !== own)];
+  const field = order?.map((k) => setup.field![k]!);
+  const bots = order?.map((k) => Boolean(setup.bots?.[k]));
+  const car = byId(field?.[0] ?? setup.car);
   // The opponents' cars, at random from the catalogue without repeats or the player's car while
   // there are enough (ours: the original's choice of opponents isn't read), and their AI's
-  // generator.
+  // generator; or an online race's, as its server chose them.
   const random = seededRandom(setup.seed);
-  const pool = cars.filter((c) => c.id !== car.id);
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+  let opponents: CarEntry[];
+  if (field) opponents = field.slice(1).map(byId);
+  else {
+    const pool = cars.filter((c) => c.id !== car.id);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+    }
+    opponents = startAt
+      ? []
+      : Array.from({ length: setup.opponents }, (_, k) => pool[k % pool.length] ?? car);
   }
-  const opponents = startAt
-    ? []
-    : Array.from({ length: setup.opponents }, (_, k) => pool[k % pool.length] ?? car);
+  // Whether the first seat is driven here (else it's an online race's bot, and we watch it).
+  const driven = !demo && !bots?.[0];
   try {
     status.textContent = `Loading ${track.name}…`;
     const dir = `tracks/${track.dir}`;
@@ -688,7 +718,7 @@ async function start(setup: Setup): Promise<void> {
       text(`${dir}/physics_resources.xml`),
       text(car.settings),
       loadModel(car.model),
-      opponents.length ? text(aiFile) : Promise.resolve(""),
+      opponents.length || bots?.[0] ? text(aiFile) : Promise.resolve(""),
       Promise.all(
         opponents.map(async (c) => ({
           name: c.name,
@@ -716,13 +746,43 @@ async function start(setup: Setup): Promise<void> {
     const roadMeshes: CollisionMesh[] = meshesFromScene(road);
     // The scenery as the original loads it: the files the track's resource list names, by kind.
     const scenery = sceneryFromResources(parsePhysicsResources(resources), new Map(physics));
-    const physicsWorld = createTrackWorld(rapier, roadMeshes, scenery);
-
-    const guide = TrackGuide.fromLayout(layout, setup.layout, profiles ?? undefined);
+    // The race itself (race-sim.ts in game): the player's seat first (the original's pool), at
+    // the back of the grid, or (debugging) `at` metres along the lap; the opponents ahead, driven
+    // by the original's AI.
+    let ai: AiSettings | undefined;
+    if (rivals.length || !driven) {
+      const parsed = parseAiSettings(parseGameSettings(aiText));
+      if (parsed.missing.length) console.warn(`${aiFile}: missing ${parsed.missing.join(", ")}`);
+      ai = parsed.settings;
+    }
+    // The track's environment id (`T01`…), for the fastest-time key.
+    const environmentId = track.id.toUpperCase();
+    const raceSim = new RaceSim(
+      rapier,
+      { layout, route: setup.layout, profiles, road: roadMeshes, scenery },
+      [
+        { settings: parseGameSettings(settings), bot: Boolean(bots?.[0]) },
+        ...rivals.map((r, k) => ({
+          settings: parseGameSettings(r.settings),
+          bot: bots?.[k + 1] ?? true,
+        })),
+      ],
+      {
+        laps: setup.laps,
+        carClass: setup.carClass,
+        ai,
+        random,
+        seed: setup.seed,
+        startAt,
+        pool: order,
+        record: (_racer, time) =>
+          fastestTimeCheck(fastestTimeKey(environmentId, setup), time, car.name),
+      },
+    );
+    const { guide } = raceSim;
     // Scenery the layout drives through at a car's height (road-blockers.ts, ours).
     const blockers = hideRoadBlockers(env, guide);
     if (blockers.length) console.info(`Hidden scenery across the road: ${blockers.join(", ")}`);
-    const speedupPads = SpeedupPads.fromLayout(layout);
     // The pads drawn on the road with the track's pad texture (`level_speedup`) and the
     // billboard (`level_speedup_billboard`), when the extraction has them. `&nopads` hides them.
     if (!new URLSearchParams(location.hash.slice(1)).has("nopads")) {
@@ -732,12 +792,8 @@ async function start(setup: Setup): Promise<void> {
       ]);
       world.add(padMeshes(layout, guide, padMap, signMap));
     }
-    // The track's obstacles (`level_obstacle`) on the layout's road, with their physics.
-    const obstacles = new TrackObstacles(
-      rapier,
-      physicsWorld,
-      profiles ? obstacleItems(layout, setup.layout, profiles) : [],
-    );
+    // The track's obstacles (`level_obstacle`) on the layout's road, as drawn.
+    const { obstacles } = raceSim;
     let obstacleMeshes: ObstacleMeshes | null = null;
     const obstaclePath = parseModelResources(await text(`${dir}/resources.xml`)).get(
       "level_obstacle",
@@ -749,22 +805,7 @@ async function start(setup: Setup): Promise<void> {
       obstacleMeshes = new ObstacleMeshes(obstacleModel, obstacles.obstacles);
       world.add(obstacleMeshes.group);
     }
-    // The original's grid: the player (pool index 0) at the back, the opponents ahead; or
-    // (debugging) `at` metres along the lap.
-    const count = 1 + rivals.length;
-    const slot = gridSlot(guide, 0, count);
-    const vehicle = new Vehicle(rapier, physicsWorld, parseGameSettings(settings), guide, {
-      carClass: setup.carClass,
-      speedupPads,
-      ...(startAt
-        ? {
-            startIndex: Math.max(
-              0,
-              guide.samples.findIndex((sample) => sample.distance >= startAt % guide.length),
-            ),
-          }
-        : { startPiece: { piece: slot.piece, t: slot.t }, startLateral: slot.lateral }),
-    });
+    const vehicle = raceSim.vehicles[0]!;
     // The original draws the model at the car's `magical_scale`.
     carModel.scale.setScalar(vehicle.modelScale);
     scene.add(carModel);
@@ -777,9 +818,10 @@ async function start(setup: Setup): Promise<void> {
         vehicle,
         model: carModel,
         wheels: wheelNodes(carModel),
-        // The player's car has a human driver, unless it drives itself (`demo`).
-        engine: new EngineSound(!demo),
-        surface: demo
+        // The player's car has a human driver, unless it drives itself (`demo`) or we watch it.
+        engine: new EngineSound(driven),
+        ai: raceSim.bots[0],
+        surface: !driven
           ? undefined
           : {
               rules: new SurfaceSounds(),
@@ -788,50 +830,30 @@ async function start(setup: Setup): Promise<void> {
             },
       },
     ];
-    if (rivals.length) {
-      const { settings: ai, missing } = parseAiSettings(parseGameSettings(aiText));
-      if (missing.length) console.warn(`${aiFile}: missing ${missing.join(", ")}`);
-      // The season's forms (one race: a fresh season), spread and shuffled.
-      const forms = seasonForms(rivals.length, ai, random);
-      rivals.forEach((rival, k) => {
-        const { piece, t, lateral } = gridSlot(guide, k + 1, count);
-        const opponent = new Vehicle(
-          rapier,
-          physicsWorld,
-          parseGameSettings(rival.settings),
-          guide,
-          {
-            carClass: setup.carClass,
-            speedupPads,
-            startPiece: { piece, t },
-            startLateral: lateral,
-            player: false,
-          },
+    rivals.forEach((rival, k) => {
+      const opponent = raceSim.vehicles[k + 1]!;
+      rival.model.scale.setScalar(opponent.modelScale);
+      scene.add(rival.model);
+      const entry: Car = {
+        name: rival.name,
+        id: rival.id,
+        driver: rival.driver,
+        code: rival.code,
+        vehicle: opponent,
+        model: rival.model,
+        wheels: wheelNodes(rival.model),
+        engine: new EngineSound(false),
+        ai: raceSim.bots[k + 1],
+      };
+      if (aiDebug) {
+        entry.scan = new THREE.Points(
+          new THREE.BufferGeometry(),
+          new THREE.PointsMaterial({ size: 6, sizeAttenuation: false, vertexColors: true }),
         );
-        rival.model.scale.setScalar(opponent.modelScale);
-        scene.add(rival.model);
-        const entry: Car = {
-          name: rival.name,
-          id: rival.id,
-          driver: rival.driver,
-          code: rival.code,
-          vehicle: opponent,
-          model: rival.model,
-          wheels: wheelNodes(rival.model),
-          engine: new EngineSound(false),
-          ai: new VehicleAi(opponent, ai, { form: forms[k]!, seed: setup.seed * 31 + k }),
-        };
-        if (aiDebug) {
-          entry.scan = new THREE.Points(
-            new THREE.BufferGeometry(),
-            new THREE.PointsMaterial({ size: 6, sizeAttenuation: false, vertexColors: true }),
-          );
-          scene.add(entry.scan);
-        }
-        carList.push(entry);
-      });
-    }
-    const vehicles = carList.map((c) => c.vehicle);
+        scene.add(entry.scan);
+      }
+      carList.push(entry);
+    });
 
     // The cars' shadows from the sun (sun-shadows.ts): the track receives, before the effects
     // join the world.
@@ -902,25 +924,21 @@ async function start(setup: Setup): Promise<void> {
     const jumbotron = new Jumbotron(renderer);
     jumbotron.attach(world);
     applyAnisotropy(scene, Math.min(graphics.anisotropy, maxAnisotropy));
-    // The track's environment id (`T01`…), for the fastest-time key.
-    const environmentId = track.id.toUpperCase();
     session = {
       setup,
       post: [postSettings, grading],
       speedLines,
       notes: { finalLap: 0, best: 0, wins: 0, finished: false },
-      sim: new Simulation(physicsWorld, vehicles, obstacles),
+      raceSim,
+      remote: setup.field ? netClient : undefined,
+      pool: order,
+      tick: 0,
+      sim: raceSim.simulation,
       obstacles: obstacleMeshes,
       explosions,
       sparks,
       shadows,
-      race: new Race(guide, vehicles, {
-        laps: setup.laps,
-        humans: 1,
-        startRacing: startAt !== 0,
-        record: (_racer, time) =>
-          fastestTimeCheck(fastestTimeKey(environmentId, setup), time, car.name),
-      }),
+      race: raceSim.race,
       vehicle,
       cars: carList,
       world,
@@ -933,7 +951,8 @@ async function start(setup: Setup): Promise<void> {
       impacts: new ImpactSounds(),
       raceSounds: new RaceSounds(),
     };
-    writeHash(setup, true);
+    // An online race comes from its server, not the link.
+    if (!setup.field) writeHash(setup, true);
     status.textContent = "";
     hud.hidden = false;
     resultsMenu.hidden = true;
@@ -1259,9 +1278,10 @@ function frameUpdate(now: number): void {
       (raceSummary?.element.hidden ?? true) &&
       (endScreen?.element.hidden ?? true);
     if (pausePressed && canPause) setPaused(!paused);
-    if (!paused) {
-      const { race, vehicle } = session;
-      if (frame.pressed.has("reset") && race.canDrive(vehicle)) {
+    // An online race goes on under the pause menu.
+    if (!paused || session.remote) {
+      const { race, vehicle, remote } = session;
+      if (frame.pressed.has("reset") && race.canDrive(vehicle) && !remote) {
         vehicle.respawn();
         session.chase.snap();
       }
@@ -1276,15 +1296,20 @@ function frameUpdate(now: number): void {
         boost: false,
       };
       if (!demo) human.setActions(playerActions(frame));
-      const ais = new Map(session.cars.flatMap((car) => (car.ai ? [[car.vehicle, car.ai]] : [])));
       let playerControls: VehicleControls | DriverControls = NO_INPUT;
-      const drive = (v: Vehicle): VehicleControls | DriverControls => {
-        const controls = controlsFor(v);
-        if (v === vehicle) playerControls = controls;
-        return controls;
+      // The player's seat; the opponents' AI drives them inside the race (`RaceSim`). Online, the
+      // player's controls go to the server too, and the other players' cars coast between the
+      // server's snapshots (their controls aren't sent to us).
+      const drive = (seat: number, v: Vehicle): VehicleControls | DriverControls => {
+        if (seat !== 0) return NO_INPUT;
+        playerControls = controlsFor(v);
+        if (remote && "driver" in playerControls) {
+          remote.sendControls(session!.tick, playerControls);
+        }
+        return playerControls;
       };
       const controlsFor = (v: Vehicle): VehicleControls | DriverControls => {
-        if (v === vehicle && !demo) {
+        if (!demo) {
           // Every tick reads the player (`0x0042cf40`), so a press made while the car can't
           // drive is used up there and not kept for later. Ours: no input while held on the
           // grid (the original's state 1 allows all but the boost).
@@ -1293,8 +1318,7 @@ function frameUpdate(now: number): void {
             human.tick({ enabled: race.canDrive(v) && !stateFour, stateFour }),
           );
         }
-        if (!race.canDrive(v)) return NO_INPUT;
-        return ais.get(v)?.controls(STEP, race) ?? demoControls;
+        return race.canDrive(v) ? demoControls : NO_INPUT;
       };
       const respawns = vehicle.state.respawns;
       const { notes } = session;
@@ -1306,10 +1330,29 @@ function frameUpdate(now: number): void {
         slowmo.left = vehicle.settings.slowmoDuration;
       }
       slowmo.sinceHit = vehicle.state.sinceHit;
-      const timeScale = slowmoScale(slowmo.left, vehicle.settings.slowmoDuration);
+      // Not online: the server's race runs at its own pace.
+      const timeScale = remote ? 1 : slowmoScale(slowmo.left, vehicle.settings.slowmoDuration);
       slowmo.left = Math.max(0, slowmo.left - dt);
-      const alpha = session.sim.advance(dt * timeScale, drive, () => {
-        race.step(STEP);
+      let seconds = dt * timeScale;
+      if (remote) {
+        // Held on the grid until the server starts the race. Each new snapshot puts every car
+        // where the server has it, carried on by the steps we're ahead of it (or back by those
+        // we're behind); our step count starts at the first one's, so we show the race about
+        // the snapshots' travel time late.
+        const snapshot = remote.take();
+        if (snapshot) {
+          if (session.tick === 0) session.tick = snapshot.tick;
+          const ahead = Math.max(-0.5, Math.min(0.5, (session.tick - snapshot.tick) * STEP));
+          const { pool } = session;
+          session.raceSim.vehicles.forEach((v, k) => {
+            const car = snapshot.cars[pool?.[k] ?? k];
+            if (car) v.correct(car, ahead);
+          });
+        }
+        if (!remote.started) seconds = 0;
+      }
+      const alpha = session.raceSim.advance(seconds, drive, () => {
+        session!.tick++;
         carSoundsTick(session!);
         carEffectsTick(session!);
         const { stats } = race.racers[0]!;
@@ -2088,6 +2131,45 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+// --- Online races -------------------------------------------------------------------------------
+
+/**
+ * The race server's connection, while racing on one (`#play=<host:port>`, in the link's `car`) or
+ * watching (`#watch=<host:port>`); net-race.ts.
+ */
+let netClient: RaceClient | undefined;
+
+/**
+ * Races (in `car`) or watches the races of the server at `address` (`host:port`, or a `ws://` or
+ * `wss://` URL).
+ */
+function joinServer(address: string, car?: string): void {
+  const url = /^wss?:\/\//.test(address) ? address : `ws://${address}`;
+  status.textContent = `Connecting to ${url}…`;
+  netClient = new RaceClient(
+    url,
+    {
+      race: (setup, seat) =>
+        start({
+          track: setup.track,
+          layout: setup.layout,
+          car: setup.cars[0]!,
+          carClass: setup.carClass,
+          laps: setup.laps,
+          opponents: setup.cars.length - 1,
+          seed: setup.seed,
+          field: setup.cars,
+          bots: setup.bots,
+          seat,
+        }),
+      error: (message) => {
+        status.textContent = message;
+      },
+    },
+    car === undefined ? undefined : { car },
+  );
+}
+
 // --- Boot ---------------------------------------------------------------------------------------
 
 status.textContent = "Loading…";
@@ -2095,7 +2177,12 @@ loadCatalogue()
   .then(() => {
     status.textContent = "";
     void buildRaceMenus();
-    if (applyHash()) void start(readSetup());
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const server = hash.get("play") ?? hash.get("watch");
+    if (server) {
+      applyHash();
+      joinServer(server, hash.has("play") ? readSetup().car : undefined);
+    } else if (applyHash()) void start(readSetup());
     else void openFrontMenu();
   })
   .catch((err: Error) => {

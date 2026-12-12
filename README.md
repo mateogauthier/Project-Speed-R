@@ -2,7 +2,7 @@
 
 An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii), with online multiplayer, modern graphics, and button prompts that match your controller.
 
-> **Status: pre-alpha.** Single races against the AI are playable in the browser, on any of the six tracks with any of the 25 cars. Multiplayer and the server aren't built yet. **Current focus:** rebuilding the gameplay from the original's own logic, read from the executable with Ghidra. See the [roadmap](docs/PLAN.md), the [decisions](docs/decisions.md) and the [open work](docs/open-work.md).
+> **Status: pre-alpha.** Single races against the AI are playable in the browser, on any of the six tracks with any of the 25 cars. Online multiplayer has begun: a race server runs races that players join from the browser, with bots in the empty seats. **Current focus:** rebuilding the gameplay from the original's own logic, read from the executable with Ghidra. See the [roadmap](docs/PLAN.md), the [decisions](docs/decisions.md) and the [open work](docs/open-work.md).
 
 ## Status
 
@@ -13,7 +13,7 @@ An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2
 - **Sound:** the original's engine, car, impact and boost sounds, the race music, and the rivals' spoken lines.
 - **The game in the browser:** menus, race setup (track, layout, laps, car, up to 19 rivals), the race HUD, the pause menu and the results screens. Gamepads work, with button prompts to match, and the controls can be remapped. Graphics options include anisotropic filtering.
 
-**Not yet:** online multiplayer and the server, the championship and player profiles, replays, the countdown and help texts, and the menus' background videos. Handling feel and some AI and road-edge problems still need work. [docs/open-work.md](docs/open-work.md) lists the known problems.
+**Not yet:** a lobby and smooth online driving (the server's races are joined by link for now), the championship and player profiles, replays, the countdown and help texts, and the menus' background videos. Handling feel and some AI and road-edge problems still need work. [docs/open-work.md](docs/open-work.md) lists the known problems.
 
 ## No game files included
 
@@ -40,7 +40,8 @@ packages/
                  screen filter, audio
   game/          driving line, physics world, handling, road edges, race rules, AI,
                  car-fu, sound rules
-  server/        planned: serves the app and assets to invited players; multiplayer
+  server/        the race server (players and bots race, browsers follow); planned: serving
+                 the app and assets to invited players, lobbies
 apps/
   web/           the game: menus, races, HUD
   viewer/        dev tool for browsing extracted models

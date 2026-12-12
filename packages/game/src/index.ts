@@ -4,6 +4,7 @@
 export * from "./tuning.ts";
 export * from "./track-guide.ts";
 export * from "./physics-world.ts";
+export * from "./glb-collision.ts";
 export * from "./scenery.ts";
 export * from "./end-caps.ts";
 export * from "./track-items.ts";
@@ -18,6 +19,8 @@ export * from "./player.ts";
 export * from "./catalogue.ts";
 export * from "./circuit.ts";
 export * from "./race.ts";
+export * from "./race-sim.ts";
+export * from "./net.ts";
 export * from "./profile-section.ts";
 export * from "./road-shape.ts";
 export * from "./trace.ts";
