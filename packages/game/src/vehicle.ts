@@ -186,8 +186,17 @@ const WHEEL_FOLLOW_MIN_SPEED = 0.5;
 /** …and the wheel has moved at least this far (m) in the step. */
 const WHEEL_FOLLOW_MIN_MOVE = 0.001;
 
+/**
+ * Ours: an online correction's jump in the drawn car fades out with this time constant (s), so
+ * the car glides onto the server's pose instead of jumping to it.
+ */
+const DRAW_EASE_SECONDS = 0.1;
+/** Ours: a correction this far (m) is drawn as a jump (a respawn, a car far off). */
+const DRAW_EASE_MAX = 5;
 const v3 = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
+const tmpQ2 = new THREE.Quaternion();
+const jump3 = new THREE.Vector3();
 const up3 = new THREE.Vector3();
 const arm3 = new THREE.Vector3();
 const omega3 = new THREE.Vector3();
@@ -374,6 +383,12 @@ export class Vehicle {
   /** Pose before the latest physics step, for interpolated rendering. */
   private readonly previousPosition = new THREE.Vector3();
   private readonly previousQuaternion = new THREE.Quaternion();
+  /**
+   * What the drawn pose still carries of past corrections (`correct`): an offset added to the
+   * position and a turn applied before the rotation, both fading out (`DRAW_EASE_SECONDS`).
+   */
+  private readonly drawOffset = new THREE.Vector3();
+  private readonly drawTurn = new THREE.Quaternion();
 
   constructor(
     private readonly rapier: Rapier,
@@ -614,12 +629,15 @@ export class Vehicle {
     // No interpolation across a teleport.
     this.previousPosition.copy(this.state.position);
     this.previousQuaternion.copy(this.state.quaternion);
+    this.drawOffset.set(0, 0, 0);
+    this.drawTurn.identity();
   }
 
   /**
    * Puts the car's body where another copy of the race has it (an online race's server, net.ts):
    * its pose `ahead` seconds on at its velocity (the time the snapshot spent reaching us), and its
-   * velocities. The handling's own state stays, and the drawn pose eases from where it was.
+   * velocities. The handling's own state stays. The drawn car doesn't jump: it keeps where it
+   * was drawn and glides onto the new pose (`drawOffset`), unless the jump is large.
    */
   correct(
     snapshot: {
@@ -634,11 +652,27 @@ export class Vehicle {
     const [vx, vy, vz] = snapshot.linvel as [number, number, number];
     const [qx, qy, qz, qw] = snapshot.rotation as [number, number, number, number];
     const [ax, ay, az] = snapshot.angvel as [number, number, number];
+    const before = jump3.copy(this.state.position);
+    const beforeQ = tmpQ2.copy(this.state.quaternion);
     this.body.setTranslation({ x: px + vx * ahead, y: py + vy * ahead, z: pz + vz * ahead }, true);
     this.body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
     this.body.setLinvel({ x: vx, y: vy, z: vz }, true);
     this.body.setAngvel({ x: ax, y: ay, z: az }, true);
     this.readState();
+    // The jump: position by `before − after`, rotation by `before · after⁻¹`. The previous step's
+    // pose moves with the body, and the drawing keeps the jump to fade it out.
+    const { position, quaternion } = this.state;
+    const jump = before.sub(position);
+    const turn = beforeQ.multiply(tmpQ.copy(quaternion).invert());
+    this.previousPosition.sub(jump);
+    this.previousQuaternion.premultiply(tmpQ.copy(turn).invert());
+    if (jump.length() + this.drawOffset.length() > DRAW_EASE_MAX) {
+      this.drawOffset.set(0, 0, 0);
+      this.drawTurn.identity();
+      return;
+    }
+    this.drawOffset.add(jump);
+    this.drawTurn.multiply(turn);
   }
 
   /**
@@ -649,6 +683,15 @@ export class Vehicle {
   interpolatedPose(alpha: number, out: { position: THREE.Vector3; quaternion: THREE.Quaternion }) {
     out.position.lerpVectors(this.previousPosition, this.state.position, alpha);
     out.quaternion.slerpQuaternions(this.previousQuaternion, this.state.quaternion, alpha);
+    out.position.add(this.drawOffset);
+    out.quaternion.premultiply(this.drawTurn);
+  }
+
+  /** Fades the drawn pose's leftover corrections (`correct`) over `seconds`; call every frame. */
+  easeDrawing(seconds: number): void {
+    const keep = Math.exp(-seconds / DRAW_EASE_SECONDS);
+    this.drawOffset.multiplyScalar(keep);
+    this.drawTurn.slerp(tmpQ.identity(), 1 - keep);
   }
 
   /** Applies this tick's forces. Call before `world.step()`. */

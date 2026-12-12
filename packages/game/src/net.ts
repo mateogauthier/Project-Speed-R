@@ -13,7 +13,7 @@ import type { SpeedClass } from "./handling/index.ts";
 import type { DriverControls, Vehicle } from "./vehicle.ts";
 
 /** The protocol's version: a client and a server of different versions don't race together. */
-export const NET_VERSION = 4;
+export const NET_VERSION = 5;
 
 /** The server sends a snapshot every this many physics steps (20 a second at 60 steps). */
 export const SNAPSHOT_EVERY = 3;
@@ -111,6 +111,22 @@ export interface Snapshot {
    * car with.
    */
   acks: number[];
+  /**
+   * For each human seat, the controls the server used on its last step there: the other
+   * players' browsers drive those cars with them (without their presses, `heldControls`) until
+   * the next snapshot.
+   */
+  controls: DriverControls[];
+  /** For each human seat, whether a bot drives it now (its player left: `RaceSim.takeOver`). */
+  taken: boolean[];
+}
+
+/** A human seat in a snapshot: its acknowledged step tag and the controls used there. */
+export interface SnapshotSeat {
+  ack: number;
+  controls: DriverControls;
+  /** A bot drives the seat now. */
+  taken?: boolean;
 }
 
 /** Message kind bytes of the binary messages. */
@@ -118,26 +134,28 @@ const SNAPSHOT = 1;
 const CONTROLS = 2;
 /** Floats per car: position 3, rotation 4, linear 3 and angular velocity 3. */
 const CAR_FLOATS = 13;
-/** Kind (1), count (1), acks (1), padding (1), tick (4). */
+/** Kind (1), count (1), human seats (1), padding (1), tick (4). */
 const HEADER = 8;
 
 /**
- * The cars' bodies after step `tick`, and the human seats' acknowledged controls (`acks`), as a
- * binary message.
+ * The cars' bodies after step `tick`, and each human seat's acknowledged step and the controls
+ * used there (in the controls message's layout, the ack as its step), as a binary message.
  */
 export function encodeSnapshot(
   tick: number,
   vehicles: readonly Vehicle[],
-  acks: readonly number[] = [],
+  seats: readonly SnapshotSeat[] = [],
 ): ArrayBuffer {
   const carBytes = vehicles.length * CAR_FLOATS * 4;
-  const buffer = new ArrayBuffer(HEADER + carBytes + acks.length * 4);
+  const buffer = new ArrayBuffer(HEADER + carBytes + seats.length * CONTROLS_BYTES);
   const view = new DataView(buffer);
   view.setUint8(0, SNAPSHOT);
   view.setUint8(1, vehicles.length);
-  view.setUint8(2, acks.length);
+  view.setUint8(2, seats.length);
   view.setUint32(4, tick, true);
-  acks.forEach((a, k) => view.setUint32(HEADER + carBytes + k * 4, a, true));
+  seats.forEach((s, k) =>
+    writeControls(view, HEADER + carBytes + k * CONTROLS_BYTES, s.ack, s.controls, s.taken),
+  );
   const f = new Float32Array(buffer, HEADER, vehicles.length * CAR_FLOATS);
   vehicles.forEach((v, k) => {
     const p = v.body.translation();
@@ -155,9 +173,9 @@ export function decodeSnapshot(buffer: ArrayBuffer): Snapshot | null {
   const view = new DataView(buffer);
   if (view.getUint8(0) !== SNAPSHOT) return null;
   const count = view.getUint8(1);
-  const ackCount = view.getUint8(2);
+  const seatCount = view.getUint8(2);
   const carBytes = count * CAR_FLOATS * 4;
-  if (buffer.byteLength !== HEADER + carBytes + ackCount * 4) return null;
+  if (buffer.byteLength !== HEADER + carBytes + seatCount * CONTROLS_BYTES) return null;
   const f = new Float32Array(buffer, HEADER, count * CAR_FLOATS);
   const cars = Array.from({ length: count }, (_, k): CarSnapshot => {
     const o = k * CAR_FLOATS;
@@ -168,39 +186,27 @@ export function decodeSnapshot(buffer: ArrayBuffer): Snapshot | null {
       angvel: [f[o + 10]!, f[o + 11]!, f[o + 12]!],
     };
   });
-  const acks = Array.from({ length: ackCount }, (_, k) =>
-    view.getUint32(HEADER + carBytes + k * 4, true),
+  const seats = Array.from({ length: seatCount }, (_, k) =>
+    readControls(view, HEADER + carBytes + k * CONTROLS_BYTES),
   );
-  return { tick: view.getUint32(4, true), cars, acks };
+  return {
+    tick: view.getUint32(4, true),
+    cars,
+    acks: seats.map((s) => s.tick),
+    controls: seats.map((s) => s.controls),
+    taken: seats.map((s) => s.taken),
+  };
 }
 
 /** Controls: kind (1), flags (1), jack, shunt, spin, spin held (1 each), step (4), 3 floats. */
 const CONTROLS_BYTES = 20;
-const FLAG = { boost: 1, slide: 2, torpedo: 4, lifeSupport: 8, roll: 16 } as const;
+/** Bits of the flags byte; `taken` only in snapshots. */
+const FLAG = { boost: 1, slide: 2, torpedo: 4, lifeSupport: 8, roll: 16, taken: 32 } as const;
 
 /** A driver's controls for the browser's step `tick`, as a binary message. */
 export function encodeControls(tick: number, c: DriverControls): ArrayBuffer {
   const buffer = new ArrayBuffer(CONTROLS_BYTES);
-  const view = new DataView(buffer);
-  const f = c.carfu ?? {};
-  view.setUint8(0, CONTROLS);
-  view.setUint8(
-    1,
-    (c.boost ? FLAG.boost : 0) |
-      (c.slide ? FLAG.slide : 0) |
-      (f.torpedo ? FLAG.torpedo : 0) |
-      (f.lifeSupport ? FLAG.lifeSupport : 0) |
-      (f.roll ? FLAG.roll : 0),
-  );
-  view.setInt8(2, f.jack ?? 0);
-  view.setInt8(3, f.shunt ?? 0);
-  view.setInt8(4, f.spin ?? 0);
-  view.setInt8(5, f.spinHeld ?? 0);
-  view.setUint32(6, tick, true);
-  view.setFloat32(10, c.throttle, true);
-  view.setFloat32(14, c.steering, true);
-  // The strafe needs less: a signed byte's steps of 1/127.
-  view.setInt8(18, Math.round(Math.max(-1, Math.min(1, c.strafe ?? 0)) * 127));
+  writeControls(new DataView(buffer), 0, tick, c);
   return buffer;
 }
 
@@ -211,25 +217,63 @@ export function decodeControls(
   if (buffer.byteLength !== CONTROLS_BYTES) return null;
   const view = new DataView(buffer);
   if (view.getUint8(0) !== CONTROLS) return null;
-  const flags = view.getUint8(1);
+  const { tick, controls } = readControls(view, 0);
+  return { tick, controls };
+}
+
+function writeControls(
+  view: DataView,
+  at: number,
+  tick: number,
+  c: DriverControls,
+  taken = false,
+): void {
+  const f = c.carfu ?? {};
+  view.setUint8(at, CONTROLS);
+  view.setUint8(
+    at + 1,
+    (c.boost ? FLAG.boost : 0) |
+      (c.slide ? FLAG.slide : 0) |
+      (f.torpedo ? FLAG.torpedo : 0) |
+      (f.lifeSupport ? FLAG.lifeSupport : 0) |
+      (f.roll ? FLAG.roll : 0) |
+      (taken ? FLAG.taken : 0),
+  );
+  view.setInt8(at + 2, f.jack ?? 0);
+  view.setInt8(at + 3, f.shunt ?? 0);
+  view.setInt8(at + 4, f.spin ?? 0);
+  view.setInt8(at + 5, f.spinHeld ?? 0);
+  view.setUint32(at + 6, tick, true);
+  view.setFloat32(at + 10, c.throttle, true);
+  view.setFloat32(at + 14, c.steering, true);
+  // The strafe needs less: a signed byte's steps of 1/127.
+  view.setInt8(at + 18, Math.round(Math.max(-1, Math.min(1, c.strafe ?? 0)) * 127));
+}
+
+function readControls(
+  view: DataView,
+  at: number,
+): { tick: number; controls: DriverControls; taken: boolean } {
+  const flags = view.getUint8(at + 1);
   const finite = (v: number, min: number, max: number) =>
     Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : 0;
   const small = (v: number, max: number) => Math.max(-max, Math.min(max, v));
   return {
-    tick: view.getUint32(6, true),
+    tick: view.getUint32(at + 6, true),
+    taken: Boolean(flags & FLAG.taken),
     controls: {
       driver: true,
       // The human driver's ranges (player.ts): a throttle of −1 to 1, the steering −1 to 1.
-      throttle: finite(view.getFloat32(10, true), -1, 1),
-      steering: finite(view.getFloat32(14, true), -1, 1),
-      strafe: view.getInt8(18) / 127,
+      throttle: finite(view.getFloat32(at + 10, true), -1, 1),
+      steering: finite(view.getFloat32(at + 14, true), -1, 1),
+      strafe: view.getInt8(at + 18) / 127,
       boost: Boolean(flags & FLAG.boost),
       slide: Boolean(flags & FLAG.slide),
       carfu: {
-        jack: Math.max(0, Math.min(5, view.getInt8(2))),
-        shunt: small(view.getInt8(3), 1),
-        spin: small(view.getInt8(4), 1),
-        spinHeld: small(view.getInt8(5), 1),
+        jack: Math.max(0, Math.min(5, view.getInt8(at + 2))),
+        shunt: small(view.getInt8(at + 3), 1),
+        spin: small(view.getInt8(at + 4), 1),
+        spinHeld: small(view.getInt8(at + 5), 1),
         torpedo: Boolean(flags & FLAG.torpedo),
         lifeSupport: Boolean(flags & FLAG.lifeSupport),
         roll: Boolean(flags & FLAG.roll),

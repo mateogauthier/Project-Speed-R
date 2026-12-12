@@ -78,6 +78,8 @@ const LOAD_WAIT = 30;
  */
 const MAX_QUEUED = 6;
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
+/** A human seat's controls in the snapshots before its player's first ones: none. */
+const IDLE: DriverControls = { driver: true, throttle: 0, steering: 0, boost: false, slide: false };
 
 /** A human seat's controls: those still to use (with their step tags), and the last used. */
 interface SeatInput {
@@ -85,6 +87,8 @@ interface SeatInput {
   last: DriverControls | VehicleControls;
   /** The step tag of the last controls used (the snapshots' `acks`). */
   ack: number;
+  /** Its player left, and a bot drives it. */
+  taken: boolean;
 }
 
 export class RaceRoom {
@@ -151,7 +155,11 @@ export class RaceRoom {
     if (k < 0) return;
     this.members.splice(k, 1);
     delete member.room;
-    if (member.seat !== undefined) this.sim?.takeOver(member.seat);
+    if (member.seat !== undefined) {
+      this.sim?.takeOver(member.seat);
+      const input = this.inputs[member.seat];
+      if (input) input.taken = true;
+    }
     delete member.seat;
     if (!this.members.length) return;
     if (this.state === "loading") this.startIfLoaded();
@@ -224,8 +232,12 @@ export class RaceRoom {
       sim.step((seat) => this.seatControls(seat));
       this.tick++;
       if (this.tick % SNAPSHOT_EVERY === 0) {
-        const acks = this.inputs.map((i) => i.ack);
-        this.broadcast(encodeSnapshot(this.tick, sim.vehicles, acks));
+        const seats = this.inputs.map((i) => ({
+          ack: i.ack,
+          controls: "driver" in i.last ? i.last : IDLE,
+          taken: i.taken,
+        }));
+        this.broadcast(encodeSnapshot(this.tick, sim.vehicles, seats));
       }
       if (sim.race.phase === "over") {
         this.state = "over";
@@ -300,7 +312,7 @@ export class RaceRoom {
       bots: cars.map((_, k) => k >= players.length),
     };
     this.sim = raceFromSetup(this.rapier, this.data, setup);
-    this.inputs = players.map(() => ({ queue: [], last: NO_INPUT, ack: 0 }));
+    this.inputs = players.map(() => ({ queue: [], last: NO_INPUT, ack: 0, taken: false }));
     this.setup = setup;
     this.state = "loading";
     this.stateTime = 0;

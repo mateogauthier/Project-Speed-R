@@ -24,8 +24,13 @@ import {
   OwnCarPrediction,
   encodeSnapshot,
   decodeSnapshot,
+  type Snapshot,
   SNAPSHOT_EVERY,
   type VehicleControls,
+  type DriverControls,
+  heldControls,
+  encodeControls,
+  decodeControls,
   loadRapier,
   parseAiSettings,
   castShapeRay,
@@ -532,7 +537,18 @@ describe.skipIf(!hasData || !existsSync(ROAD))("RaceSim", () => {
         return held;
       });
       if (tick % SNAPSHOT_EVERY === 0) {
-        down.push({ at: tick + DELAY, snapshot: encodeSnapshot(tick, server.vehicles, [ack]) });
+        // (These controls aren't a driver's: the snapshot carries none for the seat.)
+        const controls = {
+          driver: true as const,
+          throttle: 0,
+          steering: 0,
+          boost: false,
+          slide: false,
+        };
+        down.push({
+          at: tick + DELAY,
+          snapshot: encodeSnapshot(tick, server.vehicles, [{ ack, controls }]),
+        });
       }
       // The browser: the snapshots that have come.
       while (down[0] && down[0].at <= tick) {
@@ -565,6 +581,142 @@ describe.skipIf(!hasData || !existsSync(ROAD))("RaceSim", () => {
     expect(errors[Math.floor(errors.length / 2)]!).toBeLessThan(0.3);
     expect(errors[Math.floor(errors.length * 0.95)]!).toBeLessThan(1.5);
     expect(corrections.blend).toBeGreaterThan(corrections.snap);
+  }, 120_000);
+
+  it("drives the other players' cars online with their controls, and glides them onto each snapshot", async () => {
+    const rapier = await loadRapier();
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
+    );
+    const track = {
+      layout: layout("t01"),
+      route: "short",
+      profiles: profiles(),
+      road: [glbTriangles(readFileSync(ROAD))],
+      scenery: trackScenery("t01"),
+    };
+    // Two players and a bot; the server's players are driven by AIs standing in for people.
+    const seats = [{ settings }, { settings }, { settings, bot: true }];
+    const options = (seed: number) =>
+      ({
+        laps: 2,
+        carClass: 1,
+        ai: aiSettings(),
+        random: seededRandom(seed),
+        seed,
+        startAt: 40,
+      }) as const;
+    const server = new RaceSim(rapier, track, seats, options(9));
+    const players = [0, 1].map(
+      (k) => new VehicleAi(server.vehicles[k]!, aiSettings(), { seed: k }),
+    );
+    // Browsers in step with the server here, with the same snapshots. Each snapshot puts every
+    // car where it has it, carried on in a straight line by how far we're past its step (in the
+    // game, the round trip). Between snapshots:
+    // - "before": the other players coast, and the drawn cars jump at each snapshot;
+    // - "eased": the drawn cars glide onto each snapshot (`easeDrawing`);
+    // - "controls": eased, and the other players drive with the controls the snapshots carry.
+    const modes = ["before", "eased", "controls"] as const;
+    const browsers = modes.map(() => new RaceSim(rapier, track, seats, options(9)));
+    const DELAY = 6; // steps each way
+    const down: { at: number; snapshot: ArrayBuffer }[] = [];
+    const used: DriverControls[] = [];
+    let remote: DriverControls[] = [];
+    const truth: THREE.Vector3[][] = [];
+    const drawnAt = modes.map(() => [] as THREE.Vector3[][]);
+    const drawn = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+    const idle = { throttle: 0, brake: 0, steer: 0, boost: false };
+    for (let tick = 0; tick < 40 / STEP; tick++) {
+      server.step((seat, v) => {
+        // As a player's browser sends them: in the message's ranges.
+        const ai = players[seat]!.controls(STEP, server.race) as DriverControls;
+        const c = decodeControls(encodeControls(tick, ai))!.controls;
+        used[seat] = c;
+        return server.race.canDrive(v) ? c : { ...c, throttle: 0, steering: 0 };
+      });
+      truth.push(server.vehicles.map((v) => v.state.position.clone()));
+      if (tick % SNAPSHOT_EVERY === 0) {
+        const seatsNow = used.map((controls) => ({ ack: tick, controls }));
+        down.push({ at: tick + DELAY, snapshot: encodeSnapshot(tick, server.vehicles, seatsNow) });
+      }
+      const arrived: Snapshot[] = [];
+      while (down[0] && down[0].at <= tick) arrived.push(decodeSnapshot(down.shift()!.snapshot)!);
+      modes.forEach((mode, m) => {
+        const sim = browsers[m]!;
+        sim.step((seat) => (mode === "controls" ? (remote[seat] ?? idle) : idle));
+        for (const snapshot of arrived) {
+          snapshot.cars.forEach((c, k) =>
+            sim.vehicles[k]!.correct(c, (tick - snapshot.tick) * STEP),
+          );
+        }
+        drawnAt[m]!.push(
+          sim.vehicles.map((v) => {
+            // "before": no easing at all.
+            v.easeDrawing(mode === "before" ? 1e3 : STEP);
+            v.interpolatedPose(1, drawn);
+            return drawn.position.clone();
+          }),
+        );
+      });
+      if (arrived.length) remote = arrived.at(-1)!.controls.map(heldControls);
+    }
+    const far = server.race.racers[1]!.distanceRaced;
+    server.free();
+    const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]!;
+    const p95 = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.95)]!;
+    // Per mode, for the other player's car (1) and the bot (2), from 2 s in: how far the drawn car
+    // is from the server's at the same step, and how much its step-to-step motion changes (m per
+    // step, a jump shows as a large change).
+    type Stat = { off: number[]; jerk: number[] };
+    const stats = modes.map((_, m) => {
+      const d = drawnAt[m]!;
+      return [1, 2].map((k) => {
+        const off: number[] = [];
+        const jerk: number[] = [];
+        for (let t = 120; t < d.length; t++) {
+          off.push(d[t]![k]!.distanceTo(truth[t]![k]!));
+          const a = d[t]![k]!.clone().sub(d[t - 1]![k]!);
+          const b = d[t - 1]![k]!.clone().sub(d[t - 2]![k]!);
+          jerk.push(a.sub(b).length());
+        }
+        const stat: Stat = { off: [median(off), p95(off)], jerk: [median(jerk), p95(jerk)] };
+        return stat;
+      });
+    });
+    const [before, eased, controls] = stats as [Stat[], Stat[], Stat[]];
+    // The stand-in player raced.
+    expect(far).toBeGreaterThan(800);
+    // Without easing, the drawn cars jump at each snapshot (p95 10 cm or more a step here); eased,
+    // a fifth or less of that.
+    expect(before[0]!.jerk[1]!).toBeGreaterThan(0.08);
+    expect(eased[0]!.jerk[1]!).toBeLessThan(before[0]!.jerk[1]! / 4);
+    expect(eased[1]!.jerk[1]!).toBeLessThan(before[1]!.jerk[1]! / 4);
+    // The other player's controls make its drawn car move more steadily still, and nearer the
+    // server's.
+    expect(controls[0]!.jerk[0]!).toBeLessThan(eased[0]!.jerk[0]! * 0.8);
+    expect(controls[0]!.off[1]!).toBeLessThan(eased[0]!.off[1]!);
+    // Easing costs little accuracy: the drawn car stays within half a metre of the server's.
+    expect(controls[0]!.off[1]!).toBeLessThan(0.5);
+    const driven = browsers[2]!;
+    for (const b of [browsers[0]!, browsers[1]!]) b.free();
+
+    // The drawn car doesn't jump at a correction: it's where it was, then glides onto the body.
+    const v = driven.vehicles[1]!;
+    v.interpolatedPose(1, drawn);
+    const was = drawn.position.clone();
+    const p = v.state.position;
+    v.correct({
+      position: [p.x + 1, p.y, p.z],
+      rotation: v.state.quaternion.toArray(),
+      linvel: [0, 0, 0],
+      angvel: [0, 0, 0],
+    });
+    v.interpolatedPose(1, drawn);
+    expect(drawn.position.distanceTo(was)).toBeLessThan(1e-4);
+    v.easeDrawing(0.5);
+    v.interpolatedPose(1, drawn);
+    expect(drawn.position.distanceTo(v.state.position)).toBeLessThan(0.01);
+    driven.free();
   }, 120_000);
 
   it("keeps the human seats first", async () => {

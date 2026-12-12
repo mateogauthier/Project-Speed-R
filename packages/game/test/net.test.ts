@@ -25,9 +25,25 @@ const car = (k: number) =>
 
 describe("snapshots", () => {
   it("carry every car's body through the binary message", () => {
-    const snapshot = decodeSnapshot(encodeSnapshot(1234, [car(1), car(2), car(3)], [1200, 7]));
+    const idle: DriverControls = {
+      driver: true,
+      throttle: 0,
+      steering: 0,
+      strafe: 0,
+      boost: false,
+      slide: false,
+    };
+    const driving = { ...idle, throttle: 1, steering: -0.25 };
+    const seats = [
+      { ack: 1200, controls: driving },
+      { ack: 7, controls: idle, taken: true },
+    ];
+    const snapshot = decodeSnapshot(encodeSnapshot(1234, [car(1), car(2), car(3)], seats));
     expect(snapshot?.tick).toBe(1234);
     expect(snapshot?.acks).toEqual([1200, 7]);
+    expect(snapshot?.taken).toEqual([false, true]);
+    expect(snapshot?.controls[0]).toMatchObject({ throttle: 1, steering: -0.25, boost: false });
+    expect(snapshot?.controls[1]).toMatchObject({ throttle: 0, steering: 0 });
     expect(snapshot?.cars).toHaveLength(3);
     expect(snapshot?.cars[1]).toEqual({
       position: [2, 2.5, -2],

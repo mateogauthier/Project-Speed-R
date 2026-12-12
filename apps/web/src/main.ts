@@ -85,6 +85,7 @@ import {
   findCarModel,
   formatRaceTime,
   HumanDriver,
+  heldControls,
   humanDriverControls,
   loadRapier,
   parseAiSettings,
@@ -518,6 +519,11 @@ interface Session {
   pool?: number[];
   /** Playing online: our own car, run ahead of the server and kept to it. */
   prediction?: OwnCarPrediction;
+  /**
+   * Online: the other players' controls by server seat, from the latest snapshot (without their
+   * presses), which drive their cars here until the next.
+   */
+  remoteControls?: (DriverControls | undefined)[];
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
@@ -1310,10 +1316,13 @@ function frameUpdate(now: number): void {
       if (!demo) human.setActions(playerActions(frame));
       let playerControls: VehicleControls | DriverControls = NO_INPUT;
       // The player's seat; the opponents' AI drives them inside the race (`RaceSim`). Online, the
-      // player's controls go to the server too, and the other players' cars coast between the
-      // server's snapshots (their controls aren't sent to us).
+      // player's controls go to the server too, and the other players' cars drive with the
+      // controls the latest snapshot says they used.
       const drive = (seat: number, v: Vehicle): VehicleControls | DriverControls => {
-        if (seat !== 0) return NO_INPUT;
+        if (seat !== 0) {
+          const server = session!.pool?.[seat] ?? seat;
+          return session!.remoteControls?.[server] ?? NO_INPUT;
+        }
         playerControls = controlsFor(v);
         if (remote && "driver" in playerControls) {
           remote.sendControls(session!.tick, playerControls);
@@ -1362,10 +1371,13 @@ function frameUpdate(now: number): void {
           const ahead = prediction
             ? Math.min(prediction.rtt, MAX_AHEAD)
             : Math.max(-MAX_AHEAD, Math.min(MAX_AHEAD, (session.tick - snapshot.tick) * STEP));
+          session.remoteControls = snapshot.controls.map(heldControls);
           session.raceSim.vehicles.forEach((v, k) => {
             const seat = pool?.[k] ?? k;
             const car = snapshot.cars[seat];
             if (!car) return;
+            // A player who left: a bot drives the car on the server, and so here.
+            if (snapshot.taken[seat] && k !== 0) session!.raceSim.takeOver(k);
             const ack = snapshot.acks[seat];
             if (k === 0 && prediction && ack !== undefined) {
               prediction.reconcile(v, car, ack, session!.tick, performance.now());
@@ -1388,6 +1400,7 @@ function frameUpdate(now: number): void {
         }
       });
       if (vehicle.state.respawns !== respawns) session.chase.snap();
+      if (remote) for (const v of session.raceSim.vehicles) v.easeDrawing(dt);
       syncCars(alpha);
       // Obstacles broken on these steps: hidden, their hull pieces thrown.
       for (const hit of session.sim.takeBreaks()) session.obstacles?.break(hit);
