@@ -111,6 +111,10 @@ const OUR_TEXT = {
     waitingHost: "Waiting for the host to start.",
     hostHint: "Start when everyone is ready. Bots fill the empty seats.",
     connecting: "Connecting to the race server…",
+    retry: "Try again",
+    noServer: "Can't reach the race server",
+    NoServer:
+      "Is the server running? The host starts it with pnpm server; add #server=<host:port> to the address for another one.",
   },
   es: {
     SinglePlayer: "Corre contra la IA en cualquier pista: una carrera o contrarreloj.",
@@ -170,6 +174,10 @@ const OUR_TEXT = {
     waitingHost: "Esperando a que el anfitrión empiece.",
     hostHint: "Empieza cuando todos estén listos. Los bots llenan los lugares vacíos.",
     connecting: "Conectando con el servidor de carreras…",
+    retry: "Reintentar",
+    noServer: "No se puede conectar al servidor de carreras",
+    NoServer:
+      "¿Está funcionando el servidor? El anfitrión lo inicia con pnpm server; agrega #server=<host:port> a la dirección para usar otro.",
   },
 };
 

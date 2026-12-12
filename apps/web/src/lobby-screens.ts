@@ -97,9 +97,10 @@ export class OnlineLobby {
       section: "player",
       rows: LIST_ROWS,
       strings,
-      items: [this.createItem()],
+      items: [],
       accept: (item) => {
-        if (item.name === "create") this.client?.create();
+        if (item.name === "retry") this.connect();
+        else if (item.name === "create") this.client?.create();
         else this.client?.join(item.name);
       },
       back: () => o.home(),
@@ -154,7 +155,13 @@ export class OnlineLobby {
 
   /** Leaves our room (and its race), back to the rooms. */
   leaveRoom(): void {
-    this.client?.leave();
+    if (this.client && !this.client.closed) {
+      this.client.leave();
+      return;
+    }
+    // No server to answer: leave on our own.
+    if (this.o.racing()) this.o.endRace();
+    this.o.show(this.list);
   }
 
   /** A setting changed on the room screen: tell the server what differs from its state. */
@@ -181,6 +188,7 @@ export class OnlineLobby {
   private connect(): void {
     const ours = ourText();
     this.o.notice(ours.connecting);
+    this.list.setItems([]);
     this.client = new OnlineClient(this.o.url, {
       welcome: () => this.o.notice(""),
       rooms: (rooms) => {
@@ -191,8 +199,16 @@ export class OnlineLobby {
       room: (room) => this.roomChanged(room),
       race: (setup, seat) => this.o.race(setup, seat),
       error: (message, closed) => {
-        this.o.notice(message);
-        if (closed && !this.o.racing()) this.o.home();
+        if (!closed) {
+          this.o.notice(message);
+          return;
+        }
+        // Lost or never made: the lobby stays, offering to connect again. A race on screen
+        // keeps going on its own copy until the player leaves it.
+        this.o.notice(this.o.racing() ? message : "");
+        this.rooms = [];
+        this.list.setItems([this.retryItem()]);
+        if (!this.o.racing()) this.o.show(this.list);
       },
     });
   }
@@ -258,6 +274,15 @@ export class OnlineLobby {
 
   private isHost(): boolean {
     return this.me()?.host ?? false;
+  }
+
+  private retryItem(): ListItem {
+    const ours = ourText();
+    return {
+      name: "retry",
+      label: ours.retry,
+      card: makeCard("globe", ours.noServer, ours.NoServer),
+    };
   }
 
   private createItem(): ListItem {
