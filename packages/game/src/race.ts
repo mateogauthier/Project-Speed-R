@@ -237,8 +237,11 @@ export interface Racer {
 
 export interface RaceOptions {
   laps?: number;
-  /** How many of the vehicles (the first ones, as in the original's pool) are human. Default 1. */
-  humans?: number;
+  /**
+   * How many of the vehicles (the first ones, as in the original's pool) are human, default 1; or
+   * which ones, by index (ours: an online race's browser lists its own car first).
+   */
+  humans?: number | readonly boolean[];
   /** Play the intro phase (ours: skipped by default, as the original's card lets a click do). */
   intro?: boolean;
   /**
@@ -286,7 +289,7 @@ export class Race {
     const humans = options.humans ?? 1;
     this.racers = vehicles.map((vehicle, i) => ({
       vehicle,
-      human: i < humans,
+      human: typeof humans === "number" ? i < humans : Boolean(humans[i]),
       state: "reset",
       stats: new RaceStats(),
       counter: new LapCounter(),

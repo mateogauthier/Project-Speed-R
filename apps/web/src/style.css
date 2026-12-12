@@ -921,6 +921,20 @@ td button.listening {
   color: rgb(255 255 255 / 0.8);
 }
 
+.home-link {
+  text-decoration: none;
+}
+
+.home-link svg {
+  width: calc(2.6 * var(--u));
+  height: calc(2.6 * var(--u));
+}
+
+.home-link:hover,
+.home-link:focus-visible {
+  color: #fff;
+}
+
 .home-prompt .glyph {
   min-width: calc(2.6 * var(--u));
   padding: calc(0.25 * var(--u)) calc(0.6 * var(--u));
@@ -964,6 +978,11 @@ td button.listening {
   to {
     opacity: 0.2;
   }
+}
+
+/* A row left out (a setting a time trial or a room's guest doesn't have). */
+.home-item[hidden] {
+  display: none;
 }
 
 /* The race settings' start row. */
@@ -2041,4 +2060,216 @@ body:has(.home.over-race:not([hidden])) #hud {
 
 .pl-medal.p3 .home-icon {
   color: rgb(222 146 82);
+}
+
+/* The online lobby (lobby-screens.ts). A table: wider rows with cells after the label, the
+   columns' names over them, and a line about the server above. */
+.home-status,
+.home-table-head {
+  position: absolute;
+  left: calc(50vw - 44 * var(--u));
+  font: 600 calc(1.2 * var(--u)) var(--body);
+}
+
+.home-status {
+  top: calc(50vh - 19 * var(--u));
+  color: rgb(255 255 255 / 0.7);
+}
+
+.home-table-head {
+  top: calc(50vh - 16.3 * var(--u));
+  display: flex;
+  gap: calc(1.2 * var(--u));
+  width: calc(42 * var(--u));
+  padding: 0 calc(1.6 * var(--u)) 0 calc(1.2 * var(--u));
+  box-sizing: border-box;
+  color: rgb(255 255 255 / 0.55);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.home-col-0,
+.home-list.table .home-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-col-1 {
+  flex: none;
+  width: calc(8.5 * var(--u));
+}
+
+.home-col-2 {
+  flex: none;
+  width: calc(7 * var(--u));
+}
+
+.home-col-3 {
+  flex: none;
+  width: calc(6.5 * var(--u));
+}
+
+.home-list.table.scroll {
+  width: calc(54 * var(--u));
+}
+
+.home-list.table .home-item {
+  width: calc(42 * var(--u));
+  box-sizing: border-box;
+}
+
+.home-list.table .home-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(2.1 * var(--u));
+}
+
+.home-col {
+  flex: none;
+  overflow: hidden;
+  font: 600 calc(1.25 * var(--u)) var(--body);
+  text-transform: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-mark {
+  flex: none;
+  width: calc(1.7 * var(--u));
+  height: calc(1.7 * var(--u));
+  opacity: 0.85;
+}
+
+/* A settings screen with many rows: the list starts higher. */
+.home.many .home-list {
+  top: calc(50vh - 20 * var(--u));
+}
+
+/* A line of text to type (TextScreen). */
+.home-text {
+  width: calc(44 * var(--u));
+  cursor: text;
+}
+
+.home-input {
+  flex: 1;
+  min-width: 0;
+  padding: calc(0.5 * var(--u)) calc(0.8 * var(--u));
+  border: 0;
+  border-radius: calc(0.4 * var(--u));
+  outline: none;
+  background: rgb(255 255 255 / 0.95);
+  color: var(--home-ink);
+  font: 700 calc(1.6 * var(--u)) var(--body);
+  text-transform: none;
+}
+
+/* A match's players (lobby-screens.ts), under its screen's rows: a title, a row per member and a
+   note. */
+.roster {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.8 * var(--u));
+  width: calc(46 * var(--u));
+  margin-top: calc(3 * var(--u));
+}
+
+.roster-title {
+  font: 800 calc(2.2 * var(--u)) / 1 var(--display);
+  text-transform: uppercase;
+  transform: skewX(-12deg);
+}
+
+.roster-rows {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.45 * var(--u));
+  max-height: calc(19 * var(--u));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.roster-row {
+  display: flex;
+  align-items: center;
+  gap: calc(0.9 * var(--u));
+  min-height: calc(2.7 * var(--u));
+  padding: 0 calc(1 * var(--u));
+  border-radius: calc(0.4 * var(--u));
+  background: rgb(255 255 255 / 0.06);
+  font: 600 calc(1.4 * var(--u)) var(--body);
+}
+
+.roster-row.you {
+  background: rgb(255 255 255 / 0.16);
+}
+
+.roster-chip {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(7.5 * var(--u));
+  padding: calc(0.25 * var(--u)) calc(0.6 * var(--u));
+  border-radius: calc(0.3 * var(--u));
+  font: 700 calc(0.9 * var(--u)) var(--body);
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.roster-chip.host {
+  background: var(--accent);
+  color: #fff;
+}
+
+.roster-chip.ready {
+  background: #1f9d55;
+  color: #fff;
+}
+
+.roster-chip.waiting {
+  border: 1px solid rgb(255 255 255 / 0.6);
+  color: rgb(255 255 255 / 0.85);
+}
+
+.roster-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.roster-you {
+  flex: none;
+  font: 700 calc(0.9 * var(--u)) var(--body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.roster-car {
+  flex: none;
+  max-width: calc(10 * var(--u));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.roster-vote {
+  flex: none;
+  width: calc(8 * var(--u));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  text-align: right;
+  opacity: 0.7;
+}
+
+.roster-foot {
+  font: 500 calc(1.2 * var(--u)) / 1.35 var(--body);
+  color: rgb(255 255 255 / 0.7);
 }

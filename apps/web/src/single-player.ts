@@ -3,8 +3,8 @@
 
 /*
  * Our single player screens (menu-screens.ts), in place of the original's chain: the mode, the
- * speed class, the car, the track, the route and our race settings (laps, opponents). Kept from
- * the original: the chain's order, its texts and its section colours. Ours: the car's turning 3D
+ * speed class, the car, the track, the route and our race settings (laps). Kept from the
+ * original: the chain's order, its texts and its section colours. Ours: the car's turning 3D
  * model and stat bars (the registry's ratings) where the original shows character art, the route
  * maps drawn from the track layouts where it shows logos, and the race settings screen. The
  * original's reverse routes aren't offered (forward racing only, docs/gameplay/race-flow.md).
@@ -72,8 +72,8 @@ export interface SinglePlayerOptions {
 const ROUTES = ["short", "medium", "long"] as const;
 /** Ours: the race settings' ranges (the old setup form's). */
 const LAPS = [1, 2, 3, 4, 5];
-/** Up to 19 rivals, 20 cars in all (ours). */
-const OPPONENTS = Array.from({ length: 20 }, (_, n) => n);
+/** A race's rivals: always 19, so 20 cars in all, bots in the empty seats (ours). */
+const OPPONENTS = 19;
 
 const colour = (c: readonly number[]) =>
   `rgb(${c
@@ -92,16 +92,11 @@ export function singlePlayerScreens(o: SinglePlayerOptions): {
   const choice: RaceChoice = { ...o.initial };
   let timeTrial = false;
 
-  // The race settings: laps and opponents (none in a time trial), then start.
+  // The race settings: the laps, then start; 19 rivals in a race, none in a time trial.
   const laps: Setting = {
     label: strings.LAPS ?? "Laps",
     values: LAPS.map(String),
     index: Math.max(0, LAPS.indexOf(choice.laps)),
-  };
-  const opponents: Setting = {
-    label: strings.RACEOPTIONS_NUMOPPONENTS ?? "Opponents",
-    values: OPPONENTS.map(String),
-    index: Math.max(0, OPPONENTS.indexOf(choice.opponents)),
   };
   const summaryMap = new RouteMap();
   const summary = makeCard(summaryMap.element, "", "");
@@ -109,17 +104,16 @@ export function singlePlayerScreens(o: SinglePlayerOptions): {
     o.start({
       ...choice,
       laps: LAPS[laps.index]!,
-      opponents: timeTrial ? 0 : OPPONENTS[opponents.index]!,
+      opponents: timeTrial ? 0 : OPPONENTS,
     });
   const settings = new SettingsScreen({
     title: text(timeTrial ? "TIME_TRIAL" : "SINGLE_RACE"),
     section: "main",
-    settings: [laps, opponents],
+    settings: [laps],
     card: summary,
     actions: [{ label: ours.start, run: startRace }],
     strings,
     change: () => {
-      opponents.hidden = timeTrial;
       const track = o.tracks.find((t) => t.dir === choice.track);
       const car = o.cars.find((c) => c.id === choice.car);
       summary.querySelector(".home-card-title")!.textContent =
@@ -182,57 +176,17 @@ export function singlePlayerScreens(o: SinglePlayerOptions): {
   track.select(choice.track);
 
   // The car: a list of the cars, and the focused one's model turning, its driver and ratings.
-  const preview = new CarPreview(o.loadModel);
-  const carCard = makeCard(preview.element, "", "");
-  const stats = document.createElement("div");
-  stats.className = "home-stats";
-  const statBars = ["SPEED", "ACCEL", "HANDLING", "STRENGTH"].map((id) => {
-    const row = document.createElement("div");
-    row.className = "home-stat";
-    row.innerHTML = `<span></span><div class="home-stat-bar"><div></div></div>`;
-    row.querySelector("span")!.textContent = text(`CHAR_STAT_${id}`);
-    stats.append(row);
-    return row.querySelector<HTMLElement>(".home-stat-bar > div")!;
-  });
-  carCard.append(stats);
-  carCard.classList.add("home-car-card");
-  const car = new ListScreen({
-    title: text("SELECT_CHARACTER"),
-    section: "player",
+  const { screen: car } = carSelectScreen({
     strings,
-    rows: 7,
-    items: o.cars.map((c): ListItem => ({
-      name: c.id,
-      label: c.name,
-      detail: c.driver,
-      swatch: colour(c.color),
-    })),
-    card: carCard,
-    focus: (item) => {
-      const c = o.cars.find((x) => x.id === item.name)!;
-      carCard.querySelector(".home-card-title")!.textContent = c.name;
-      carCard.querySelector(".home-card-text")!.textContent = `${c.driver} · ${c.team}`;
-      statBars.forEach((bar, k) => (bar.style.width = `${(c.ratings[k] ?? 0) * 100}%`));
-      preview.show(c.model);
-    },
-    accept: (item) => {
-      choice.car = item.name;
+    cars: o.cars,
+    loadModel: o.loadModel,
+    accept: (id) => {
+      choice.car = id;
       o.show(track);
     },
     back: () => o.show(speed),
   });
   car.select(choice.car);
-  // The preview draws only while the car screen shows.
-  const showCar = car.show.bind(car);
-  const hideCar = car.hide.bind(car);
-  car.show = () => {
-    showCar();
-    preview.run(true);
-  };
-  car.hide = () => {
-    hideCar();
-    preview.run(false);
-  };
 
   // The speed class.
   const speed = new ListScreen({
@@ -286,8 +240,96 @@ export function singlePlayerScreens(o: SinglePlayerOptions): {
   return { first: mode, all: [mode, speed, car, track, route, settings] };
 }
 
+export interface CarSelectOptions {
+  strings: Strings;
+  cars: CarChoice[];
+  loadModel: (path: string) => Promise<THREE.Object3D>;
+  accept: (id: string) => void;
+  back: () => void;
+}
+
+/**
+ * The car screen: a list of the cars, and the focused one's model turning, its driver and
+ * ratings. `setTaken` marks cars that can't be chosen (an online match's other players' cars).
+ */
+export function carSelectScreen(o: CarSelectOptions): {
+  screen: ListScreen;
+  setTaken(taken: ReadonlySet<string>, tag: string): void;
+} {
+  const card = carCard(o);
+  const items = (taken: ReadonlySet<string> = new Set(), tag = "") =>
+    o.cars.map((c): ListItem => ({
+      name: c.id,
+      label: c.name,
+      detail: c.driver,
+      swatch: colour(c.color),
+      ...(taken.has(c.id) && { locked: true, tag }),
+    }));
+  const screen = new ListScreen({
+    title: menuText("[ID_SELECT_CHARACTER]", o.strings),
+    section: "player",
+    strings: o.strings,
+    rows: 7,
+    items: items(),
+    card: card.element,
+    focus: (item) => card.show(item.name),
+    accept: (item) => o.accept(item.name),
+    back: o.back,
+  });
+  // The preview draws only while the car screen shows.
+  const show = screen.show.bind(screen);
+  const hide = screen.hide.bind(screen);
+  screen.show = () => {
+    show();
+    card.run(true);
+  };
+  screen.hide = () => {
+    hide();
+    card.run(false);
+  };
+  return { screen, setTaken: (taken, tag) => screen.setItems(items(taken, tag)) };
+}
+
+/**
+ * A car's card: its model turning, name, driver and team, and its ratings as bars. `run` starts
+ * and stops the drawing (only while the card shows).
+ */
+export function carCard(o: Pick<CarSelectOptions, "strings" | "cars" | "loadModel">): {
+  element: HTMLDivElement;
+  show(id: string): void;
+  run(on: boolean): void;
+} {
+  const text = (id: string) => menuText(`[ID_${id}]`, o.strings);
+  const preview = new CarPreview(o.loadModel);
+  const element = makeCard(preview.element, "", "");
+  const stats = document.createElement("div");
+  stats.className = "home-stats";
+  const statBars = ["SPEED", "ACCEL", "HANDLING", "STRENGTH"].map((id) => {
+    const row = document.createElement("div");
+    row.className = "home-stat";
+    row.innerHTML = `<span></span><div class="home-stat-bar"><div></div></div>`;
+    row.querySelector("span")!.textContent = text(`CHAR_STAT_${id}`);
+    stats.append(row);
+    return row.querySelector<HTMLElement>(".home-stat-bar > div")!;
+  });
+  element.append(stats);
+  element.classList.add("home-car-card");
+  return {
+    element,
+    show: (id) => {
+      const c = o.cars.find((x) => x.id === id);
+      if (!c) return;
+      element.querySelector(".home-card-title")!.textContent = c.name;
+      element.querySelector(".home-card-text")!.textContent = `${c.driver} · ${c.team}`;
+      statBars.forEach((bar, k) => (bar.style.width = `${(c.ratings[k] ?? 0) * 100}%`));
+      preview.show(c.model);
+    },
+    run: (on) => preview.run(on),
+  };
+}
+
 /** A route's map: the layout's driving line from above, and the start line. */
-class RouteMap {
+export class RouteMap {
   readonly element: HTMLDivElement;
 
   constructor() {

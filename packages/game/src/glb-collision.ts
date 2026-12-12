@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Project Speed-R contributors
 
 import * as THREE from "three";
-import type { CollisionMesh } from "../src/index.ts";
+import type { CollisionMesh } from "./physics-world.ts";
 
 interface Gltf {
   scenes: { nodes: number[] }[];
@@ -28,9 +28,10 @@ interface Gltf {
 }
 
 /**
- * World-space triangles of a GLB (triangle-list primitives only), for tests without three's loader,
- * with the texture U of each vertex where the GLB has texture coordinates. `material` keeps only
- * primitives whose material name passes.
+ * World-space triangles of a GLB (triangle-list primitives only), without three's loader (the
+ * server and the tests build the road's collision from it), with the texture U of each vertex
+ * where the GLB has texture coordinates. `material` keeps only primitives whose material name
+ * passes.
  */
 export function glbTriangles(glb: Uint8Array, material?: (name: string) => boolean): CollisionMesh {
   const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);

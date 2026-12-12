@@ -93,6 +93,61 @@ const OUR_TEXT = {
     filterFull: "Full",
     filterPs2: "PS2",
     reloadNote: "Without the screen filter, antialiasing changes apply after a reload.",
+    github: "GitHub",
+    issues: "Report an issue",
+    createMatch: "Create match",
+    CreateMatch: "Host a match: choose its track and rules, then start it when everyone is ready.",
+    matchName: "Match name",
+    password: "Password",
+    noPassword: "None",
+    bots: "Bots",
+    on: "On",
+    create: "Create",
+    MatchSettings:
+      "The rules of the match you'll host. The players vote for the track in the match.",
+    MatchNameHint: "Shown in the match table.",
+    PasswordHint: "Leave empty for an open match.",
+    colMatch: "Match",
+    colTrack: "Track",
+    colPlayers: "Players",
+    colStatus: "Status",
+    waiting: "Waiting",
+    lap: "Lap",
+    server: "Server",
+    load: "load",
+    hostLabel: "Host",
+    inProgress: "In progress: you'll watch it, then race in the next one.",
+    locked: "Needs a password.",
+    noMatches: "No matches yet: create one!",
+    yourName: "Your name",
+    YourName: "Shown to the other players. You can change it in Options.",
+    onlineName: "Online name",
+    OnlineName: "Your name in online matches.",
+    EnterPassword: "This match needs a password.",
+    botsFill: "+ {n} bots in the empty seats",
+    taken: "Taken",
+    course: "Track vote",
+    random: "Random",
+    voting: "Voting",
+    votes: "Votes",
+    noVotes: "none yet",
+    matchRules: "Rules",
+    car: "Car",
+    trackLabel: "Track",
+    route: "Route",
+    speedClass: "Speed class",
+    ready: "Ready",
+    notReady: "Not ready",
+    players: "Players",
+    host: "host",
+    you: "you",
+    waitingHost: "Waiting for the host to start.",
+    hostHint: "Start the race when everyone is ready.",
+    connecting: "Connecting to the race server…",
+    retry: "Try again",
+    noServer: "Can't reach the race server",
+    NoServer:
+      "Is the server running? The host starts it with pnpm server; add #server=<host:port> to the address for another one.",
   },
   es: {
     SinglePlayer: "Corre contra la IA en cualquier pista: una carrera o contrarreloj.",
@@ -134,6 +189,62 @@ const OUR_TEXT = {
     filterFull: "Completo",
     filterPs2: "PS2",
     reloadNote: "Sin el filtro de pantalla, los cambios de antialiasing se aplican al recargar.",
+    github: "GitHub",
+    issues: "Reportar un problema",
+    createMatch: "Crear partida",
+    CreateMatch:
+      "Organiza una partida: elige la pista y las reglas, y empiézala cuando todos estén listos.",
+    matchName: "Nombre",
+    password: "Contraseña",
+    noPassword: "Ninguna",
+    bots: "Bots",
+    on: "Sí",
+    create: "Crear",
+    MatchSettings:
+      "Las reglas de la partida que organizarás. Los jugadores votan la pista en la partida.",
+    MatchNameHint: "Se muestra en la tabla de partidas.",
+    PasswordHint: "Déjala vacía para una partida abierta.",
+    colMatch: "Partida",
+    colTrack: "Pista",
+    colPlayers: "Jugadores",
+    colStatus: "Estado",
+    waiting: "Esperando",
+    lap: "Vuelta",
+    server: "Servidor",
+    load: "carga",
+    hostLabel: "Anfitrión",
+    inProgress: "En curso: la verás y correrás en la siguiente.",
+    locked: "Necesita contraseña.",
+    noMatches: "Aún no hay partidas: ¡crea una!",
+    yourName: "Tu nombre",
+    YourName: "Lo ven los demás jugadores. Puedes cambiarlo en Opciones.",
+    onlineName: "Nombre en línea",
+    OnlineName: "Tu nombre en las partidas en línea.",
+    EnterPassword: "Esta partida necesita contraseña.",
+    botsFill: "+ {n} bots en los lugares vacíos",
+    taken: "Ocupado",
+    course: "Voto de pista",
+    random: "Al azar",
+    voting: "Votando",
+    votes: "Votos",
+    noVotes: "ninguno aún",
+    matchRules: "Reglas",
+    car: "Auto",
+    trackLabel: "Pista",
+    route: "Recorrido",
+    speedClass: "Clase de velocidad",
+    ready: "Listo",
+    notReady: "No listo",
+    players: "Jugadores",
+    host: "anfitrión",
+    you: "tú",
+    waitingHost: "Esperando a que el anfitrión empiece.",
+    hostHint: "Empieza la carrera cuando todos estén listos.",
+    connecting: "Conectando con el servidor de carreras…",
+    retry: "Reintentar",
+    noServer: "No se puede conectar al servidor de carreras",
+    NoServer:
+      "¿Está funcionando el servidor? El anfitrión lo inicia con pnpm server; agrega #server=<host:port> a la dirección para usar otro.",
   },
 };
 
@@ -174,7 +285,14 @@ const ICONS: Record<string, string> = {
     '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 3.5v4.5h4.5"/><path d="M9.5 9.5v5h1.6M9.5 9.5h5v5h-5" stroke-width="1.6"/>',
   display:
     '<rect x="2.5" y="4" width="19" height="13" rx="1.8"/><path d="M9 20.5h6M12 17v3.5"/><path d="M6 13.5l3.5-4 2.5 2.5 2-2 3.5 3.5" stroke-width="1.6"/>',
+  // GitHub's mark (Octicons' mark-github, MIT), scaled from its 16 × 16 grid; it links to GitHub.
+  github:
+    '<path transform="scale(1.5)" fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>',
+  issue:
+    '<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><circle cx="12" cy="16.5" r="1.2" fill="currentColor" stroke="none"/>',
   exit: '<path d="M14 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M4 12h10.5M10 7.5 14.5 12 10 16.5"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
 };
 
 export const icon = (name: string, cls = "") =>
@@ -223,6 +341,8 @@ export abstract class SectionScreen implements MenuScreen {
       "keydown",
       (e) => {
         if (this.element.hidden || e.defaultPrevented) return;
+        // Typing in a text field: only Enter and Escape are the menu's.
+        if (e.target instanceof HTMLInputElement && e.key !== "Enter" && e.key !== "Escape") return;
         const command = KEYS[e.key];
         if (!command) return;
         setMenuFamily("keyboard");
@@ -232,6 +352,20 @@ export abstract class SectionScreen implements MenuScreen {
       true,
     );
     addMenuScreen(this);
+  }
+
+  /** A link in the prompts' place: an icon, opening in a new tab. */
+  protected link(label: string, href: string, art: string): void {
+    const el = document.createElement("a");
+    el.className = "home-prompt home-link";
+    el.href = href;
+    el.target = "_blank";
+    el.rel = "noopener noreferrer";
+    // The icon alone; the name is its tooltip and what screen readers say.
+    el.title = label;
+    el.setAttribute("aria-label", label);
+    el.innerHTML = icon(art);
+    this.help.append(el);
   }
 
   /** A prompt: the device's glyph for accept or back, or fixed keys, and the action's name. */
@@ -249,6 +383,10 @@ export abstract class SectionScreen implements MenuScreen {
     el.append(glyph, text);
     if (!keys) el.addEventListener("click", () => this.command(command));
     this.help.append(el);
+  }
+
+  setTitle(title: string): void {
+    this.titleEl.textContent = title;
   }
 
   protected setAccent(section: Section): void {
@@ -291,10 +429,16 @@ export interface ListItem {
   swatch?: string;
   /** Shown, but not there yet: tagged, and it shakes when chosen. */
   locked?: boolean;
+  /** A locked item's tag (else "Coming soon"). */
+  tag?: string;
   /** The section the item leads to: the row's and the band's colour. */
   section?: Section;
   /** The item's own card (else the screen's `focus` fills a shared one). */
   card?: HTMLElement;
+  /** A table's cells after the label, under the screen's `header`. */
+  columns?: string[];
+  /** A small icon after the label (a match's lock). */
+  mark?: string;
 }
 
 export interface ListOptions {
@@ -308,12 +452,16 @@ export interface ListOptions {
   rows?: number;
   accept: (item: ListItem, index: number) => void;
   back?: () => void;
+  /** Links shown in the prompts' place (the home screen's). */
+  links?: { label: string; href: string; icon: string }[];
   /** The back prompt's name (else the original's "Back"). */
   backLabel?: string;
   /** Called when an item takes the focus (to fill a shared card). */
   focus?: (item: ListItem, index: number) => void;
   /** A card shown for every item, filled by `focus`. */
   card?: HTMLElement;
+  /** A table: the columns' names over the rows (the label's first), and the items' `columns`. */
+  header?: string[];
   strings: Strings;
 }
 
@@ -326,13 +474,15 @@ export class ListScreen extends SectionScreen {
   protected focus = 0;
   private top = 0;
   private readonly rows: number;
+  private readonly statusEl: HTMLElement;
 
   constructor(protected readonly options: ListOptions) {
     super(options.title, Boolean(options.brand));
     const ours = ourText();
     this.rows = options.rows ?? options.items.length;
     const nav = this.list.parentElement!;
-    if (options.items.length > this.rows) {
+    // A list that may change (`setItems`) scrolls when it has more rows than `rows`.
+    if (options.items.length > this.rows || options.rows !== undefined) {
       nav.classList.add("scroll");
       nav.style.setProperty("--rows", String(this.rows));
       nav.addEventListener(
@@ -344,7 +494,62 @@ export class ListScreen extends SectionScreen {
         { passive: false },
       );
     }
-    options.items.forEach((item, k) => {
+    if (options.header) {
+      nav.classList.add("table");
+      const head = document.createElement("div");
+      head.className = "home-table-head";
+      options.header.forEach((name, k) => {
+        const cell = document.createElement("span");
+        cell.className = `home-col-${k}`;
+        cell.textContent = name;
+        head.append(cell);
+      });
+      nav.before(head);
+    }
+    this.statusEl = document.createElement("div");
+    this.statusEl.className = "home-status";
+    nav.before(this.statusEl);
+    this.buildRows();
+    if (options.card) {
+      options.card.classList.add("shown");
+      this.card.append(options.card);
+    }
+    if (options.links) {
+      for (const l of options.links) this.link(l.label, l.href, l.icon);
+      return;
+    }
+    if (options.items.length > 1 || options.rows !== undefined) this.prompt(ours.move, "up", "↑ ↓");
+    this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
+    if (options.back) this.prompt(options.backLabel ?? options.strings.HELP_BACK ?? "Back", "back");
+  }
+
+  /**
+   * Replaces the items (a list that changes, like the lobby's rooms); the focus stays on the item
+   * of the same name if there still is one.
+   */
+  setItems(items: ListItem[]): void {
+    const focused = this.options.items[this.focus]?.name;
+    for (const row of this.rowEls) row.remove();
+    for (const item of this.options.items) item.card?.remove();
+    this.rowEls.length = 0;
+    this.options.items = items;
+    this.buildRows();
+    this.top = 0;
+    this.focus = Math.max(
+      0,
+      items.findIndex((i) => i.name === focused),
+    );
+    if (items.length) this.setFocus(this.focus);
+  }
+
+  /** A line of small text over the list (the lobby's server and its ping); empty hides it. */
+  setStatus(text: string): void {
+    this.statusEl.textContent = text;
+  }
+
+  private buildRows(): void {
+    const ours = ourText();
+    this.options.items.forEach((item, k) => {
       const row = document.createElement("button");
       row.type = "button";
       row.className = "home-item";
@@ -352,12 +557,22 @@ export class ListScreen extends SectionScreen {
       if (item.locked) row.classList.add("locked");
       row.innerHTML = `${icon("chevron", "home-chevron")}${item.num ? `<span class="home-num">${item.num}</span>` : ""}${item.swatch ? '<span class="home-swatch"></span>' : ""}<span class="home-label"></span>${item.detail ? '<span class="home-detail"></span>' : ""}${item.locked ? '<span class="home-tag"></span>' : ""}`;
       row.querySelector(".home-label")!.textContent = item.label;
+      if (item.mark)
+        row
+          .querySelector(".home-label")!
+          .insertAdjacentHTML("afterend", icon(item.mark, "home-mark"));
+      item.columns?.forEach((text, k) => {
+        const cell = document.createElement("span");
+        cell.className = `home-col home-col-${k + 1}`;
+        cell.textContent = text;
+        row.append(cell);
+      });
       const swatch = row.querySelector<HTMLElement>(".home-swatch");
       if (swatch) swatch.style.background = item.swatch!;
       const detail = row.querySelector(".home-detail");
       if (detail) detail.textContent = item.detail!;
       const tag = row.querySelector(".home-tag");
-      if (tag) tag.textContent = ours.soon;
+      if (tag) tag.textContent = item.tag ?? ours.soon;
       row.addEventListener("mouseenter", () => this.setFocus(k));
       row.addEventListener("click", () => {
         this.setFocus(k);
@@ -367,17 +582,11 @@ export class ListScreen extends SectionScreen {
       this.rowEls.push(row);
       if (item.card) this.card.append(item.card);
     });
-    if (options.card) {
-      options.card.classList.add("shown");
-      this.card.append(options.card);
-    }
-    if (options.items.length > 1) this.prompt(ours.move, "up", "↑ ↓");
-    this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
-    if (options.back) this.prompt(options.backLabel ?? options.strings.HELP_BACK ?? "Back", "back");
   }
 
   command(command: MenuCommand): boolean {
     const n = this.rowEls.length;
+    if (!n) return command === "back" && this.options.back ? (this.options.back(), true) : false;
     if (command === "down") this.setFocus((this.focus + 1) % n);
     else if (command === "up") this.setFocus((this.focus - 1 + n) % n);
     else if (command === "accept") this.activate();
@@ -428,7 +637,7 @@ export class ListScreen extends SectionScreen {
 
   override show(): void {
     super.show();
-    this.setFocus(this.focus);
+    if (this.rowEls.length) this.setFocus(this.focus);
   }
 }
 
@@ -439,6 +648,8 @@ export interface Setting {
   index: number;
   /** Left out of the screen (e.g. the opponents in a time trial). */
   hidden?: boolean;
+  /** Its own card while it has the focus (else the screen's). */
+  card?: HTMLElement;
 }
 
 export interface SettingsOptions {
@@ -452,10 +663,13 @@ export interface SettingsOptions {
    * screen), each with its own card if given. Confirm on a setting's row calls `accept`.
    */
   actions?: SettingsAction[];
-  accept: () => void;
+  /** Confirm on a setting's row: that setting. */
+  accept: (setting: Setting) => void;
   back: () => void;
   /** Called after a value changes, and when the screen shows. */
   change?: () => void;
+  /** Shown under the rows (an online match's players). */
+  below?: HTMLElement;
   strings: Strings;
 }
 
@@ -463,17 +677,23 @@ export interface SettingsAction {
   label: string;
   run: () => void;
   card?: HTMLElement;
+  /** Left out of the screen (e.g. the start, for a room's guests). */
+  hidden?: boolean;
 }
 
 /** Settings changed with left and right, a card, and change, confirm and back prompts. */
 export class SettingsScreen extends SectionScreen {
   private readonly rowEls: HTMLElement[] = [];
   private readonly valueEls: HTMLElement[] = [];
+  private readonly actionLabels: HTMLElement[] = [];
   private focus = 0;
 
   constructor(private readonly options: SettingsOptions) {
     super(options.title, false);
     this.setAccent(options.section);
+    // Many rows: the list starts higher.
+    const rows = options.settings.length + (options.actions?.length ?? 0);
+    this.element.classList.toggle("many", rows > 6);
     const ours = ourText();
     options.settings.forEach((setting, k) => {
       const row = document.createElement("div");
@@ -498,13 +718,16 @@ export class SettingsScreen extends SectionScreen {
       row.className = "home-item home-action";
       row.innerHTML = `${icon("chevron", "home-chevron")}<span class="home-label"></span>`;
       row.querySelector(".home-label")!.textContent = action.label;
+      this.actionLabels.push(row.querySelector(".home-label")!);
       row.addEventListener("mouseenter", () => this.setFocus(k));
       row.addEventListener("click", () => action.run());
       this.list.append(row);
       this.rowEls.push(row);
       if (action.card) this.card.append(action.card);
     }
+    for (const setting of options.settings) if (setting.card) this.card.append(setting.card);
     this.card.append(options.card);
+    if (options.below) this.list.parentElement!.append(options.below);
     this.prompt(ours.change, "left", "← →");
     this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
     this.prompt(options.strings.HELP_BACK ?? "Back", "back");
@@ -521,7 +744,7 @@ export class SettingsScreen extends SectionScreen {
   private activate(): void {
     const action = this.options.actions?.[this.focus - this.options.settings.length];
     if (action) action.run();
-    else this.options.accept();
+    else this.options.accept(this.options.settings[this.focus]!);
   }
 
   /** The focused row, skipping hidden settings. */
@@ -538,9 +761,12 @@ export class SettingsScreen extends SectionScreen {
   private setFocus(index: number): void {
     this.focus = index;
     this.rowEls.forEach((row, k) => row.classList.toggle("focused", k === index));
-    // The focused action's own card, else the screen's.
-    const own = this.options.actions?.[index - this.options.settings.length]?.card;
+    // The focused row's own card, else the screen's.
+    const own =
+      this.options.settings[index]?.card ??
+      this.options.actions?.[index - this.options.settings.length]?.card;
     for (const a of this.options.actions ?? []) a.card?.classList.toggle("shown", a.card === own);
+    for (const s of this.options.settings) s.card?.classList.toggle("shown", s.card === own);
     this.options.card.classList.toggle("shown", !own);
   }
 
@@ -558,6 +784,22 @@ export class SettingsScreen extends SectionScreen {
       this.rowEls[k]!.hidden = Boolean(s.hidden);
       this.valueEls[k]!.textContent = s.values[s.index] ?? "";
     });
+    const first = this.options.settings.length;
+    this.options.actions?.forEach((a, k) => {
+      this.rowEls[first + k]!.hidden = Boolean(a.hidden);
+      this.actionLabels[k]!.textContent = a.label;
+    });
+  }
+
+  /**
+   * Shows the settings' and actions' values, labels and hidden flags as they are now (changed by
+   * the caller, e.g. from a server), and the card (`change`).
+   */
+  refresh(): void {
+    this.update();
+    if (this.rowEls[this.focus]?.hidden) this.move(1);
+    else this.setFocus(this.focus);
+    this.options.change?.();
   }
 
   override show(): void {
@@ -568,6 +810,69 @@ export class SettingsScreen extends SectionScreen {
     super.show();
   }
 }
+
+export interface TextOptions {
+  title: string;
+  section: Section;
+  /** The field's name, on its row. */
+  label: string;
+  card: HTMLElement;
+  maxLength: number;
+  /** Shown as dots. */
+  secret?: boolean;
+  /** Confirm: the text as typed (trimmed). */
+  accept: (value: string) => void;
+  back: () => void;
+  strings: Strings;
+}
+
+/** One line of text to type (a name, a password), a card, and confirm and back prompts. */
+export class TextScreen extends SectionScreen {
+  private readonly input: HTMLInputElement;
+
+  constructor(private readonly options: TextOptions) {
+    super(options.title, false);
+    this.setAccent(options.section);
+    const row = document.createElement("label");
+    row.className = "home-item home-setting home-text focused";
+    row.innerHTML = `${icon("chevron", "home-chevron")}<span class="home-label"></span><input class="home-input" spellcheck="false" autocomplete="off" />`;
+    row.querySelector(".home-label")!.textContent = options.label;
+    this.input = row.querySelector("input")!;
+    this.input.maxLength = options.maxLength;
+    if (options.secret) this.input.type = "password";
+    this.list.append(row);
+    options.card.classList.add("shown");
+    this.card.append(options.card);
+    this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
+    this.prompt(options.strings.HELP_BACK ?? "Back", "back");
+  }
+
+  /** The text to start from; call before showing. */
+  set value(text: string) {
+    this.input.value = text;
+  }
+
+  command(command: MenuCommand): boolean {
+    if (command === "accept") this.options.accept(this.input.value.trim());
+    else if (command === "back") this.options.back();
+    else return false;
+    return true;
+  }
+
+  override show(): void {
+    super.show();
+    this.input.focus();
+    this.input.select();
+  }
+
+  override hide(): void {
+    this.input.blur();
+    super.hide();
+  }
+}
+
+/** The project's repository, linked from the home screen. */
+const REPOSITORY = "https://github.com/mateogauthier/Project-Speed-R";
 
 /** The home screen's items: the original's main menu without the ones the port won't have. */
 type HomeItem = "SinglePlayer" | "MultiPlayer" | "Options" | "Replay";
@@ -592,6 +897,10 @@ export function homeScreen(strings: Strings, actions: HomeActions): ListScreen {
     section: "main",
     brand: true,
     strings,
+    links: [
+      { label: ours.github, href: REPOSITORY, icon: "github" },
+      { label: ours.issues, href: `${REPOSITORY}/issues`, icon: "issue" },
+    ],
     items: items.map(([name, id, section, art], k) => {
       const locked = !actions[name];
       return {
@@ -627,6 +936,7 @@ export function optionsScreen(
   back: () => void,
   openControls: () => void,
   openGraphics: () => void,
+  openName: () => void,
 ): SettingsScreen {
   const ours = ourText();
   const card = makeCard("globe", "", ours.Language);
@@ -652,6 +962,11 @@ export function optionsScreen(
         label: strings.OPTIONS_CONTROLS ?? "Controls",
         run: openControls,
         card: makeCard("gamepad", strings.OPTIONS_CONTROLS ?? "Controls", ours.Controls),
+      },
+      {
+        label: ours.onlineName,
+        run: openName,
+        card: makeCard("flags", ours.onlineName, ours.OnlineName),
       },
     ],
     strings,

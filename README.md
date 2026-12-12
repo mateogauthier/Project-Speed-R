@@ -2,7 +2,7 @@
 
 An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2/Wii), with online multiplayer, modern graphics, and button prompts that match your controller.
 
-> **Status: pre-alpha.** Single races against the AI are playable in the browser, on any of the six tracks with any of the 25 cars. Multiplayer and the server aren't built yet. **Current focus:** rebuilding the gameplay from the original's own logic, read from the executable with Ghidra. See the [roadmap](docs/PLAN.md), the [decisions](docs/decisions.md) and the [open work](docs/open-work.md).
+> **Status: pre-alpha.** Single races against the AI are playable in the browser, on any of the six tracks with any of the 25 cars. Online multiplayer is playable: a race server hosts matches that friends join from the browser, with bots in the empty seats if the host wants them. **Current focus:** rebuilding the gameplay from the original's own logic, read from the executable with Ghidra. See the [roadmap](docs/PLAN.md), the [decisions](docs/decisions.md) and the [open work](docs/open-work.md).
 
 ## Status
 
@@ -10,10 +10,11 @@ An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2
 
 - **Assets:** the extractor turns the PS2 disc into models, textures, tracks, collision, tuning values, sound and music. With the Wii data as well, its sharper textures and car models are used.
 - **Rebuilt from the executable:** the handling, the camera, road contact and road edges (grinding), jumps and respawns, the race rules (grid, laps, standings), the AI with its car-fu, boost and health bars, the controls, and the screen filter. Most of this has been read from the code but not yet compared against the game running in an emulator.
+- **Online races:** a race server (`pnpm server`) hosts many matches at once. Players pick a name once, then browse a table of matches (with the server's ping and load), create one (route, laps, speed class, bots on or off, an optional password) or join one; a race in progress can be watched and the next one raced. In a match each player picks a car (no two alike) and votes for the track or for a random one; the host starts once everyone is ready. Other players' cars move smoothly between the server's updates, and your own car responds at once.
 - **Sound:** the original's engine, car, impact and boost sounds, the race music, and the rivals' spoken lines.
-- **The game in the browser:** menus, race setup (track, layout, laps, car, up to 19 rivals), the race HUD, the pause menu and the results screens. Gamepads work, with button prompts to match, and the controls can be remapped. Graphics options include anisotropic filtering.
+- **The game in the browser:** menus, race setup (track, layout, laps, car; 20 cars a race), the race HUD, the pause menu and the results screens. Gamepads work, with button prompts to match, and the controls can be remapped. Graphics options include anisotropic filtering.
 
-**Not yet:** online multiplayer and the server, the championship and player profiles, replays, the countdown and help texts, and the menus' background videos. Handling feel and some AI and road-edge problems still need work. [docs/open-work.md](docs/open-work.md) lists the known problems.
+**Not yet:** the championship and player profiles, replays, the countdown and help texts, and the menus' background videos. Handling feel and some AI and road-edge problems still need work. [docs/open-work.md](docs/open-work.md) lists the known problems.
 
 ## No game files included
 
@@ -40,7 +41,8 @@ packages/
                  screen filter, audio
   game/          driving line, physics world, handling, road edges, race rules, AI,
                  car-fu, sound rules
-  server/        planned: serves the app and assets to invited players; multiplayer
+  server/        the race server: a lobby of matches, races of players and bots, browsers
+                 follow; planned: serving the app and assets to invited players
 apps/
   web/           the game: menus, races, HUD
   viewer/        dev tool for browsing extracted models
@@ -64,7 +66,7 @@ Requires Node.js 22+ and pnpm.
 
 1. Put your own disc image(s) in [`dumps/`](dumps/warning.md). The PS2 version (`SLUS_218.12`) is the primary target; `pnpm cli verify` checks it.
 2. `pnpm install`, then `pnpm extract` to convert the disc into `extracted/assets/`.
-3. `pnpm viewer` to browse the extracted models at http://localhost:5173, or `pnpm web` to drive at http://localhost:5174.
+3. `pnpm viewer` to browse the extracted models at http://localhost:5173, or `pnpm web` to drive at http://localhost:5174. For online races, also run `pnpm server` and choose Multiplayer (`#server=<host:port>` in the address for another server).
 4. `pnpm test` runs the test suite. Tests that need game data skip themselves if it's absent.
 
 More reading:
