@@ -7,7 +7,9 @@
  * laps and speed class, and starts the race once every other member is ready. The members race
  * in the first seats, in the order they came, and bots fill the rest.
  *
- * A room may have a password, which joining it needs. Without bots, only its players race.
+ * A room may have a password, which joining it needs. Without bots, only its players race. No
+ * two members have the same car: one who comes in a car that's taken gets the first free one,
+ * and the bots race in cars no member has.
  *
  * The race is run here with nothing drawn (`RaceSim`) at the game's fixed step, its cars sent to
  * every member as snapshots. It starts when every player has loaded it (or after `LOAD_WAIT`).
@@ -160,6 +162,9 @@ export class RaceRoom {
     member.ready = false;
     member.loaded = false;
     delete member.seat;
+    if (this.taken(member.car, member)) {
+      member.car = this.data.cars.find((c) => !this.taken(c, member)) ?? member.car;
+    }
     this.members.push(member);
     this.changed();
     // During a race: it watches.
@@ -184,6 +189,11 @@ export class RaceRoom {
     this.changed();
   }
 
+  /** Whether another member races in `car`. */
+  private taken(car: string, member: Member): boolean {
+    return this.members.some((m) => m !== member && m.car === car);
+  }
+
   /** A member changed its name. */
   renamed(): void {
     this.changed();
@@ -191,6 +201,12 @@ export class RaceRoom {
 
   setCar(member: Member, car: string): void {
     if (this.state !== "lobby") return;
+    if (this.taken(car, member)) {
+      send(member.client, { type: "error", message: "That car is taken" });
+      // Its screen shows its car again.
+      this.changed(false);
+      return;
+    }
     member.car = car;
     this.changed(false);
   }
@@ -321,12 +337,14 @@ export class RaceRoom {
    */
   private newRace(): void {
     this.close();
-    const pool = [...this.data.cars];
+    const players = this.members.slice(0, this.options.seats);
+    // The bots' cars: those no player has, shuffled (all of them again if they run out).
+    const free = this.data.cars.filter((c) => !players.some((m) => m.car === c));
+    const pool = free.length ? free : [...this.data.cars];
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(this.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j]!, pool[i]!];
     }
-    const players = this.members.slice(0, this.options.seats);
     players.forEach((m, k) => (m.seat = k));
     const seats = this.settings.bots ? this.options.seats : players.length;
     const cars = Array.from(

@@ -10,11 +10,14 @@
  *   and load over the table. A match in progress is watched, and raced in the next round; one
  *   with a password asks for it;
  * - the match creation screen: its track, route, laps, speed class, bots, name and password;
- * - a match's own screen: each member picks a car and says it's ready, the host also changes the
- *   race and starts it. The card lists the members. Back leaves the match, for the table.
+ * - a match's own screen: each member picks a car (left and right, or confirm for the car screen
+ *   with its model and ratings) and says it's ready, the host also changes the race and starts
+ *   it. No two members have the same car: the others' are skipped, and marked taken on the car
+ *   screen. The card lists the members. Back leaves the match, for the table.
  */
 
 import type { NetRaceSetup, RoomSettings, RoomState, RoomSummary, SpeedClass } from "@speed-r/game";
+import type * as THREE from "three";
 import { menuText } from "@speed-r/formats";
 import type { MenuScreen } from "./front-menu.ts";
 import {
@@ -29,6 +32,7 @@ import {
   type Strings,
 } from "./menu-screens.ts";
 import { OnlineClient } from "./net-race.ts";
+import { carSelectScreen, type CarChoice } from "./single-player.ts";
 
 const ROUTES = ["short", "medium", "long"] as const;
 const LAPS = [1, 2, 3, 4, 5];
@@ -46,7 +50,8 @@ const MAX_PASSWORD = 64;
 
 export interface OnlineLobbyOptions {
   strings: Strings;
-  cars: { id: string; name: string }[];
+  cars: CarChoice[];
+  loadModel: (path: string) => Promise<THREE.Object3D>;
   tracks: { dir: string; name: string }[];
   /** The race server's WebSocket URL. */
   url: string;
@@ -184,6 +189,9 @@ export class OnlineLobby {
   private readonly create: RaceRows;
   private readonly room: RaceRows;
   private readonly car: Setting;
+  /** The car screen, from the car's row; and the row's last value (left or right skips taken). */
+  private readonly carPicker: ReturnType<typeof carSelectScreen>;
+  private lastCar = 0;
   private readonly createName: SettingsAction;
   private readonly createPassword: SettingsAction;
   private readonly readyAction: SettingsAction;
@@ -303,6 +311,16 @@ export class OnlineLobby {
       index: 0,
     };
     this.members = rosterCard();
+    this.carPicker = carSelectScreen({
+      strings,
+      cars: o.cars,
+      loadModel: o.loadModel,
+      accept: (id) => {
+        this.client?.setCar(id);
+        this.o.show(this.roomScreen);
+      },
+      back: () => this.o.show(this.roomScreen),
+    });
     this.readyAction = {
       label: ours.ready,
       run: () => {
@@ -320,7 +338,11 @@ export class OnlineLobby {
       actions: [this.readyAction, this.startAction],
       strings,
       change: () => this.changed(),
-      accept: () => (this.startAction.hidden ? this.readyAction.run() : this.startAction.run()),
+      accept: (setting) => {
+        if (setting === this.car) this.openCars();
+        else if (this.startAction.hidden) this.readyAction.run();
+        else this.startAction.run();
+      },
       back: () => this.leaveRoom(),
     });
   }
@@ -328,6 +350,7 @@ export class OnlineLobby {
   /** Every screen of the lobby, for the page to hide. */
   get screens(): MenuScreen[] {
     return [
+      this.carPicker.screen,
       this.list,
       this.createScreen,
       this.roomScreen,
@@ -434,11 +457,34 @@ export class OnlineLobby {
     }
   }
 
+  /** The car screen: the others' cars taken, ours focused. */
+  private openCars(): void {
+    const room = this.client?.room;
+    const me = this.me();
+    if (!room || !me) return;
+    const taken = new Set(room.people.filter((p) => p.id !== me.id).map((p) => p.car));
+    this.carPicker.setTaken(taken, ourText().taken);
+    this.carPicker.screen.select(me.car);
+    this.o.show(this.carPicker.screen);
+  }
+
   /** A setting changed on the match's screen: tell the server what differs from its state. */
   private changed(): void {
     const room = this.client?.room;
     const me = this.me();
     if (!room || !me) return;
+    // The car's row skips the others' cars, on in the way it was moved.
+    const n = this.o.cars.length;
+    if (this.car.index !== this.lastCar) {
+      const by = (this.car.index - this.lastCar + n) % n === 1 ? 1 : -1;
+      const taken = (k: number) =>
+        room.people.some((p) => p.id !== me.id && p.car === this.o.cars[k]?.id);
+      for (let i = 0; i < n && taken(this.car.index); i++) {
+        this.car.index = (this.car.index + by + n) % n;
+      }
+      this.lastCar = this.car.index;
+      this.roomScreen.refresh();
+    }
     const car = this.o.cars[this.car.index]?.id;
     if (car && car !== me.car) this.client!.setCar(car);
     if (!me.host) return;
@@ -518,6 +564,7 @@ export class OnlineLobby {
       0,
       this.o.cars.findIndex((c) => c.id === me?.car),
     );
+    this.lastCar = this.car.index;
     this.room.write(room.settings);
     for (const setting of this.room.all) setting.hidden = !host;
     this.readyAction.hidden = host;

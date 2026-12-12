@@ -124,6 +124,7 @@ const OUR_TEXT = {
     OnlineName: "Your name in online matches.",
     EnterPassword: "This match needs a password.",
     botsFill: "+ {n} bots in the empty seats",
+    taken: "Taken",
     car: "Car",
     trackLabel: "Track",
     route: "Route",
@@ -213,6 +214,7 @@ const OUR_TEXT = {
     OnlineName: "Tu nombre en las partidas en línea.",
     EnterPassword: "Esta partida necesita contraseña.",
     botsFill: "+ {n} bots en los lugares vacíos",
+    taken: "Ocupado",
     car: "Auto",
     trackLabel: "Pista",
     route: "Recorrido",
@@ -413,6 +415,8 @@ export interface ListItem {
   swatch?: string;
   /** Shown, but not there yet: tagged, and it shakes when chosen. */
   locked?: boolean;
+  /** A locked item's tag (else "Coming soon"). */
+  tag?: string;
   /** The section the item leads to: the row's and the band's colour. */
   section?: Section;
   /** The item's own card (else the screen's `focus` fills a shared one). */
@@ -554,7 +558,7 @@ export class ListScreen extends SectionScreen {
       const detail = row.querySelector(".home-detail");
       if (detail) detail.textContent = item.detail!;
       const tag = row.querySelector(".home-tag");
-      if (tag) tag.textContent = ours.soon;
+      if (tag) tag.textContent = item.tag ?? ours.soon;
       row.addEventListener("mouseenter", () => this.setFocus(k));
       row.addEventListener("click", () => {
         this.setFocus(k);
@@ -643,7 +647,8 @@ export interface SettingsOptions {
    * screen), each with its own card if given. Confirm on a setting's row calls `accept`.
    */
   actions?: SettingsAction[];
-  accept: () => void;
+  /** Confirm on a setting's row: that setting. */
+  accept: (setting: Setting) => void;
   back: () => void;
   /** Called after a value changes, and when the screen shows. */
   change?: () => void;
@@ -719,7 +724,7 @@ export class SettingsScreen extends SectionScreen {
   private activate(): void {
     const action = this.options.actions?.[this.focus - this.options.settings.length];
     if (action) action.run();
-    else this.options.accept();
+    else this.options.accept(this.options.settings[this.focus]!);
   }
 
   /** The focused row, skipping hidden settings. */

@@ -2052,13 +2052,14 @@ async function openFrontMenu(): Promise<void> {
   try {
     const strings = await loadStrings(assets);
     const initial = readSetup();
+    const carChoices = cars.map((c) => ({
+      ...c,
+      team: carLooks.get(c.id)?.team ?? "",
+      color: carLooks.get(c.id)?.color ?? [1, 1, 1],
+    }));
     single = singlePlayerScreens({
       strings,
-      cars: cars.map((c) => ({
-        ...c,
-        team: carLooks.get(c.id)?.team ?? "",
-        color: carLooks.get(c.id)?.color ?? [1, 1, 1],
-      })),
+      cars: carChoices,
       tracks,
       initial,
       loadModel,
@@ -2085,7 +2086,8 @@ async function openFrontMenu(): Promise<void> {
     });
     online = new OnlineLobby({
       strings,
-      cars: cars.map((c) => ({ id: c.id, name: c.name })),
+      cars: carChoices,
+      loadModel,
       tracks: tracks.map((t) => ({ dir: t.dir, name: t.name })),
       url: serverUrl(),
       show: showScreen,

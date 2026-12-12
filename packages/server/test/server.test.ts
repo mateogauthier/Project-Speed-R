@@ -90,11 +90,19 @@ describe.skipIf(!hasData)("race server", () => {
       const room = host.last("room")!.room!;
       expect(room.people.map((p) => p.host)).toEqual([true, false]);
       expect(room.you).toBe(room.people[0]!.id);
+      // Both came in the first car: the guest got the first free one.
+      expect(room.people.map((p) => p.car)).toEqual([cars[0], cars[1]]);
+
+      // Another member's car is refused.
+      guest.send({ type: "car", car: cars[0]! });
+      await until(() => !!guest.last("error"));
+      expect(guest.last("error")?.message).toMatch(/taken/);
 
       // The host's settings and both cars.
       host.send({ type: "settings", settings: { track: "t02", layout: "medium", laps: 2 } });
-      host.send({ type: "car", car: cars[1]! });
+      host.send({ type: "car", car: cars[3]! });
       guest.send({ type: "car", car: cars[2]! });
+      await until(() => guest.last("room")?.room?.people[1]?.car === cars[2]);
       await until(() => guest.last("room")?.room?.settings.track === "t02");
       expect(guest.last("room")!.room!.settings).toMatchObject({ layout: "medium", laps: 2 });
 
@@ -112,8 +120,10 @@ describe.skipIf(!hasData)("race server", () => {
       expect(race.seat).toBe(0);
       expect(guest.last("race")!.seat).toBe(1);
       expect(race.setup).toMatchObject({ track: "t02", layout: "medium", laps: 2 });
-      expect(race.setup.cars.slice(0, 2)).toEqual([cars[1], cars[2]]);
+      expect(race.setup.cars.slice(0, 2)).toEqual([cars[3], cars[2]]);
       expect(race.setup.bots).toEqual([false, false, true, true]);
+      // The bots race in cars no player has, and no two the same.
+      expect(new Set(race.setup.cars).size).toBe(race.setup.cars.length);
 
       // Snapshots once both have loaded it, with both seats' acknowledgements.
       expect(await until(() => host.snapshots.length > 5)).toBe(true);
