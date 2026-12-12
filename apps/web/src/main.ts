@@ -2108,6 +2108,7 @@ async function openFrontMenu(): Promise<void> {
         showScreen(controls);
       },
       () => showScreen(graphicsMenu),
+      () => online?.editName(() => showScreen(options)),
     );
     graphicsMenu = graphicsScreen(
       strings,
@@ -2117,15 +2118,7 @@ async function openFrontMenu(): Promise<void> {
       () => showScreen(options),
     );
     controls = controlsFor(strings);
-    screens.push(
-      main,
-      options,
-      graphicsMenu,
-      controls,
-      ...single.all,
-      online.list,
-      online.roomScreen,
-    );
+    screens.push(main, options, graphicsMenu, controls, ...single.all, ...online.screens);
     mainScreen = main;
     frontMenu = single.all.at(-1);
   } catch {

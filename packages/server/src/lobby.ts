@@ -3,8 +3,10 @@
 
 /*
  * The lobby (ours): the browsers connected to the server and its rooms. A browser in no room sees
- * the rooms' list, updated whenever it changes; it can create a room (and host it) or join one.
- * An empty room closes.
+ * the rooms' list, updated whenever it changes (and every second during races, for their laps);
+ * it can create a room (and host it), with a password if it likes, or join one. An empty room
+ * closes. Each player has a name it chose; `ping` measures the way to the server, and its answer
+ * says how busy the server's races keep it.
  */
 
 import {
@@ -18,15 +20,24 @@ import {
 import type { RaceData } from "./race-data.ts";
 import { RaceRoom, type Member, type RoomClient, type RoomOptions } from "./room.ts";
 
-/** Ours: rooms the server keeps at most, and the longest room name. */
+/** Ours: rooms the server keeps at most, the longest room name, player name and password. */
 const MAX_ROOMS = 32;
 const MAX_NAME = 32;
+const MAX_PLAYER_NAME = 20;
+const MAX_PASSWORD = 64;
+/** Ours: seconds between the list's updates during races, and over which the load is measured. */
+const LIST_EVERY = 1;
 
 export class Lobby {
   private readonly people = new Map<RoomClient, Member>();
   private readonly rooms = new Map<string, RaceRoom>();
   private nextPerson = 1;
   private nextRoom = 1;
+  /** The share of a core the races used over the last `LIST_EVERY` seconds. */
+  private load = 0;
+  private busy = 0;
+  private since = 0;
+  private lastList = "";
 
   constructor(
     private readonly rapier: Rapier,
@@ -34,8 +45,8 @@ export class Lobby {
     private readonly options: RoomOptions,
   ) {}
 
-  /** A browser said hello with its protocol's version; false if it's refused. */
-  hello(client: RoomClient, version: number): boolean {
+  /** A browser said hello with its protocol's version and name; false if it's refused. */
+  hello(client: RoomClient, version: number, name?: string): boolean {
     if (version !== NET_VERSION) {
       send(client, { type: "error", message: `protocol ${NET_VERSION} needed` });
       return false;
@@ -44,7 +55,7 @@ export class Lobby {
     const id = this.nextPerson++;
     const member: Member = {
       id,
-      name: `Player ${id}`,
+      name: playerName(name) || `Player ${id}`,
       client,
       car: this.data.cars[0]!,
       ready: false,
@@ -68,6 +79,18 @@ export class Lobby {
     if (!member) return;
     const room = member.room;
     switch (message.type) {
+      case "ping":
+        if (Number.isFinite(message.time)) {
+          send(client, { type: "pong", time: message.time, load: this.load });
+        }
+        return;
+      case "name": {
+        const name = playerName(message.name);
+        if (!name || name === member.name) return;
+        member.name = name;
+        room?.renamed();
+        return;
+      }
       case "create": {
         if (room) return;
         if (this.rooms.size >= MAX_ROOMS) {
@@ -75,17 +98,32 @@ export class Lobby {
           return;
         }
         const id = String(this.nextRoom++);
-        const name = (message.name ?? "").trim().slice(0, MAX_NAME) || `${member.name}'s race`;
-        const created = new RaceRoom(this.rapier, this.data, id, name, this.options, () =>
-          this.roomsChanged(),
+        const name = text(message.name, MAX_NAME) || `${member.name}'s race`;
+        const password = typeof message.password === "string" ? message.password : "";
+        const created = new RaceRoom(
+          this.rapier,
+          this.data,
+          id,
+          name,
+          this.options,
+          () => this.roomsChanged(),
+          password.slice(0, MAX_PASSWORD),
+          typeof message.settings === "object" && message.settings ? message.settings : {},
         );
         this.rooms.set(id, created);
         created.add(member);
         return;
       }
-      case "join":
-        if (!room) this.rooms.get(message.room)?.add(member);
+      case "join": {
+        const target = this.rooms.get(message.room);
+        if (room || !target) return;
+        if (!target.admits(message.password)) {
+          send(client, { type: "error", message: "Wrong password" });
+          return;
+        }
+        target.add(member);
         return;
+      }
       case "leave":
         if (room) this.leaveRoom(member, room);
         return;
@@ -123,7 +161,16 @@ export class Lobby {
 
   /** Runs every room's race; call often (the server's timer). */
   update(seconds: number): void {
+    const start = performance.now();
     for (const room of this.rooms.values()) room.update(seconds);
+    this.busy += (performance.now() - start) / 1000;
+    this.since += seconds;
+    if (this.since < LIST_EVERY) return;
+    this.load = this.busy / this.since;
+    this.busy = 0;
+    this.since = 0;
+    // The races' laps move on: the list, if it changed.
+    if ([...this.rooms.values()].some((r) => r.summary().racing)) this.roomsChanged();
   }
 
   close(): void {
@@ -148,12 +195,27 @@ export class Lobby {
     return [...this.rooms.values()].map((r) => r.summary());
   }
 
-  /** The list changed: sent to everyone in no room. */
+  /** The list changed (if it did): sent to everyone in no room. */
   private roomsChanged(): void {
     const message: ServerMessage = { type: "rooms", rooms: this.summaries() };
-    for (const person of this.people.values()) if (!person.room) send(person.client, message);
+    const json = JSON.stringify(message);
+    if (json === this.lastList) return;
+    this.lastList = json;
+    for (const person of this.people.values()) if (!person.room) person.client.send(json);
   }
 }
+
+/** A name or title as given, trimmed, without control characters, at most `max` long. */
+function text(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+const playerName = (value: unknown) => text(value, MAX_PLAYER_NAME);
 
 function send(client: RoomClient, message: ServerMessage): void {
   client.send(JSON.stringify(message));

@@ -5,7 +5,7 @@
  * The browser's side of the race server (ours, net.ts in game): the lobby's rooms, the room it's
  * in, each race the room starts (built by the page, then `loaded`), the latest snapshot of the
  * cars for the frame loop to correct its own copy of the race to, and the player's controls for
- * every step.
+ * every step. While connected it pings the server every 2 s, for the round trip and its load.
  */
 
 import {
@@ -35,7 +35,12 @@ export interface OnlineHandlers {
   race(setup: NetRaceSetup, seat: number | undefined): Promise<void>;
   /** The server refused something, or the connection failed or closed (`closed`). */
   error(message: string, closed: boolean): void;
+  /** A ping's round trip (ms) and the share of a core the server's races use. */
+  pong(rtt: number, load: number): void;
 }
+
+/** Ours: ms between pings. */
+const PING_EVERY = 2000;
 
 export class OnlineClient {
   private readonly socket: WebSocket;
@@ -45,11 +50,17 @@ export class OnlineClient {
   /** The room we're in, as the server last said. */
   room: RoomState | null = null;
   closed = false;
+  private readonly pinger: number;
 
-  constructor(url: string, handlers: OnlineHandlers) {
+  constructor(url: string, name: string, handlers: OnlineHandlers) {
     this.socket = new WebSocket(url);
     this.socket.binaryType = "arraybuffer";
-    this.socket.addEventListener("open", () => this.send({ type: "hello", version: NET_VERSION }));
+    const ping = () => this.send({ type: "ping", time: performance.now() });
+    this.socket.addEventListener("open", () => {
+      this.send({ type: "hello", version: NET_VERSION, name });
+      ping();
+    });
+    this.pinger = window.setInterval(ping, PING_EVERY);
     this.socket.addEventListener("message", (e) => {
       if (e.data instanceof ArrayBuffer) {
         const snapshot = decodeSnapshot(e.data);
@@ -79,6 +90,9 @@ export class OnlineClient {
             (err: Error) => handlers.error(err.message, false),
           );
           break;
+        case "pong":
+          handlers.pong(performance.now() - message.time, message.load);
+          break;
         case "error":
           handlers.error(message.message, false);
           break;
@@ -86,16 +100,22 @@ export class OnlineClient {
     });
     this.socket.addEventListener("close", () => {
       this.closed = true;
+      clearInterval(this.pinger);
       handlers.error("Disconnected from the race server", true);
     });
   }
 
-  create(name?: string): void {
-    this.send({ type: "create", ...(name && { name }) });
+  /** A new room, hosted by us: its name, password (none if empty) and race settings. */
+  create(name: string, password: string, settings: Partial<RoomSettings>): void {
+    this.send({ type: "create", name, ...(password && { password }), settings });
   }
 
-  join(room: string): void {
-    this.send({ type: "join", room });
+  join(room: string, password?: string): void {
+    this.send({ type: "join", room, ...(password !== undefined && { password }) });
+  }
+
+  setName(name: string): void {
+    this.send({ type: "name", name });
   }
 
   leave(): void {

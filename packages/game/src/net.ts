@@ -13,7 +13,7 @@ import type { SpeedClass } from "./handling/index.ts";
 import type { DriverControls, Vehicle } from "./vehicle.ts";
 
 /** The protocol's version: a client and a server of different versions don't race together. */
-export const NET_VERSION = 5;
+export const NET_VERSION = 6;
 
 /** The server sends a snapshot every this many physics steps (20 a second at 60 steps). */
 export const SNAPSHOT_EVERY = 3;
@@ -40,18 +40,28 @@ export interface RoomSettings {
   layout: string;
   laps: number;
   carClass: SpeedClass;
+  /** Bots fill the seats the players leave empty; without them only the players race. */
+  bots: boolean;
 }
 
 /** A room as the lobby's list shows it. */
 export interface RoomSummary {
   id: string;
   name: string;
+  /** The host's name. */
+  host: string;
+  /** The members' names (players and watchers), the host first. */
+  names: string[];
   /** Members (players and watchers). */
   members: number;
-  /** Cars on the grid (the players, and bots in the other seats). */
+  /** Cars on the grid (the players, and bots in the other seats if the room has them). */
   seats: number;
   settings: RoomSettings;
   racing: boolean;
+  /** During a race: the leader's lap (1-based). */
+  lap?: number;
+  /** Joining needs the room's password. */
+  locked: boolean;
 }
 
 /** A room as its members see it. */
@@ -66,6 +76,8 @@ export interface RoomState extends RoomSummary {
 export type ServerMessage =
   /** After `hello`: the browser's name here, and the cars and tracks it can choose from. */
   | { type: "welcome"; version: number; name: string; cars: string[]; tracks: string[] }
+  /** The answer to `ping`, with its time, and the share of a core the server's races use. */
+  | { type: "pong"; time: number; load: number }
   /** The lobby's rooms, sent to the browsers in no room whenever they change. */
   | { type: "rooms"; rooms: RoomSummary[] }
   /** The browser's room, sent to its members whenever it changes; null once it has left. */
@@ -79,10 +91,15 @@ export type ServerMessage =
 
 /** Browser to server (JSON). */
 export type ClientMessage =
-  | { type: "hello"; version: number }
-  /** A new room, with the browser as its host. */
-  | { type: "create"; name?: string }
-  | { type: "join"; room: string }
+  /** The first message: the protocol's version and the player's name. */
+  | { type: "hello"; version: number; name?: string }
+  /** A new name for the player. */
+  | { type: "name"; name: string }
+  /** Answered by `pong` with the same time (the browser's clock, ms). */
+  | { type: "ping"; time: number }
+  /** A new room, with the browser as its host; with a password, joining needs it. */
+  | { type: "create"; name?: string; password?: string; settings?: Partial<RoomSettings> }
+  | { type: "join"; room: string; password?: string }
   | { type: "leave" }
   /** In a room: the car to race in, and whether the player is ready. */
   | { type: "car"; car: string }

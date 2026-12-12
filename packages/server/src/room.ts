@@ -7,6 +7,8 @@
  * laps and speed class, and starts the race once every other member is ready. The members race
  * in the first seats, in the order they came, and bots fill the rest.
  *
+ * A room may have a password, which joining it needs. Without bots, only its players race.
+ *
  * The race is run here with nothing drawn (`RaceSim`) at the game's fixed step, its cars sent to
  * every member as snapshots. It starts when every player has loaded it (or after `LOAD_WAIT`).
  * A member who comes during a race watches it; one who leaves is driven to the finish by a bot. A
@@ -112,6 +114,9 @@ export class RaceRoom {
     private readonly options: RoomOptions,
     /** Called when what the lobby's list shows of the room changes. */
     private readonly listChanged: () => void,
+    /** Joining needs it, unless it's empty. */
+    private readonly password = "",
+    settings: Partial<RoomSettings> = {},
   ) {
     this.random = seededRandom(options.seed + Number(id) * 7919);
     this.settings = {
@@ -119,7 +124,14 @@ export class RaceRoom {
       layout: "short",
       laps: options.laps,
       carClass: options.carClass,
+      bots: true,
     };
+    this.applySettings(settings);
+  }
+
+  /** Whether `password` lets someone in. */
+  admits(password: string | undefined): boolean {
+    return !this.password || password === this.password;
   }
 
   get size(): number {
@@ -127,13 +139,19 @@ export class RaceRoom {
   }
 
   summary(): RoomSummary {
+    const racing = this.state !== "lobby";
+    const lap = racing && this.sim ? leaderLap(this.sim) : undefined;
     return {
       id: this.id,
       name: this.name,
+      host: this.members[0]?.name ?? "",
+      names: this.members.map((m) => m.name),
       members: this.members.length,
       seats: this.options.seats,
       settings: { ...this.settings },
-      racing: this.state !== "lobby",
+      racing,
+      ...(lap !== undefined && { lap }),
+      locked: Boolean(this.password),
     };
   }
 
@@ -166,6 +184,11 @@ export class RaceRoom {
     this.changed();
   }
 
+  /** A member changed its name. */
+  renamed(): void {
+    this.changed();
+  }
+
   setCar(member: Member, car: string): void {
     if (this.state !== "lobby") return;
     member.car = car;
@@ -178,18 +201,23 @@ export class RaceRoom {
     this.changed(false);
   }
 
-  /** The host's choice of track, route, laps and class (unknown values are ignored). */
+  /** The host's choice of track, route, laps, class and bots (unknown values are ignored). */
   setSettings(member: Member, s: Partial<RoomSettings>): void {
     if (this.state !== "lobby" || member !== this.members[0]) return;
+    this.applySettings(s);
+    // A change the others agreed to unseen isn't agreed to: they're asked again.
+    for (const m of this.members.slice(1)) m.ready = false;
+    this.changed();
+  }
+
+  private applySettings(s: Partial<RoomSettings>): void {
     if (s.track && this.data.tracks.includes(s.track)) this.settings.track = s.track;
     if (s.layout && (ROUTES as readonly string[]).includes(s.layout))
       this.settings.layout = s.layout;
     if (Number.isInteger(s.laps) && s.laps! >= 1 && s.laps! <= MAX_LAPS)
       this.settings.laps = s.laps!;
     if (s.carClass && [1, 2, 3, 4].includes(s.carClass)) this.settings.carClass = s.carClass;
-    // A change the others agreed to unseen isn't agreed to: they're asked again.
-    for (const m of this.members.slice(1)) m.ready = false;
-    this.changed();
+    if (typeof s.bots === "boolean") this.settings.bots = s.bots;
   }
 
   /** The host starts the race, once every other member is ready. */
@@ -289,7 +317,7 @@ export class RaceRoom {
 
   /**
    * The room's race: its members seated first, in the order they came, in their cars; bots in
-   * random cars in the other seats. Sent to every member.
+   * random cars in the other seats, if the room has bots. Sent to every member.
    */
   private newRace(): void {
     this.close();
@@ -298,15 +326,19 @@ export class RaceRoom {
       const j = Math.floor(this.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j]!, pool[i]!];
     }
-    const { seats } = this.options;
-    const players = this.members.slice(0, seats);
+    const players = this.members.slice(0, this.options.seats);
     players.forEach((m, k) => (m.seat = k));
+    const seats = this.settings.bots ? this.options.seats : players.length;
     const cars = Array.from(
       { length: seats },
       (_, k) => players[k]?.car ?? pool[(k - players.length) % pool.length]!,
     );
+    const { track, layout, laps, carClass } = this.settings;
     const setup: NetRaceSetup = {
-      ...this.settings,
+      track,
+      layout,
+      laps,
+      carClass,
       seed: Math.floor(this.random() * 2 ** 31),
       cars,
       bots: cars.map((_, k) => k >= players.length),
@@ -350,6 +382,12 @@ export class RaceRoom {
   private broadcast(message: ArrayBuffer): void {
     for (const member of this.members) member.client.send(message);
   }
+}
+
+/** The leader's lap (1-based, at most the race's laps). */
+function leaderLap(sim: RaceSim): number {
+  const lap = Math.max(...sim.race.racers.map((r) => r.stats.lap));
+  return Math.min(Math.max(lap, 1), sim.race.laps);
 }
 
 function send(client: RoomClient, message: ServerMessage): void {

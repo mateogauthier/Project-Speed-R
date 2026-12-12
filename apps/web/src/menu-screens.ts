@@ -95,10 +95,34 @@ const OUR_TEXT = {
     reloadNote: "Without the screen filter, antialiasing changes apply after a reload.",
     github: "GitHub",
     issues: "Report an issue",
-    createRace: "Create race",
-    CreateRace: "Host a race: you pick the track, and start it when everyone is ready.",
-    JoinRace: "Join this race.",
-    racingNow: "Racing",
+    createMatch: "Create match",
+    CreateMatch: "Host a match: choose its track and rules, then start it when everyone is ready.",
+    matchName: "Match name",
+    password: "Password",
+    noPassword: "None",
+    bots: "Bots",
+    on: "On",
+    create: "Create",
+    MatchSettings: "The race you'll host. You can still change it in the match.",
+    MatchNameHint: "Shown in the match table.",
+    PasswordHint: "Leave empty for an open match.",
+    colMatch: "Match",
+    colTrack: "Track",
+    colPlayers: "Players",
+    colStatus: "Status",
+    waiting: "Waiting",
+    lap: "Lap",
+    server: "Server",
+    load: "load",
+    hostLabel: "Host",
+    inProgress: "In progress: you'll watch it, then race in the next one.",
+    locked: "Needs a password.",
+    noMatches: "No matches yet: create one!",
+    yourName: "Your name",
+    YourName: "Shown to the other players. You can change it in Options.",
+    onlineName: "Online name",
+    OnlineName: "Your name in online matches.",
+    EnterPassword: "This match needs a password.",
     car: "Car",
     trackLabel: "Track",
     route: "Route",
@@ -158,10 +182,35 @@ const OUR_TEXT = {
     reloadNote: "Sin el filtro de pantalla, los cambios de antialiasing se aplican al recargar.",
     github: "GitHub",
     issues: "Reportar un problema",
-    createRace: "Crear carrera",
-    CreateRace: "Organiza una carrera: tú eliges la pista y la empiezas cuando todos estén listos.",
-    JoinRace: "Únete a esta carrera.",
-    racingNow: "Corriendo",
+    createMatch: "Crear partida",
+    CreateMatch:
+      "Organiza una partida: elige la pista y las reglas, y empiézala cuando todos estén listos.",
+    matchName: "Nombre",
+    password: "Contraseña",
+    noPassword: "Ninguna",
+    bots: "Bots",
+    on: "Sí",
+    create: "Crear",
+    MatchSettings: "La carrera que organizarás. Puedes cambiarla dentro de la partida.",
+    MatchNameHint: "Se muestra en la tabla de partidas.",
+    PasswordHint: "Déjala vacía para una partida abierta.",
+    colMatch: "Partida",
+    colTrack: "Pista",
+    colPlayers: "Jugadores",
+    colStatus: "Estado",
+    waiting: "Esperando",
+    lap: "Vuelta",
+    server: "Servidor",
+    load: "carga",
+    hostLabel: "Anfitrión",
+    inProgress: "En curso: la verás y correrás en la siguiente.",
+    locked: "Necesita contraseña.",
+    noMatches: "Aún no hay partidas: ¡crea una!",
+    yourName: "Tu nombre",
+    YourName: "Lo ven los demás jugadores. Puedes cambiarlo en Opciones.",
+    onlineName: "Nombre en línea",
+    OnlineName: "Tu nombre en las partidas en línea.",
+    EnterPassword: "Esta partida necesita contraseña.",
     car: "Auto",
     trackLabel: "Pista",
     route: "Recorrido",
@@ -224,6 +273,8 @@ const ICONS: Record<string, string> = {
   issue:
     '<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><circle cx="12" cy="16.5" r="1.2" fill="currentColor" stroke="none"/>',
   exit: '<path d="M14 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M4 12h10.5M10 7.5 14.5 12 10 16.5"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
 };
 
 export const icon = (name: string, cls = "") =>
@@ -272,6 +323,8 @@ export abstract class SectionScreen implements MenuScreen {
       "keydown",
       (e) => {
         if (this.element.hidden || e.defaultPrevented) return;
+        // Typing in a text field: only Enter and Escape are the menu's.
+        if (e.target instanceof HTMLInputElement && e.key !== "Enter" && e.key !== "Escape") return;
         const command = KEYS[e.key];
         if (!command) return;
         setMenuFamily("keyboard");
@@ -314,7 +367,7 @@ export abstract class SectionScreen implements MenuScreen {
     this.help.append(el);
   }
 
-  protected setTitle(title: string): void {
+  setTitle(title: string): void {
     this.titleEl.textContent = title;
   }
 
@@ -362,6 +415,10 @@ export interface ListItem {
   section?: Section;
   /** The item's own card (else the screen's `focus` fills a shared one). */
   card?: HTMLElement;
+  /** A table's cells after the label, under the screen's `header`. */
+  columns?: string[];
+  /** A small icon after the label (a match's lock). */
+  mark?: string;
 }
 
 export interface ListOptions {
@@ -383,6 +440,8 @@ export interface ListOptions {
   focus?: (item: ListItem, index: number) => void;
   /** A card shown for every item, filled by `focus`. */
   card?: HTMLElement;
+  /** A table: the columns' names over the rows (the label's first), and the items' `columns`. */
+  header?: string[];
   strings: Strings;
 }
 
@@ -395,6 +454,7 @@ export class ListScreen extends SectionScreen {
   protected focus = 0;
   private top = 0;
   private readonly rows: number;
+  private readonly statusEl: HTMLElement;
 
   constructor(protected readonly options: ListOptions) {
     super(options.title, Boolean(options.brand));
@@ -414,6 +474,21 @@ export class ListScreen extends SectionScreen {
         { passive: false },
       );
     }
+    if (options.header) {
+      nav.classList.add("table");
+      const head = document.createElement("div");
+      head.className = "home-table-head";
+      options.header.forEach((name, k) => {
+        const cell = document.createElement("span");
+        cell.className = `home-col-${k}`;
+        cell.textContent = name;
+        head.append(cell);
+      });
+      nav.before(head);
+    }
+    this.statusEl = document.createElement("div");
+    this.statusEl.className = "home-status";
+    nav.before(this.statusEl);
     this.buildRows();
     if (options.card) {
       options.card.classList.add("shown");
@@ -447,6 +522,11 @@ export class ListScreen extends SectionScreen {
     if (items.length) this.setFocus(this.focus);
   }
 
+  /** A line of small text over the list (the lobby's server and its ping); empty hides it. */
+  setStatus(text: string): void {
+    this.statusEl.textContent = text;
+  }
+
   private buildRows(): void {
     const ours = ourText();
     this.options.items.forEach((item, k) => {
@@ -457,6 +537,16 @@ export class ListScreen extends SectionScreen {
       if (item.locked) row.classList.add("locked");
       row.innerHTML = `${icon("chevron", "home-chevron")}${item.num ? `<span class="home-num">${item.num}</span>` : ""}${item.swatch ? '<span class="home-swatch"></span>' : ""}<span class="home-label"></span>${item.detail ? '<span class="home-detail"></span>' : ""}${item.locked ? '<span class="home-tag"></span>' : ""}`;
       row.querySelector(".home-label")!.textContent = item.label;
+      if (item.mark)
+        row
+          .querySelector(".home-label")!
+          .insertAdjacentHTML("afterend", icon(item.mark, "home-mark"));
+      item.columns?.forEach((text, k) => {
+        const cell = document.createElement("span");
+        cell.className = `home-col home-col-${k + 1}`;
+        cell.textContent = text;
+        row.append(cell);
+      });
       const swatch = row.querySelector<HTMLElement>(".home-swatch");
       if (swatch) swatch.style.background = item.swatch!;
       const detail = row.querySelector(".home-detail");
@@ -576,6 +666,9 @@ export class SettingsScreen extends SectionScreen {
   constructor(private readonly options: SettingsOptions) {
     super(options.title, false);
     this.setAccent(options.section);
+    // Many rows: the list starts higher.
+    const rows = options.settings.length + (options.actions?.length ?? 0);
+    this.element.classList.toggle("many", rows > 6);
     const ours = ourText();
     options.settings.forEach((setting, k) => {
       const row = document.createElement("div");
@@ -688,6 +781,66 @@ export class SettingsScreen extends SectionScreen {
   }
 }
 
+export interface TextOptions {
+  title: string;
+  section: Section;
+  /** The field's name, on its row. */
+  label: string;
+  card: HTMLElement;
+  maxLength: number;
+  /** Shown as dots. */
+  secret?: boolean;
+  /** Confirm: the text as typed (trimmed). */
+  accept: (value: string) => void;
+  back: () => void;
+  strings: Strings;
+}
+
+/** One line of text to type (a name, a password), a card, and confirm and back prompts. */
+export class TextScreen extends SectionScreen {
+  private readonly input: HTMLInputElement;
+
+  constructor(private readonly options: TextOptions) {
+    super(options.title, false);
+    this.setAccent(options.section);
+    const row = document.createElement("label");
+    row.className = "home-item home-setting home-text focused";
+    row.innerHTML = `${icon("chevron", "home-chevron")}<span class="home-label"></span><input class="home-input" spellcheck="false" autocomplete="off" />`;
+    row.querySelector(".home-label")!.textContent = options.label;
+    this.input = row.querySelector("input")!;
+    this.input.maxLength = options.maxLength;
+    if (options.secret) this.input.type = "password";
+    this.list.append(row);
+    options.card.classList.add("shown");
+    this.card.append(options.card);
+    this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
+    this.prompt(options.strings.HELP_BACK ?? "Back", "back");
+  }
+
+  /** The text to start from; call before showing. */
+  set value(text: string) {
+    this.input.value = text;
+  }
+
+  command(command: MenuCommand): boolean {
+    if (command === "accept") this.options.accept(this.input.value.trim());
+    else if (command === "back") this.options.back();
+    else return false;
+    return true;
+  }
+
+  override show(): void {
+    super.show();
+    this.input.focus();
+    this.input.select();
+  }
+
+  override hide(): void {
+    this.input.blur();
+    super.hide();
+  }
+}
+
 /** The project's repository, linked from the home screen. */
 const REPOSITORY = "https://github.com/mateogauthier/Project-Speed-R";
 
@@ -753,6 +906,7 @@ export function optionsScreen(
   back: () => void,
   openControls: () => void,
   openGraphics: () => void,
+  openName: () => void,
 ): SettingsScreen {
   const ours = ourText();
   const card = makeCard("globe", "", ours.Language);
@@ -778,6 +932,11 @@ export function optionsScreen(
         label: strings.OPTIONS_CONTROLS ?? "Controls",
         run: openControls,
         card: makeCard("gamepad", strings.OPTIONS_CONTROLS ?? "Controls", ours.Controls),
+      },
+      {
+        label: ours.onlineName,
+        run: openName,
+        card: makeCard("flags", ours.onlineName, ours.OnlineName),
       },
     ],
     strings,

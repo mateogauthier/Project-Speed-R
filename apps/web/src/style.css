@@ -2061,3 +2061,105 @@ body:has(.home.over-race:not([hidden])) #hud {
 .pl-medal.p3 .home-icon {
   color: rgb(222 146 82);
 }
+
+/* The online lobby (lobby-screens.ts). A table: wider rows with cells after the label, the
+   columns' names over them, and a line about the server above. */
+.home-status,
+.home-table-head {
+  position: absolute;
+  left: calc(50vw - 44 * var(--u));
+  font: 600 calc(1.2 * var(--u)) var(--body);
+}
+
+.home-status {
+  top: calc(50vh - 19 * var(--u));
+  color: rgb(255 255 255 / 0.7);
+}
+
+.home-table-head {
+  top: calc(50vh - 16.3 * var(--u));
+  display: flex;
+  gap: calc(1.2 * var(--u));
+  width: calc(42 * var(--u));
+  padding: 0 calc(1.6 * var(--u)) 0 calc(1.2 * var(--u));
+  box-sizing: border-box;
+  color: rgb(255 255 255 / 0.55);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.home-col-0,
+.home-list.table .home-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-col-1 {
+  flex: none;
+  width: calc(8.5 * var(--u));
+}
+
+.home-col-2 {
+  flex: none;
+  width: calc(7 * var(--u));
+}
+
+.home-col-3 {
+  flex: none;
+  width: calc(6.5 * var(--u));
+}
+
+.home-list.table.scroll {
+  width: calc(54 * var(--u));
+}
+
+.home-list.table .home-item {
+  width: calc(42 * var(--u));
+  box-sizing: border-box;
+}
+
+.home-list.table .home-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(2.1 * var(--u));
+}
+
+.home-col {
+  flex: none;
+  overflow: hidden;
+  font: 600 calc(1.25 * var(--u)) var(--body);
+  text-transform: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-mark {
+  flex: none;
+  width: calc(1.7 * var(--u));
+  height: calc(1.7 * var(--u));
+  opacity: 0.85;
+}
+
+/* A settings screen with many rows: the list starts higher. */
+.home.many .home-list {
+  top: calc(50vh - 20 * var(--u));
+}
+
+/* A line of text to type (TextScreen). */
+.home-text {
+  width: calc(44 * var(--u));
+  cursor: text;
+}
+
+.home-input {
+  flex: 1;
+  min-width: 0;
+  padding: calc(0.5 * var(--u)) calc(0.8 * var(--u));
+  border: 0;
+  border-radius: calc(0.4 * var(--u));
+  outline: none;
+  background: rgb(255 255 255 / 0.95);
+  color: var(--home-ink);
+  font: 700 calc(1.6 * var(--u)) var(--body);
+  text-transform: none;
+}

@@ -37,7 +37,7 @@ const until = async (done: () => boolean, ms = 20_000) => {
 };
 
 /** A browser over a real socket: what it got, and a way to talk and wait. */
-async function connect(version = NET_VERSION) {
+async function connect(version = NET_VERSION, name?: string) {
   const socket = new WebSocket(`ws://localhost:${PORT}`);
   const messages: ServerMessage[] = [];
   const snapshots: Snapshot[] = [];
@@ -57,7 +57,7 @@ async function connect(version = NET_VERSION) {
   });
   await new Promise((r) => socket.once("open", r));
   const send = (m: ClientMessage) => socket.send(JSON.stringify(m));
-  send({ type: "hello", version });
+  send({ type: "hello", version, ...(name && { name }) });
   const last = <T extends ServerMessage["type"]>(type: T) =>
     messages.findLast((m) => m.type === type) as Extract<ServerMessage, { type: T }> | undefined;
   return { socket, messages, snapshots, send, last };
@@ -173,6 +173,62 @@ describe.skipIf(!hasData)("race server", () => {
       );
       expect(goesOn).toBe(true);
       friend.socket.close();
+    } finally {
+      await server.close();
+    }
+  }, 60_000);
+
+  it("names players, locks a room with a password, races without bots, and answers pings", async () => {
+    const server = await startServer(options());
+    try {
+      const host = await connect(NET_VERSION, "  Speed\u0007  Racer ");
+      const guest = await connect(NET_VERSION, "Trixie");
+      await until(() => !!guest.last("rooms"));
+      expect(host.last("welcome")?.name).toBe("Speed Racer");
+
+      host.send({
+        type: "create",
+        name: "Night race",
+        password: "chim",
+        settings: { track: "t02", laps: 3, bots: false },
+      });
+      await until(() => guest.last("rooms")?.rooms.length === 1);
+      const listed = guest.last("rooms")!.rooms[0]!;
+      expect(listed).toMatchObject({
+        name: "Night race",
+        host: "Speed Racer",
+        names: ["Speed Racer"],
+        locked: true,
+        racing: false,
+        settings: { track: "t02", laps: 3, bots: false },
+      });
+
+      // The password: a wrong one is refused, the right one lets the guest in.
+      guest.send({ type: "join", room: listed.id, password: "spritle" });
+      await until(() => !!guest.last("error"));
+      expect(guest.last("error")?.message).toMatch(/password/i);
+      expect(guest.last("room")).toBeUndefined();
+      guest.send({ type: "join", room: listed.id, password: "chim" });
+      await until(() => host.last("room")?.room?.people.length === 2);
+
+      // A new name shows in the room.
+      guest.send({ type: "name", name: "Trixie 2" });
+      await until(() => host.last("room")?.room?.people[1]?.name === "Trixie 2");
+
+      // Without bots, only the two players race.
+      guest.send({ type: "ready", ready: true });
+      await until(() => host.last("room")?.room?.people[1]?.ready === true);
+      host.send({ type: "start" });
+      await until(() => !!host.last("race"));
+      expect(host.last("race")!.setup.bots).toEqual([false, false]);
+
+      // A ping is answered with its time and the server's load.
+      host.send({ type: "ping", time: 1234.5 });
+      await until(() => !!host.last("pong"));
+      expect(host.last("pong")).toMatchObject({ time: 1234.5 });
+      expect(host.last("pong")!.load).toBeGreaterThanOrEqual(0);
+      host.socket.close();
+      guest.socket.close();
     } finally {
       await server.close();
     }

@@ -57,7 +57,7 @@ export async function startServer(options: ServerOptions): Promise<{ close(): Pr
         return;
       }
       if (message?.type === "hello") {
-        greeted = lobby.hello(client, message.version);
+        greeted = lobby.hello(client, message.version, message.name);
         if (!greeted) socket.close();
       } else if (greeted && message && typeof message === "object") lobby.message(client, message);
     });
