@@ -1,6 +1,6 @@
 # Car effects
 
-The cars' engine trails, the player's speed lines, the sparks, the tyre trails and the wreck's explosion. **Read statically (engine trail and speed lines 2026-12-09, the rest 2026-12-11); not confirmed in PCSX2.** Implemented in `apps/web/src/car-effects.ts`, `sparks.ts`, `tyre-trails.ts` and `explosion.ts`, on the rules in `packages/game/src/handling/sparks.ts`, `tyre-trails.ts` and `explosions.ts` and the particles in `packages/engine/src/particles.ts`. The textures are the texture-only NIFs in `game/fx/`, which the extractor writes as PNG; the exhaust outlets and the wheel locators come from the car models (`packages/extractor/src/engine-trail.ts`, written as `<model>.trail.json` and `<model>.wheels.json`).
+The cars' engine trails, the player's speed lines, the sparks, the tyre trails, the wreck's explosion and the shadows. **Read statically (engine trail and speed lines 2026-12-09, the rest 2026-12-11); not confirmed in PCSX2.** Implemented in `apps/web/src/car-effects.ts`, `sparks.ts`, `tyre-trails.ts`, `explosion.ts` and `sun-shadows.ts`, on the rules in `packages/game/src/handling/sparks.ts`, `tyre-trails.ts` and `explosions.ts` and the particles in `packages/engine/src/particles.ts`. The textures are the texture-only NIFs in `game/fx/`, which the extractor writes as PNG; the exhaust outlets and the wheel locators come from the car models (`packages/extractor/src/engine-trail.ts`, written as `<model>.trail.json` and `<model>.wheels.json`).
 
 The world's effects belong to one manager (`sr_world_effects`, loaded by `0x004f7d00`): sparks (its `+4`, `0x00456e80`), debris (`+8`), the tyre-trail textures (`+0x24`), the water splash (`+0x28`) and the explosion (`+0x2c`, `0x004cfd20`).
 
@@ -66,6 +66,17 @@ Ours: no water (we have no water flags per wheel), and at most one new point a f
 The update also throws a stream of smoke behind a car in some car-fu and bar states (velocity-directed, 120 a second with chance 0.75 a frame); it isn't reached in a single race.
 
 Ours: the ribbons' life, colours and spread and the plain burst's direction (straight up) aren't read; the flash is alpha-blended; the hull pieces fall under 9.81 without turning. Not done: the theme particles (`explosion_theme_money`, `level_explosion_theme_default`), the camera effects and the rumble. The PS2 models have `GEO_DEATH` and `GEO_HULL_PIECES` but no `GEO_DEBRIS`; the Wii models' `GEO_DEBRIS` is in their undecoded display lists.
+
+## Shadows
+
+The cars' shadows on the road (`0x0044df40`, drawn by the screen's render step `0x0044ff90` → `0x0044f900`; laid on the road by `0x003f8c50` → `0x003f8ed0`, whose warning is "ShadowTrackSegment"). The level sets them up (`0x004fec60`) only with fewer than two screens: one shadow per screen (`0x00451130` with no light, so the track-space kind; set-up `0x0044eb00`).
+
+- **The texture**: 256 × 256 (`0x00451730`), cleared white each frame. It covers a window of road 100 m long (the set-up's `+0x14`) whose centre lies 0.45 of that (45 m) ahead of the car the screen follows (`0x003f8c50`, gp − 0x7b2c), and across the road from one edge to the other.
+- **The cars** (all of them, `0x0044df40`): each drawn alone, black (the material's emissive colour set to 0) at alpha 0.25 (the shadow material, `0x0044f1f0`), blended with source alpha, by an orthographic camera looking down the road's up from 5 bounding radii above the car (near plane 0.05, far 6 radii), placed so the car lands at its distance along the window and its offset across the road. A car with a bounding radius below 0.1, an offset across beyond ±50 or a road half-width beyond ±50 is skipped with a warning. The cameras use 0.9 of the window (`0x005ebed8`) and the viewport leaves a 4-pixel border.
+- **Per car**, a fade (0 to 1, 3 a second) keeps a car's shadow drawn for a third of a second after a condition on its place in its piece (`0x00464ce0`, not read) turns it off.
+- **The road**: the segments under the window (the followed car's, and the next or previous one where the window runs past its ends) take the texture, mapped by distance along the track and position across it.
+
+Ours (`apps/web/src/sun-shadows.ts`) is a different effect, chosen over a copy of the original's (whose coarse texture, 2.5 pixels per metre along the road, looked poor in ours) and over a blob: three.js shadow maps from a sun of our own, about 45° up (direction (0.6, 1, 0.45)), that gives no light, so the scene's lighting is unchanged. Only the cars cast. Since most of the track is unlit (pre-lit), it receives through shadow-only copies of its meshes (`ShadowMaterial`, darkening by 0.55) drawn over it, shown only within reach of the shadow map's box: 60 m across, 2048² pixels, following the player's car. The cars don't receive (no shadow acne).
 
 ## Not done
 

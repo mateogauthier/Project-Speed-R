@@ -134,6 +134,7 @@ import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "
 import { ObstacleMeshes } from "./obstacle-meshes.ts";
 import { Explosions } from "./explosion.ts";
 import { Sparks } from "./sparks.ts";
+import { SunShadows } from "./sun-shadows.ts";
 import { TyreTrails, type WheelLocators } from "./tyre-trails.ts";
 import { padMeshes } from "./pad-meshes.ts";
 import { hideRoadBlockers } from "./road-blockers.ts";
@@ -507,6 +508,8 @@ interface Session {
   /** The wrecks' explosion and the cars' sparks (explosion.ts, sparks.ts). */
   explosions: Explosions;
   sparks: Sparks;
+  /** The cars' shadows from the sun (sun-shadows.ts). */
+  shadows: SunShadows;
   /** Every car, the player's first. */
   cars: Car[];
   world: THREE.Group;
@@ -830,6 +833,11 @@ async function start(setup: Setup): Promise<void> {
     }
     const vehicles = carList.map((c) => c.vehicle);
 
+    // The cars' shadows from the sun (sun-shadows.ts): the track receives, before the effects
+    // join the world.
+    const shadows = new SunShadows(renderer, scene);
+    shadows.addTrack(world);
+    for (const c of carList) shadows.addCar(c.model);
     // The cars' engine trails (from their models' exhaust outlets) and the player's speed lines
     // (car-effects.ts), in the race's world so they go with it.
     const fx: EffectTextures = {
@@ -905,6 +913,7 @@ async function start(setup: Setup): Promise<void> {
       obstacles: obstacleMeshes,
       explosions,
       sparks,
+      shadows,
       race: new Race(guide, vehicles, {
         laps: setup.laps,
         humans: 1,
@@ -962,6 +971,7 @@ function stop(): void {
   session.jumbotron.dispose();
   session.explosions.dispose();
   session.sparks.dispose();
+  session.shadows.dispose(renderer);
   for (const c of session.cars) c.tyres?.dispose();
   post.configure(null);
   session = undefined;
@@ -1503,6 +1513,8 @@ function updateWearEffects(s: Session, dt: number): void {
   }
   s.sparks.update(dt, camera);
   s.explosions.update(dt, camera);
+  const player = s.cars[0];
+  if (player) s.shadows.follow(player.model.position);
 }
 
 const listenerForward = new THREE.Vector3();
