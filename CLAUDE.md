@@ -27,14 +27,16 @@ pnpm extract                   # dumps/*.iso -> extracted/assets (+ manifest.jso
 pnpm cli ls <disc.iso|x.zip>   # list a disc image or zip
 pnpm cli nif2glb <in.nif> <out.glb>
 pnpm viewer                    # asset viewer on http://localhost:5173 (needs pnpm extract)
-pnpm web                       # drivable prototype on http://localhost:5174 (needs pnpm extract)
-pnpm server                    # race server on ws://localhost:5180 (web app: Multiplayer; #server=<host:port> for another)
+pnpm web                       # drivable prototype on https://localhost:5174 (needs pnpm extract; certificate below)
+pnpm server                    # race server on port 5180, reached through pnpm web at /race (wss); #server=<host:port> for another
 pnpm cli verify                # hash the PS2 image against the known dump
 pnpm tool:nif survey|tree|block|textures ...   # NIF inspection (tools/)
 pnpm tool:xds survey|tree ...                  # XDS inspection (tools/)
 ```
 
-Visual checks: run `pnpm viewer`, then `tools/screenshot.sh out.png 'm=<model.glb>&view=iso'` (headless Chromium). For the game: `pnpm web`, then `PORT=5174 BUDGET=120000 tools/screenshot.sh out.png 't=t01&l=short&car=mach_6&go&at=800'`. Software WebGL manages only a few frames, so use the data tests for driving behaviour.
+Visual checks: run `pnpm viewer`, then `tools/screenshot.sh out.png 'm=<model.glb>&view=iso'` (headless Chromium). For the game (HTTPS): `pnpm web`, then `PORT=5174 BUDGET=120000 tools/screenshot.sh out.png 't=t01&l=short&car=mach_6&go&at=800'`. Software WebGL manages only a few frames, so use the data tests for driving behaviour.
+
+`pnpm web` serves HTTPS with a self-signed certificate (`@vitejs/plugin-basic-ssl`), or with `certs/dev.pem` and `certs/dev-key.pem` if present (e.g. from mkcert; `certs/`, `*.pem` and `*.key` are gitignored, never commit them).
 
 CI (`.github/workflows/ci.yml`) runs typecheck, format check, tests (without game data), the viewer build and a no-game-data guard. Human-facing rules and workflow are in [CONTRIBUTING.md](CONTRIBUTING.md); the code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Keep both current when conventions or structure change.
 

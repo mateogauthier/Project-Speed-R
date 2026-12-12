@@ -45,3 +45,10 @@ dist/
 *.log
 .DS_Store
 .claude/settings.local.json
+
+# --- Local secrets: NEVER commit ---
+
+# The dev server's own HTTPS certificate and key (apps/web/vite.config.ts)
+certs/
+*.pem
+*.key

@@ -4,7 +4,7 @@ The playable site. For now it's the Phase 2 drivable prototype: pick a track, la
 
 ```sh
 pnpm extract   # once, from your own disc image
-pnpm web       # http://localhost:5174
+pnpm web       # https://localhost:5174
 ```
 
 - Controls can be rebound on the controls screen (options, or the pause menu; saved in the browser). A gamepad uses the original's PS2 layout (R2 accelerate, R1 brake, left stick steer, d-pad strafe while sliding, L2 boost, L1 life support, square/circle shunt, cross spin, the right stick and R3 jack jumps, select camera, start pause; holding the right stick cuts the throttle as in the original; [docs/executable/boost-and-car-fu.md](../../docs/executable/boost-and-car-fu.md)); the keyboard is the fallback. See [docs/executable/player-input.md](../../docs/executable/player-input.md).

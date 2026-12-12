@@ -2255,10 +2255,10 @@ const MAX_AHEAD = 0.3;
 /** The online lobby (lobby-screens.ts), once the menus are built. */
 let online: OnlineLobby | undefined;
 
-/** The race server: `#server=<host:port>` (or a `ws://`/`wss://` URL), else this page's host on 5180. */
+/** The race server: `#server=<host:port>` (or a `ws://`/`wss://` URL), else `/race` on this page's own address (the dev server passes it on). */
 function serverUrl(): string {
   const address =
-    new URLSearchParams(location.hash.slice(1)).get("server") ?? `${location.hostname}:5180`;
+    new URLSearchParams(location.hash.slice(1)).get("server") ?? `${location.host}/race`;
   if (/^wss?:\/\//.test(address)) return address;
   return `${location.protocol === "https:" ? "wss" : "ws"}://${address}`;
 }
