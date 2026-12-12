@@ -9,11 +9,12 @@
  *   status, the focused one's host, rules and players on the card, and the server's round trip
  *   and load over the table. A match in progress is watched, and raced in the next round; one
  *   with a password asks for it;
- * - the match creation screen: its track, route, laps, speed class, bots, name and password;
- * - a match's own screen: each member picks a car (left and right, or confirm for the car screen
- *   with its model and ratings) and says it's ready, the host also changes the race and starts
- *   it. No two members have the same car: the others' are skipped, and marked taken on the car
- *   screen. The card lists the members. Back leaves the match, for the table.
+ * - the match creation screen: its route, laps, speed class, bots, name and password, fixed once
+ *   the match is made;
+ * - a match's own screen: each member picks a car (the others' are skipped) and votes for the
+ *   course's track (or random), and says it's ready; the host starts the race. The card follows
+ *   the focus: the car's model and ratings, the track's map and the votes, or the match's rules.
+ *   The players are listed under the rows. Back leaves the match, for the table.
  */
 
 import type { NetRaceSetup, RoomSettings, RoomState, RoomSummary, SpeedClass } from "@speed-r/game";
@@ -32,7 +33,8 @@ import {
   type Strings,
 } from "./menu-screens.ts";
 import { OnlineClient } from "./net-race.ts";
-import { carSelectScreen, type CarChoice } from "./single-player.ts";
+import { carCard, RouteMap, type CarChoice } from "./single-player.ts";
+import type { TrackLayout } from "@speed-r/formats";
 
 const ROUTES = ["short", "medium", "long"] as const;
 const LAPS = [1, 2, 3, 4, 5];
@@ -52,6 +54,7 @@ export interface OnlineLobbyOptions {
   strings: Strings;
   cars: CarChoice[];
   loadModel: (path: string) => Promise<THREE.Object3D>;
+  loadLayout: (dir: string) => Promise<TrackLayout>;
   tracks: { dir: string; name: string }[];
   /** The race server's WebSocket URL. */
   url: string;
@@ -69,27 +72,28 @@ export interface OnlineLobbyOptions {
 }
 
 /** A card whose text keeps its line breaks (lists of players). */
-function listCard(art: string): HTMLDivElement {
+function listCard(art: string | HTMLElement): HTMLDivElement {
   const card = makeCard(art, "", "");
   card.querySelector<HTMLElement>(".home-card-text")!.style.whiteSpace = "pre-line";
   return card;
 }
 
-/** A match's roster card: a title, a row per member, and lines under them. */
-function rosterCard(): HTMLDivElement {
-  const card = document.createElement("div");
-  card.className = "home-card-item roster";
-  card.innerHTML = `<div class="roster-title"></div><div class="roster-rows"></div><div class="roster-foot"></div>`;
-  return card;
+/** A match's players, under its screen's rows: a title, a row per member, and a note. */
+function roster(): HTMLDivElement {
+  const el = document.createElement("div");
+  el.className = "roster";
+  el.innerHTML = `<div class="roster-title"></div><div class="roster-rows"></div><div class="roster-foot"></div>`;
+  return el;
 }
 
-/** One member's row: their state's chip, name, "you", car. */
+/** One member's row: their state's chip, name, "you", car and vote. */
 function rosterRow(
   chip: string,
   kind: string,
   name: string,
   you: string,
   car: string,
+  vote: string,
 ): HTMLElement {
   const row = document.createElement("div");
   row.className = `roster-row${you ? " you" : ""}`;
@@ -98,6 +102,7 @@ function rosterRow(
     ["roster-name", name],
     ["roster-you", you],
     ["roster-car", car],
+    ["roster-vote", vote],
   ] as const) {
     if (!text && cls === "roster-you") continue;
     const el = document.createElement("span");
@@ -113,9 +118,8 @@ function fillCard(card: HTMLElement, title: string, text: string): void {
   card.querySelector(".home-card-text")!.textContent = text;
 }
 
-/** The race settings' rows, for the creation screen and a match's screen. */
+/** The race settings' rows on the creation screen (the track is voted for in the match). */
 class RaceRows {
-  readonly track: Setting;
   readonly route: Setting;
   readonly laps: Setting;
   readonly speed: Setting;
@@ -125,10 +129,6 @@ class RaceRows {
     const ours = ourText();
     const text = (id: string) => menuText(`[ID_${id}]`, o.strings);
     const setting = (label: string, values: string[]): Setting => ({ label, values, index: 0 });
-    this.track = setting(
-      ours.trackLabel,
-      o.tracks.map((t) => t.name),
-    );
     this.route = setting(
       ours.route,
       ROUTES.map((r) => o.strings[r.toUpperCase()] ?? r),
@@ -142,42 +142,32 @@ class RaceRows {
   }
 
   get all(): Setting[] {
-    return [this.track, this.route, this.laps, this.speed, this.bots];
+    return [this.route, this.laps, this.speed, this.bots];
   }
 
   /** The settings as chosen. */
   read(): RoomSettings {
     return {
-      track: this.o.tracks[this.track.index]?.dir ?? this.o.tracks[0]!.dir,
+      track: this.o.tracks[0]!.dir,
       layout: ROUTES[this.route.index] ?? "short",
       laps: LAPS[this.laps.index] ?? 1,
       carClass: CLASSES[this.speed.index] ?? 1,
       bots: this.bots.index === 0,
     };
   }
-
-  /** Shows `s`. */
-  write(s: RoomSettings): void {
-    this.track.index = Math.max(
-      0,
-      this.o.tracks.findIndex((t) => t.dir === s.track),
-    );
-    this.route.index = Math.max(0, ROUTES.indexOf(s.layout as (typeof ROUTES)[number]));
-    this.laps.index = Math.max(0, LAPS.indexOf(s.laps));
-    this.speed.index = Math.max(0, CLASSES.indexOf(s.carClass));
-    this.bots.index = s.bots ? 0 : 1;
-  }
 }
 
-/** One line on a match's race: track and route, laps, class and bots. */
+/** One line on a match's rules: route, laps, class and bots. */
 function rules(o: OnlineLobbyOptions, s: RoomSettings): string {
   const ours = ourText();
-  const track = o.tracks.find((t) => t.dir === s.track)?.name ?? s.track;
   const route = o.strings[s.layout.toUpperCase()] ?? s.layout;
   const laps = `${s.laps} × ${o.strings.LAPS ?? "Laps"}`;
   const speed = menuText(`[ID_SPEED_CLASS_${s.carClass}]`, o.strings);
-  return `${track} · ${route} · ${laps} · ${speed} · ${ours.bots}: ${s.bots ? ours.on : ours.off}`;
+  return `${route} · ${laps} · ${speed} · ${ours.bots}: ${s.bots ? ours.on : ours.off}`;
 }
+
+/** The vote for a track drawn at random (room.ts). */
+const RANDOM = "random";
 
 export class OnlineLobby {
   readonly list: ListScreen;
@@ -187,11 +177,14 @@ export class OnlineLobby {
   private readonly matchNameScreen: TextScreen;
   private readonly passwordScreen: TextScreen;
   private readonly create: RaceRows;
-  private readonly room: RaceRows;
+  /** The match's rows: the car (its last value: left or right skips taken), the track's vote. */
   private readonly car: Setting;
-  /** The car screen, from the car's row; and the row's last value (left or right skips taken). */
-  private readonly carPicker: ReturnType<typeof carSelectScreen>;
   private lastCar = 0;
+  private readonly course: Setting;
+  private readonly carView: ReturnType<typeof carCard>;
+  private readonly courseMap = new RouteMap();
+  private readonly courseCard: HTMLDivElement;
+  private readonly rulesCard: HTMLDivElement;
   private readonly createName: SettingsAction;
   private readonly createPassword: SettingsAction;
   private readonly readyAction: SettingsAction;
@@ -304,23 +297,22 @@ export class OnlineLobby {
     });
 
     // A match's screen.
-    this.room = new RaceRows(o);
+    this.carView = carCard({ strings, cars: o.cars, loadModel: o.loadModel });
     this.car = {
       label: ours.car,
       values: o.cars.map((c) => c.name),
       index: 0,
+      card: this.carView.element,
     };
-    this.members = rosterCard();
-    this.carPicker = carSelectScreen({
-      strings,
-      cars: o.cars,
-      loadModel: o.loadModel,
-      accept: (id) => {
-        this.client?.setCar(id);
-        this.o.show(this.roomScreen);
-      },
-      back: () => this.o.show(this.roomScreen),
-    });
+    this.courseCard = listCard(this.courseMap.element);
+    this.course = {
+      label: ours.course,
+      values: [ours.random, ...o.tracks.map((t) => t.name)],
+      index: 0,
+      card: this.courseCard,
+    };
+    this.rulesCard = listCard("flags");
+    this.members = roster();
     this.readyAction = {
       label: ours.ready,
       run: () => {
@@ -332,25 +324,32 @@ export class OnlineLobby {
     this.roomScreen = new SettingsScreen({
       title: "",
       section: "player",
-      settings: [this.car, ...this.room.all],
-      card: this.members,
+      settings: [this.car, this.course],
+      card: this.rulesCard,
+      below: this.members,
       // Back leaves the match (its prompt).
       actions: [this.readyAction, this.startAction],
       strings,
       change: () => this.changed(),
-      accept: (setting) => {
-        if (setting === this.car) this.openCars();
-        else if (this.startAction.hidden) this.readyAction.run();
-        else this.startAction.run();
-      },
+      accept: () => (this.startAction.hidden ? this.readyAction.run() : this.startAction.run()),
       back: () => this.leaveRoom(),
     });
+    // The car turns only while the match's screen shows.
+    const show = this.roomScreen.show.bind(this.roomScreen);
+    const hide = this.roomScreen.hide.bind(this.roomScreen);
+    this.roomScreen.show = () => {
+      show();
+      this.carView.run(true);
+    };
+    this.roomScreen.hide = () => {
+      hide();
+      this.carView.run(false);
+    };
   }
 
   /** Every screen of the lobby, for the page to hide. */
   get screens(): MenuScreen[] {
     return [
-      this.carPicker.screen,
       this.list,
       this.createScreen,
       this.roomScreen,
@@ -457,17 +456,6 @@ export class OnlineLobby {
     }
   }
 
-  /** The car screen: the others' cars taken, ours focused. */
-  private openCars(): void {
-    const room = this.client?.room;
-    const me = this.me();
-    if (!room || !me) return;
-    const taken = new Set(room.people.filter((p) => p.id !== me.id).map((p) => p.car));
-    this.carPicker.setTaken(taken, ourText().taken);
-    this.carPicker.screen.select(me.car);
-    this.o.show(this.carPicker.screen);
-  }
-
   /** A setting changed on the match's screen: tell the server what differs from its state. */
   private changed(): void {
     const room = this.client?.room;
@@ -487,12 +475,34 @@ export class OnlineLobby {
     }
     const car = this.o.cars[this.car.index]?.id;
     if (car && car !== me.car) this.client!.setCar(car);
-    if (!me.host) return;
-    const want = this.room.read();
-    const differs = (Object.keys(want) as (keyof RoomSettings)[]).some(
-      (k) => want[k] !== room.settings[k],
-    );
-    if (differs) this.client!.setSettings(want);
+    const vote = this.course.index ? this.o.tracks[this.course.index - 1]!.dir : RANDOM;
+    if (vote !== me.vote) this.client!.vote(vote);
+    this.showCar(car);
+    this.showCourse(room, vote);
+  }
+
+  /** The car's card. */
+  private showCar(id: string | undefined): void {
+    if (id) this.carView.show(id);
+  }
+
+  /** The course's card: the voted track's map on the match's route, and the votes so far. */
+  private showCourse(room: RoomState, vote: string): void {
+    const ours = ourText();
+    const counts = new Map<string, number>();
+    for (const p of room.people) if (p.vote) counts.set(p.vote, (counts.get(p.vote) ?? 0) + 1);
+    const name = (v: string) =>
+      v === RANDOM ? ours.random : (this.o.tracks.find((t) => t.dir === v)?.name ?? v);
+    const tally = [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .map(([v, n]) => `${name(v)}: ${n}`)
+      .join(" · ");
+    fillCard(this.courseCard, name(vote), `${ours.votes} — ${tally || ours.noVotes}`);
+    const map = this.courseMap.element;
+    map.style.visibility = vote === RANDOM ? "hidden" : "";
+    if (vote !== RANDOM) {
+      void this.o.loadLayout(vote).then((l) => this.courseMap.draw(l, room.settings.layout));
+    }
   }
 
   private connect(): void {
@@ -565,39 +575,39 @@ export class OnlineLobby {
       this.o.cars.findIndex((c) => c.id === me?.car),
     );
     this.lastCar = this.car.index;
-    this.room.write(room.settings);
-    for (const setting of this.room.all) setting.hidden = !host;
+    const vote = me?.vote ?? RANDOM;
+    this.course.index = vote === RANDOM ? 0 : this.o.tracks.findIndex((t) => t.dir === vote) + 1;
     this.readyAction.hidden = host;
     this.readyAction.label = me?.ready ? ours.notReady : ours.ready;
     this.startAction.hidden = !host;
     const carName = (id: string) => this.o.cars.find((c) => c.id === id)?.name ?? id;
-    const card = this.members;
-    card.querySelector(".roster-title")!.textContent =
+    const voteName = (v?: string) =>
+      !v ? "" : v === RANDOM ? ours.random : (this.o.tracks.find((t) => t.dir === v)?.name ?? v);
+    const list = this.members;
+    list.querySelector(".roster-title")!.textContent =
       `${ours.players} ${room.people.length}/${room.seats}`;
-    card.querySelector(".roster-rows")!.replaceChildren(
+    list.querySelector(".roster-rows")!.replaceChildren(
       ...room.people.map((p) => {
         const [chip, kind] = p.host
           ? [`★ ${ours.host}`, "host"]
           : p.ready
             ? [`✓ ${ours.ready}`, "ready"]
             : [ours.notReady, "waiting"];
-        return rosterRow(chip, kind, p.name, p.id === room.you ? ours.you : "", carName(p.car));
+        const you = p.id === room.you ? ours.you : "";
+        return rosterRow(chip, kind, p.name, you, carName(p.car), voteName(p.vote));
       }),
     );
     const free = Math.max(0, room.seats - room.people.length);
-    const bots = room.settings.bots
+    list.querySelector(".roster-foot")!.textContent = room.settings.bots
       ? ours.botsFill.replace("{n}", String(free))
       : `${ours.bots}: ${ours.off}`;
-    const foot = card.querySelector(".roster-foot")!;
-    foot.replaceChildren(
-      ...[bots, rules(this.o, room.settings), host ? ours.hostHint : ours.waitingHost].map(
-        (text) => {
-          const line = document.createElement("div");
-          line.textContent = text;
-          return line;
-        },
-      ),
+    fillCard(
+      this.rulesCard,
+      ours.matchRules,
+      `${rules(this.o, room.settings)}\n\n${host ? ours.hostHint : ours.waitingHost}`,
     );
+    this.showCar(me?.car);
+    this.showCourse(room, vote);
     this.roomScreen.refresh();
   }
 
@@ -628,7 +638,9 @@ export class OnlineLobby {
 
   private roomItem(r: RoomSummary): ListItem {
     const ours = ourText();
-    const track = this.o.tracks.find((t) => t.dir === r.settings.track)?.name ?? r.settings.track;
+    const track = r.racing
+      ? (this.o.tracks.find((t) => t.dir === r.settings.track)?.name ?? r.settings.track)
+      : ours.voting;
     const status = r.racing ? `${ours.lap} ${r.lap ?? 1}/${r.settings.laps}` : ours.waiting;
     const card = listCard(r.locked ? "lock" : "flag");
     fillCard(
@@ -636,7 +648,7 @@ export class OnlineLobby {
       r.name,
       [
         `${ours.hostLabel}: ${r.host}`,
-        rules(this.o, r.settings),
+        r.racing ? `${track} · ${rules(this.o, r.settings)}` : rules(this.o, r.settings),
         "",
         ...r.names.map((n) => `· ${n}`),
         ...(r.racing || r.locked ? [""] : []),

@@ -81,7 +81,11 @@ describe.skipIf(!hasData)("race server", () => {
       const cars = host.last("welcome")!.cars;
 
       // The host creates a room; the guest sees it in the list and joins.
-      host.send({ type: "create", name: "Friday" });
+      host.send({
+        type: "create",
+        name: "Friday",
+        settings: { layout: "medium", laps: 2 },
+      });
       await until(() => guest.last("rooms")?.rooms.length === 1);
       const listed = guest.last("rooms")!.rooms[0]!;
       expect(listed).toMatchObject({ name: "Friday", members: 1, racing: false });
@@ -98,12 +102,14 @@ describe.skipIf(!hasData)("race server", () => {
       await until(() => !!guest.last("error"));
       expect(guest.last("error")?.message).toMatch(/taken/);
 
-      // The host's settings and both cars.
-      host.send({ type: "settings", settings: { track: "t02", layout: "medium", laps: 2 } });
+      // Both cars, and both vote for the track (an unknown one is ignored).
       host.send({ type: "car", car: cars[3]! });
       guest.send({ type: "car", car: cars[2]! });
+      host.send({ type: "vote", track: "t02" });
+      guest.send({ type: "vote", track: "nowhere" });
+      guest.send({ type: "vote", track: "t02" });
       await until(() => guest.last("room")?.room?.people[1]?.car === cars[2]);
-      await until(() => guest.last("room")?.room?.settings.track === "t02");
+      await until(() => host.last("room")?.room?.people.every((p) => p.vote === "t02") ?? false);
       expect(guest.last("room")!.room!.settings).toMatchObject({ layout: "medium", laps: 2 });
 
       // Not before the guest is ready.

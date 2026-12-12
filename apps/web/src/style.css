@@ -2164,18 +2164,18 @@ body:has(.home.over-race:not([hidden])) #hud {
   text-transform: none;
 }
 
-/* A match's roster (lobby-screens.ts): in the card's place, a title, a row per member and notes. */
-.home-card-item.roster {
-  top: calc(-3 * var(--u));
-  bottom: auto;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: calc(1.2 * var(--u));
-  text-align: left;
+/* A match's players (lobby-screens.ts), under its screen's rows: a title, a row per member and a
+   note. */
+.roster {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.8 * var(--u));
+  width: calc(46 * var(--u));
+  margin-top: calc(3 * var(--u));
 }
 
 .roster-title {
-  font: 800 calc(2.8 * var(--u)) / 1 var(--display);
+  font: 800 calc(2.2 * var(--u)) / 1 var(--display);
   text-transform: uppercase;
   transform: skewX(-12deg);
 }
@@ -2184,7 +2184,7 @@ body:has(.home.over-race:not([hidden])) #hud {
   display: flex;
   flex-direction: column;
   gap: calc(0.45 * var(--u));
-  max-height: calc(21 * var(--u));
+  max-height: calc(19 * var(--u));
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -2193,15 +2193,15 @@ body:has(.home.over-race:not([hidden])) #hud {
   display: flex;
   align-items: center;
   gap: calc(0.9 * var(--u));
-  min-height: calc(3 * var(--u));
+  min-height: calc(2.7 * var(--u));
   padding: 0 calc(1 * var(--u));
   border-radius: calc(0.4 * var(--u));
-  background: rgb(0 0 0 / 0.14);
+  background: rgb(255 255 255 / 0.06);
   font: 600 calc(1.4 * var(--u)) var(--body);
 }
 
 .roster-row.you {
-  background: rgb(255 255 255 / 0.24);
+  background: rgb(255 255 255 / 0.16);
 }
 
 .roster-chip {
@@ -2217,8 +2217,8 @@ body:has(.home.over-race:not([hidden])) #hud {
 }
 
 .roster-chip.host {
-  background: #fff;
-  color: var(--home-ink);
+  background: var(--accent);
+  color: #fff;
 }
 
 .roster-chip.ready {
@@ -2258,10 +2258,18 @@ body:has(.home.over-race:not([hidden])) #hud {
   opacity: 0.85;
 }
 
+.roster-vote {
+  flex: none;
+  width: calc(8 * var(--u));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  text-align: right;
+  opacity: 0.7;
+}
+
 .roster-foot {
-  display: flex;
-  flex-direction: column;
-  gap: calc(0.35 * var(--u));
   font: 500 calc(1.2 * var(--u)) / 1.35 var(--body);
-  color: rgb(255 255 255 / 0.9);
+  color: rgb(255 255 255 / 0.7);
 }

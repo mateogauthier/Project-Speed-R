@@ -2052,6 +2052,15 @@ async function openFrontMenu(): Promise<void> {
   try {
     const strings = await loadStrings(assets);
     const initial = readSetup();
+    // A track's layout (its route maps), read once.
+    const loadTrackLayout = (dir: string) => {
+      let layout = layouts.get(dir);
+      if (!layout) {
+        layout = json<TrackLayout>(`tracks/${dir}/layout.json`);
+        layouts.set(dir, layout);
+      }
+      return layout;
+    };
     const carChoices = cars.map((c) => ({
       ...c,
       team: carLooks.get(c.id)?.team ?? "",
@@ -2063,14 +2072,7 @@ async function openFrontMenu(): Promise<void> {
       tracks,
       initial,
       loadModel,
-      loadLayout: (dir) => {
-        let layout = layouts.get(dir);
-        if (!layout) {
-          layout = json<TrackLayout>(`tracks/${dir}/layout.json`);
-          layouts.set(dir, layout);
-        }
-        return layout;
-      },
+      loadLayout: loadTrackLayout,
       show: showScreen,
       home: () => showScreen(main),
       start: (choice) => {
@@ -2088,6 +2090,7 @@ async function openFrontMenu(): Promise<void> {
       strings,
       cars: carChoices,
       loadModel,
+      loadLayout: loadTrackLayout,
       tracks: tracks.map((t) => ({ dir: t.dir, name: t.name })),
       url: serverUrl(),
       show: showScreen,

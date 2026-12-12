@@ -133,8 +133,8 @@ export class Lobby {
       case "ready":
         room?.setReady(member, Boolean(message.ready));
         return;
-      case "settings":
-        room?.setSettings(member, message.settings);
+      case "vote":
+        if (typeof message.track === "string") room?.setVote(member, message.track);
         return;
       case "start":
         room?.start(member);

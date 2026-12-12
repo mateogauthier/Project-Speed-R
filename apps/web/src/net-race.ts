@@ -130,8 +130,9 @@ export class OnlineClient {
     this.send({ type: "ready", ready });
   }
 
-  setSettings(settings: Partial<RoomSettings>): void {
-    this.send({ type: "settings", settings });
+  /** Our vote for the track: a track's folder, or `random`. */
+  vote(track: string): void {
+    this.send({ type: "vote", track });
   }
 
   start(): void {

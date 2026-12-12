@@ -256,9 +256,52 @@ export function carSelectScreen(o: CarSelectOptions): {
   screen: ListScreen;
   setTaken(taken: ReadonlySet<string>, tag: string): void;
 } {
+  const card = carCard(o);
+  const items = (taken: ReadonlySet<string> = new Set(), tag = "") =>
+    o.cars.map((c): ListItem => ({
+      name: c.id,
+      label: c.name,
+      detail: c.driver,
+      swatch: colour(c.color),
+      ...(taken.has(c.id) && { locked: true, tag }),
+    }));
+  const screen = new ListScreen({
+    title: menuText("[ID_SELECT_CHARACTER]", o.strings),
+    section: "player",
+    strings: o.strings,
+    rows: 7,
+    items: items(),
+    card: card.element,
+    focus: (item) => card.show(item.name),
+    accept: (item) => o.accept(item.name),
+    back: o.back,
+  });
+  // The preview draws only while the car screen shows.
+  const show = screen.show.bind(screen);
+  const hide = screen.hide.bind(screen);
+  screen.show = () => {
+    show();
+    card.run(true);
+  };
+  screen.hide = () => {
+    hide();
+    card.run(false);
+  };
+  return { screen, setTaken: (taken, tag) => screen.setItems(items(taken, tag)) };
+}
+
+/**
+ * A car's card: its model turning, name, driver and team, and its ratings as bars. `run` starts
+ * and stops the drawing (only while the card shows).
+ */
+export function carCard(o: Pick<CarSelectOptions, "strings" | "cars" | "loadModel">): {
+  element: HTMLDivElement;
+  show(id: string): void;
+  run(on: boolean): void;
+} {
   const text = (id: string) => menuText(`[ID_${id}]`, o.strings);
   const preview = new CarPreview(o.loadModel);
-  const carCard = makeCard(preview.element, "", "");
+  const element = makeCard(preview.element, "", "");
   const stats = document.createElement("div");
   stats.className = "home-stats";
   const statBars = ["SPEED", "ACCEL", "HANDLING", "STRENGTH"].map((id) => {
@@ -269,49 +312,24 @@ export function carSelectScreen(o: CarSelectOptions): {
     stats.append(row);
     return row.querySelector<HTMLElement>(".home-stat-bar > div")!;
   });
-  carCard.append(stats);
-  carCard.classList.add("home-car-card");
-  const items = (taken: ReadonlySet<string> = new Set(), tag = "") =>
-    o.cars.map((c): ListItem => ({
-      name: c.id,
-      label: c.name,
-      detail: c.driver,
-      swatch: colour(c.color),
-      ...(taken.has(c.id) && { locked: true, tag }),
-    }));
-  const screen = new ListScreen({
-    title: text("SELECT_CHARACTER"),
-    section: "player",
-    strings: o.strings,
-    rows: 7,
-    items: items(),
-    card: carCard,
-    focus: (item) => {
-      const c = o.cars.find((x) => x.id === item.name)!;
-      carCard.querySelector(".home-card-title")!.textContent = c.name;
-      carCard.querySelector(".home-card-text")!.textContent = `${c.driver} · ${c.team}`;
+  element.append(stats);
+  element.classList.add("home-car-card");
+  return {
+    element,
+    show: (id) => {
+      const c = o.cars.find((x) => x.id === id);
+      if (!c) return;
+      element.querySelector(".home-card-title")!.textContent = c.name;
+      element.querySelector(".home-card-text")!.textContent = `${c.driver} · ${c.team}`;
       statBars.forEach((bar, k) => (bar.style.width = `${(c.ratings[k] ?? 0) * 100}%`));
       preview.show(c.model);
     },
-    accept: (item) => o.accept(item.name),
-    back: o.back,
-  });
-  // The preview draws only while the car screen shows.
-  const show = screen.show.bind(screen);
-  const hide = screen.hide.bind(screen);
-  screen.show = () => {
-    show();
-    preview.run(true);
+    run: (on) => preview.run(on),
   };
-  screen.hide = () => {
-    hide();
-    preview.run(false);
-  };
-  return { screen, setTaken: (taken, tag) => screen.setItems(items(taken, tag)) };
 }
 
 /** A route's map: the layout's driving line from above, and the start line. */
-class RouteMap {
+export class RouteMap {
   readonly element: HTMLDivElement;
 
   constructor() {

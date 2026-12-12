@@ -7,7 +7,9 @@
  * laps and speed class, and starts the race once every other member is ready. The members race
  * in the first seats, in the order they came, and bots fill the rest.
  *
- * A room may have a password, which joining it needs. Without bots, only its players race. No
+ * The host chooses the route, laps, class and bots when it creates the room; the members vote
+ * for the track, settled when the race is set up (`votedTrack`). A room may have a password,
+ * which joining it needs. Without bots, only its players race. No
  * two members have the same car: one who comes in a car that's taken gets the first free one,
  * and the bots race in cars no member has.
  *
@@ -50,6 +52,8 @@ export interface Member {
   car: string;
   /** Ready to race (the room's lobby). */
   ready: boolean;
+  /** The track it votes for (a track's folder, or `random`). */
+  vote?: string;
   /** It has built the race being loaded. */
   loaded: boolean;
   room?: RaceRoom;
@@ -70,6 +74,8 @@ export interface RoomOptions {
 }
 
 export const ROUTES = ["short", "medium", "long"] as const;
+/** The vote for a track drawn at random. */
+export const RANDOM = "random";
 /** Ours: the laps a host can choose (the single race's). */
 export const MAX_LAPS = 5;
 /** At most this many steps per update, so a stalled server doesn't spiral (as `Simulation`). */
@@ -217,13 +223,26 @@ export class RaceRoom {
     this.changed(false);
   }
 
-  /** The host's choice of track, route, laps, class and bots (unknown values are ignored). */
-  setSettings(member: Member, s: Partial<RoomSettings>): void {
-    if (this.state !== "lobby" || member !== this.members[0]) return;
-    this.applySettings(s);
-    // A change the others agreed to unseen isn't agreed to: they're asked again.
-    for (const m of this.members.slice(1)) m.ready = false;
-    this.changed();
+  /** A member's vote for the track: a track's folder or `random` (anything else is ignored). */
+  setVote(member: Member, track: string): void {
+    if (this.state !== "lobby") return;
+    if (track !== RANDOM && !this.data.tracks.includes(track)) return;
+    member.vote = track;
+    this.changed(false);
+  }
+
+  /**
+   * The track the votes choose: the most voted (a tie drawn at random); `random`, or no votes at
+   * all, draws one of every track.
+   */
+  private votedTrack(): string {
+    const counts = new Map<string, number>();
+    for (const m of this.members) if (m.vote) counts.set(m.vote, (counts.get(m.vote) ?? 0) + 1);
+    const most = Math.max(0, ...counts.values());
+    const leaders = [...counts].filter(([, n]) => n === most).map(([t]) => t);
+    const pick = <T>(list: readonly T[]) => list[Math.floor(this.random() * list.length)]!;
+    const winner = leaders.length ? pick(leaders) : RANDOM;
+    return winner === RANDOM ? pick(this.data.tracks) : winner;
   }
 
   private applySettings(s: Partial<RoomSettings>): void {
@@ -351,6 +370,7 @@ export class RaceRoom {
       { length: seats },
       (_, k) => players[k]?.car ?? pool[(k - players.length) % pool.length]!,
     );
+    this.settings.track = this.votedTrack();
     const { track, layout, laps, carClass } = this.settings;
     const setup: NetRaceSetup = {
       track,
@@ -389,6 +409,7 @@ export class RaceRoom {
           car: m.car,
           ready: m.ready,
           host: k === 0,
+          ...(m.vote && { vote: m.vote }),
         })),
         you: member.id,
       };

@@ -103,7 +103,8 @@ const OUR_TEXT = {
     bots: "Bots",
     on: "On",
     create: "Create",
-    MatchSettings: "The race you'll host. You can still change it in the match.",
+    MatchSettings:
+      "The rules of the match you'll host. The players vote for the track in the match.",
     MatchNameHint: "Shown in the match table.",
     PasswordHint: "Leave empty for an open match.",
     colMatch: "Match",
@@ -125,6 +126,12 @@ const OUR_TEXT = {
     EnterPassword: "This match needs a password.",
     botsFill: "+ {n} bots in the empty seats",
     taken: "Taken",
+    course: "Track vote",
+    random: "Random",
+    voting: "Voting",
+    votes: "Votes",
+    noVotes: "none yet",
+    matchRules: "Rules",
     car: "Car",
     trackLabel: "Track",
     route: "Route",
@@ -193,7 +200,8 @@ const OUR_TEXT = {
     bots: "Bots",
     on: "Sí",
     create: "Crear",
-    MatchSettings: "La carrera que organizarás. Puedes cambiarla dentro de la partida.",
+    MatchSettings:
+      "Las reglas de la partida que organizarás. Los jugadores votan la pista en la partida.",
     MatchNameHint: "Se muestra en la tabla de partidas.",
     PasswordHint: "Déjala vacía para una partida abierta.",
     colMatch: "Partida",
@@ -215,6 +223,12 @@ const OUR_TEXT = {
     EnterPassword: "Esta partida necesita contraseña.",
     botsFill: "+ {n} bots en los lugares vacíos",
     taken: "Ocupado",
+    course: "Voto de pista",
+    random: "Al azar",
+    voting: "Votando",
+    votes: "Votos",
+    noVotes: "ninguno aún",
+    matchRules: "Reglas",
     car: "Auto",
     trackLabel: "Pista",
     route: "Recorrido",
@@ -634,6 +648,8 @@ export interface Setting {
   index: number;
   /** Left out of the screen (e.g. the opponents in a time trial). */
   hidden?: boolean;
+  /** Its own card while it has the focus (else the screen's). */
+  card?: HTMLElement;
 }
 
 export interface SettingsOptions {
@@ -652,6 +668,8 @@ export interface SettingsOptions {
   back: () => void;
   /** Called after a value changes, and when the screen shows. */
   change?: () => void;
+  /** Shown under the rows (an online match's players). */
+  below?: HTMLElement;
   strings: Strings;
 }
 
@@ -707,7 +725,9 @@ export class SettingsScreen extends SectionScreen {
       this.rowEls.push(row);
       if (action.card) this.card.append(action.card);
     }
+    for (const setting of options.settings) if (setting.card) this.card.append(setting.card);
     this.card.append(options.card);
+    if (options.below) this.list.parentElement!.append(options.below);
     this.prompt(ours.change, "left", "← →");
     this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
     this.prompt(options.strings.HELP_BACK ?? "Back", "back");
@@ -741,9 +761,12 @@ export class SettingsScreen extends SectionScreen {
   private setFocus(index: number): void {
     this.focus = index;
     this.rowEls.forEach((row, k) => row.classList.toggle("focused", k === index));
-    // The focused action's own card, else the screen's.
-    const own = this.options.actions?.[index - this.options.settings.length]?.card;
+    // The focused row's own card, else the screen's.
+    const own =
+      this.options.settings[index]?.card ??
+      this.options.actions?.[index - this.options.settings.length]?.card;
     for (const a of this.options.actions ?? []) a.card?.classList.toggle("shown", a.card === own);
+    for (const s of this.options.settings) s.card?.classList.toggle("shown", s.card === own);
     this.options.card.classList.toggle("shown", !own);
   }
 

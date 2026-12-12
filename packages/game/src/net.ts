@@ -13,7 +13,7 @@ import type { SpeedClass } from "./handling/index.ts";
 import type { DriverControls, Vehicle } from "./vehicle.ts";
 
 /** The protocol's version: a client and a server of different versions don't race together. */
-export const NET_VERSION = 6;
+export const NET_VERSION = 7;
 
 /** The server sends a snapshot every this many physics steps (20 a second at 60 steps). */
 export const SNAPSHOT_EVERY = 3;
@@ -34,7 +34,10 @@ export interface NetRaceSetup {
   bots: boolean[];
 }
 
-/** A room's race settings, chosen by its host. */
+/**
+ * A room's race settings: chosen by its host when it creates the room, except the track, which
+ * its members vote for (the last race's, or the first, until a race is set up).
+ */
 export interface RoomSettings {
   track: string;
   layout: string;
@@ -66,8 +69,18 @@ export interface RoomSummary {
 
 /** A room as its members see it. */
 export interface RoomState extends RoomSummary {
-  /** The members in the order they came; the host first. */
-  people: { id: number; name: string; car: string; ready: boolean; host: boolean }[];
+  /**
+   * The members in the order they came; the host first. `vote`: the track each votes for (a
+   * track's folder, or `random`), if it has voted.
+   */
+  people: {
+    id: number;
+    name: string;
+    car: string;
+    ready: boolean;
+    host: boolean;
+    vote?: string;
+  }[];
   /** The receiving browser's own member id. */
   you: number;
 }
@@ -104,8 +117,9 @@ export type ClientMessage =
   /** In a room: the car to race in, and whether the player is ready. */
   | { type: "car"; car: string }
   | { type: "ready"; ready: boolean }
-  /** The host: the room's race settings, and the start (once every player is ready). */
-  | { type: "settings"; settings: Partial<RoomSettings> }
+  /** In a room: the track voted for, a track's folder or `random`. */
+  | { type: "vote"; track: string }
+  /** The host: the start (once every player is ready). */
   | { type: "start" }
   /** The race announced by `race` is built. */
   | { type: "loaded" };
