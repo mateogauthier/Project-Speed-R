@@ -66,7 +66,7 @@ Requires Node.js 22+ and pnpm.
 
 1. Put your own disc image(s) in [`dumps/`](dumps/warning.md). The PS2 version (`SLUS_218.12`) is the primary target; `pnpm cli verify` checks it.
 2. `pnpm install`, then `pnpm extract` to convert the disc into `extracted/assets/`.
-3. `pnpm viewer` to browse the extracted models at http://localhost:5173, or `pnpm web` to drive at http://localhost:5174. For online races, also run `pnpm server` and choose Multiplayer (`#server=<host:port>` in the address for another server).
+3. `pnpm viewer` to browse the extracted models at http://localhost:5173, or `pnpm web` to drive at https://localhost:5174 (the browser asks once to accept its development certificate, unless `certs/` holds one it trusts, e.g. from mkcert). For online races, also run `pnpm server` and choose Multiplayer (`#server=<host:port>` in the address for another server).
 4. `pnpm test` runs the test suite. Tests that need game data skip themselves if it's absent.
 
 More reading:

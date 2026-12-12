@@ -97,7 +97,7 @@ const OUR_TEXT = {
     github: "GitHub",
     issues: "Report an issue",
     createMatch: "Create match",
-    CreateMatch: "Host a match: choose its track and rules, then start it when everyone is ready.",
+    CreateMatch: "Host a match: choose its rules, then start it when everyone is ready.",
     matchName: "Match name",
     password: "Password",
     noPassword: "None",
@@ -199,8 +199,7 @@ const OUR_TEXT = {
     github: "GitHub",
     issues: "Reportar un problema",
     createMatch: "Crear partida",
-    CreateMatch:
-      "Organiza una partida: elige la pista y las reglas, y empiézala cuando todos estén listos.",
+    CreateMatch: "Organiza una partida: elige las reglas y empiézala cuando todos estén listos.",
     matchName: "Nombre",
     password: "Contraseña",
     noPassword: "Ninguna",
