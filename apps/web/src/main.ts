@@ -109,10 +109,12 @@ import {
   type VehicleControls,
   RaceSim,
   OwnCarPrediction,
+  type NetRaceSetup,
   type AiSettings,
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
-import { RaceClient } from "./net-race.ts";
+import { OnlineLobby } from "./lobby-screens.ts";
+import type { OnlineClient } from "./net-race.ts";
 import { currentLanguage, loadStrings, readGamepads, type MenuScreen } from "./front-menu.ts";
 import { applyAnisotropy, loadGraphics, saveGraphics, type Graphics } from "./graphics.ts";
 import { ControlsScreen } from "./controls-screen.ts";
@@ -509,7 +511,7 @@ interface Session {
   /** The race without its drawing (race-sim.ts in game); `sim` and `race` are its parts. */
   raceSim: RaceSim;
   /** An online race's connection (net-race.ts): its snapshots correct every car. */
-  remote?: RaceClient;
+  remote?: OnlineClient;
   /** Physics steps run, matched to the server's at its first snapshot. */
   tick: number;
   /** An online race's seat of each of our cars, in the server's order (its snapshots'). */
@@ -933,7 +935,7 @@ async function start(setup: Setup): Promise<void> {
       speedLines,
       notes: { finalLap: 0, best: 0, wins: 0, finished: false },
       raceSim,
-      remote: setup.field ? netClient : undefined,
+      remote: setup.field ? online?.connection : undefined,
       pool: order,
       prediction: setup.field && driven ? new OwnCarPrediction() : undefined,
       tick: 0,
@@ -1207,12 +1209,18 @@ $("reset-bindings").addEventListener("click", () => {
 });
 $("resume").addEventListener("click", () => setPaused(false));
 const restart = () => {
-  if (!session) return;
+  // An online race is the room's: only its host starts one, from the room.
+  if (!session || session.remote) return;
   const { setup } = session;
   setPaused(false);
   void start(setup);
 };
 const quit = () => {
+  // Online: leaving the race leaves the room (the server says so, and the lobby shows).
+  if (session?.remote && online) {
+    online.leaveRoom();
+    return;
+  }
   setPaused(false);
   stop();
   history.replaceState(null, "", location.pathname);
@@ -2062,8 +2070,21 @@ async function openFrontMenu(): Promise<void> {
         void start(readSetup());
       },
     });
+    online = new OnlineLobby({
+      strings,
+      cars: cars.map((c) => ({ id: c.id, name: c.name })),
+      tracks: tracks.map((t) => ({ dir: t.dir, name: t.name })),
+      url: serverUrl(),
+      show: showScreen,
+      home: () => showScreen(main),
+      race: raceOnline,
+      racing: () => Boolean(session?.remote),
+      endRace: endOnlineRace,
+      notice: (text) => (status.textContent = text),
+    });
     main = homeScreen(strings, {
       SinglePlayer: () => showScreen(single.first),
+      MultiPlayer: () => online?.open(),
       Options: () => showScreen(options),
     });
     options = optionsScreen(
@@ -2083,7 +2104,15 @@ async function openFrontMenu(): Promise<void> {
       () => showScreen(options),
     );
     controls = controlsFor(strings);
-    screens.push(main, options, graphicsMenu, controls, ...single.all);
+    screens.push(
+      main,
+      options,
+      graphicsMenu,
+      controls,
+      ...single.all,
+      online.list,
+      online.roomScreen,
+    );
     mainScreen = main;
     frontMenu = single.all.at(-1);
   } catch {
@@ -2152,41 +2181,41 @@ window.addEventListener("keydown", (e) => {
 /** Ours: online, the other cars are carried on by at most this long (s) from a snapshot. */
 const MAX_AHEAD = 0.3;
 
-/**
- * The race server's connection, while racing on one (`#play=<host:port>`, in the link's `car`) or
- * watching (`#watch=<host:port>`); net-race.ts.
- */
-let netClient: RaceClient | undefined;
+/** The online lobby (lobby-screens.ts), once the menus are built. */
+let online: OnlineLobby | undefined;
 
-/**
- * Races (in `car`) or watches the races of the server at `address` (`host:port`, or a `ws://` or
- * `wss://` URL).
- */
-function joinServer(address: string, car?: string): void {
-  const url = /^wss?:\/\//.test(address) ? address : `ws://${address}`;
-  status.textContent = `Connecting to ${url}…`;
-  netClient = new RaceClient(
-    url,
-    {
-      race: (setup, seat) =>
-        start({
-          track: setup.track,
-          layout: setup.layout,
-          car: setup.cars[0]!,
-          carClass: setup.carClass,
-          laps: setup.laps,
-          opponents: setup.cars.length - 1,
-          seed: setup.seed,
-          field: setup.cars,
-          bots: setup.bots,
-          seat,
-        }),
-      error: (message) => {
-        status.textContent = message;
-      },
-    },
-    car === undefined ? undefined : { car },
-  );
+/** The race server: `#server=<host:port>` (or a `ws://`/`wss://` URL), else this page's host on 5180. */
+function serverUrl(): string {
+  const address =
+    new URLSearchParams(location.hash.slice(1)).get("server") ?? `${location.hostname}:5180`;
+  if (/^wss?:\/\//.test(address)) return address;
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${address}`;
+}
+
+/** Builds and starts a race the server's room started, driving `seat` if it's ours. */
+function raceOnline(setup: NetRaceSetup, seat: number | undefined): Promise<void> {
+  for (const s of screens) s.hide();
+  return start({
+    track: setup.track,
+    layout: setup.layout,
+    car: setup.cars[0]!,
+    carClass: setup.carClass,
+    laps: setup.laps,
+    opponents: setup.cars.length - 1,
+    seed: setup.seed,
+    field: setup.cars,
+    bots: setup.bots,
+    seat,
+  });
+}
+
+/** An online race is over for us (the room is back in its lobby, or we left): no more of it. */
+function endOnlineRace(): void {
+  setPaused(false);
+  stop();
+  raceSummary?.hide();
+  endScreen?.hide();
+  pauseScreen?.hide();
 }
 
 // --- Boot ---------------------------------------------------------------------------------------
@@ -2196,12 +2225,7 @@ loadCatalogue()
   .then(() => {
     status.textContent = "";
     void buildRaceMenus();
-    const hash = new URLSearchParams(location.hash.slice(1));
-    const server = hash.get("play") ?? hash.get("watch");
-    if (server) {
-      applyHash();
-      joinServer(server, hash.has("play") ? readSetup().car : undefined);
-    } else if (applyHash()) void start(readSetup());
+    if (applyHash()) void start(readSetup());
     else void openFrontMenu();
   })
   .catch((err: Error) => {

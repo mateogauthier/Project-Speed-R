@@ -30,7 +30,7 @@ pnpm cli verify        # checks the image against the known good dump (~10 s)
 pnpm extract           # dumps/*.iso -> extracted/assets (~20 s)
 pnpm viewer            # browse the models at http://localhost:5173
 pnpm web               # drive (prototype) at http://localhost:5174
-pnpm server            # race server on ws://localhost:5180; race at http://localhost:5174/#play=localhost:5180&car=mach_6
+pnpm server            # race server on ws://localhost:5180; race from the web app's Multiplayer menu
 ```
 
 For format work you also want the raw files unpacked. The steps are in [docs/formats/disc-layout.md](docs/formats/disc-layout.md#how-to-extract): the PS2 data goes to `extracted/ps2-raw/` and the Wii data to `extracted/wii-raw/`. Tests that need game data look there and skip themselves if it's absent.

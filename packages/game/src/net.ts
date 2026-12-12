@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Project Speed-R contributors
 
 /*
- * Online races' messages (ours; the original has no online play). The server runs the race
+ * Online races' messages (ours; the original has no online play). The server keeps a lobby of
+ * rooms, each with a host who sets its race up and starts it. The server runs the race
  * (`RaceSim`) and is its authority; each browser runs its own copy of it and corrects every car to
  * the server's snapshots, and a player's browser sends its driver's controls for every step.
  * Control messages are JSON text; snapshots and controls are binary.
@@ -12,7 +13,7 @@ import type { SpeedClass } from "./handling/index.ts";
 import type { DriverControls, Vehicle } from "./vehicle.ts";
 
 /** The protocol's version: a client and a server of different versions don't race together. */
-export const NET_VERSION = 3;
+export const NET_VERSION = 4;
 
 /** The server sends a snapshot every this many physics steps (20 a second at 60 steps). */
 export const SNAPSHOT_EVERY = 3;
@@ -33,19 +34,64 @@ export interface NetRaceSetup {
   bots: boolean[];
 }
 
+/** A room's race settings, chosen by its host. */
+export interface RoomSettings {
+  track: string;
+  layout: string;
+  laps: number;
+  carClass: SpeedClass;
+}
+
+/** A room as the lobby's list shows it. */
+export interface RoomSummary {
+  id: string;
+  name: string;
+  /** Members (players and watchers). */
+  members: number;
+  /** Cars on the grid (the players, and bots in the other seats). */
+  seats: number;
+  settings: RoomSettings;
+  racing: boolean;
+}
+
+/** A room as its members see it. */
+export interface RoomState extends RoomSummary {
+  /** The members in the order they came; the host first. */
+  people: { id: number; name: string; car: string; ready: boolean; host: boolean }[];
+  /** The receiving browser's own member id. */
+  you: number;
+}
+
 /** Server to browser (JSON). */
 export type ServerMessage =
-  | { type: "welcome"; version: number }
+  /** After `hello`: the browser's name here, and the cars and tracks it can choose from. */
+  | { type: "welcome"; version: number; name: string; cars: string[]; tracks: string[] }
+  /** The lobby's rooms, sent to the browsers in no room whenever they change. */
+  | { type: "rooms"; rooms: RoomSummary[] }
+  /** The browser's room, sent to its members whenever it changes; null once it has left. */
+  | { type: "room"; room: RoomState | null }
   /**
-   * A race to build; the browser answers `ready` once it's loaded. `seat` is the one this browser
-   * drives, if any (else it watches).
+   * A race to build; the browser answers `loaded` once it's loaded. `seat` is the one this
+   * browser drives, if any (else it watches: it came during the race).
    */
   | { type: "race"; setup: NetRaceSetup; seat?: number }
   | { type: "error"; message: string };
 
-/** Browser to server (JSON). `play` asks for a seat, in that car, from the next race on. */
+/** Browser to server (JSON). */
 export type ClientMessage =
-  { type: "hello"; version: number; play?: { car: string } } | { type: "ready" };
+  | { type: "hello"; version: number }
+  /** A new room, with the browser as its host. */
+  | { type: "create"; name?: string }
+  | { type: "join"; room: string }
+  | { type: "leave" }
+  /** In a room: the car to race in, and whether the player is ready. */
+  | { type: "car"; car: string }
+  | { type: "ready"; ready: boolean }
+  /** The host: the room's race settings, and the start (once every player is ready). */
+  | { type: "settings"; settings: Partial<RoomSettings> }
+  | { type: "start" }
+  /** The race announced by `race` is built. */
+  | { type: "loaded" };
 
 /** One car in a snapshot: its body's pose and velocities, as Rapier holds them. */
 export interface CarSnapshot {

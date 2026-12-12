@@ -3,12 +3,14 @@
 
 /*
  * `pnpm server [--port 5180] [--assets extracted/assets] [--seats 20] [--laps 1] [--class 1]`:
- * runs the race server until stopped.
+ * runs the race server until stopped. `--laps` and `--class` are a new room's (its host changes
+ * them).
  */
 
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { SpeedClass } from "@speed-r/game";
+import { MAX_LAPS } from "./room.ts";
 import { startServer } from "./server.ts";
 
 const { values } = parseArgs({
@@ -26,7 +28,7 @@ const options = {
   port: Number(values.port),
   assets: resolve(values.assets),
   seats: Math.min(20, Math.max(1, Number(values.seats))),
-  laps: Math.max(1, Number(values.laps)),
+  laps: Math.min(MAX_LAPS, Math.max(1, Number(values.laps))),
   carClass: Math.min(4, Math.max(1, Number(values.class))) as SpeedClass,
   seed: Number(values.seed),
   pause: 8,

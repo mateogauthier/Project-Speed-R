@@ -980,6 +980,11 @@ td button.listening {
   }
 }
 
+/* A row left out (a setting a time trial or a room's guest doesn't have). */
+.home-item[hidden] {
+  display: none;
+}
+
 /* The race settings' start row. */
 .home-action {
   margin-top: calc(1.2 * var(--u));

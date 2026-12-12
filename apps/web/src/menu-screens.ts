@@ -95,6 +95,22 @@ const OUR_TEXT = {
     reloadNote: "Without the screen filter, antialiasing changes apply after a reload.",
     github: "GitHub",
     issues: "Report an issue",
+    createRace: "Create race",
+    CreateRace: "Host a race: you pick the track, and start it when everyone is ready.",
+    JoinRace: "Join this race.",
+    racingNow: "Racing",
+    car: "Car",
+    trackLabel: "Track",
+    route: "Route",
+    speedClass: "Speed class",
+    ready: "Ready",
+    notReady: "Not ready",
+    players: "Players",
+    host: "host",
+    you: "you",
+    waitingHost: "Waiting for the host to start.",
+    hostHint: "Start when everyone is ready. Bots fill the empty seats.",
+    connecting: "Connecting to the race server…",
   },
   es: {
     SinglePlayer: "Corre contra la IA en cualquier pista: una carrera o contrarreloj.",
@@ -138,6 +154,22 @@ const OUR_TEXT = {
     reloadNote: "Sin el filtro de pantalla, los cambios de antialiasing se aplican al recargar.",
     github: "GitHub",
     issues: "Reportar un problema",
+    createRace: "Crear carrera",
+    CreateRace: "Organiza una carrera: tú eliges la pista y la empiezas cuando todos estén listos.",
+    JoinRace: "Únete a esta carrera.",
+    racingNow: "Corriendo",
+    car: "Auto",
+    trackLabel: "Pista",
+    route: "Recorrido",
+    speedClass: "Clase de velocidad",
+    ready: "Listo",
+    notReady: "No listo",
+    players: "Jugadores",
+    host: "anfitrión",
+    you: "tú",
+    waitingHost: "Esperando a que el anfitrión empiece.",
+    hostHint: "Empieza cuando todos estén listos. Los bots llenan los lugares vacíos.",
+    connecting: "Conectando con el servidor de carreras…",
   },
 };
 
@@ -274,6 +306,10 @@ export abstract class SectionScreen implements MenuScreen {
     this.help.append(el);
   }
 
+  protected setTitle(title: string): void {
+    this.titleEl.textContent = title;
+  }
+
   protected setAccent(section: Section): void {
     this.element.style.setProperty("--accent", SECTION_COLOURS[section]);
   }
@@ -357,7 +393,8 @@ export class ListScreen extends SectionScreen {
     const ours = ourText();
     this.rows = options.rows ?? options.items.length;
     const nav = this.list.parentElement!;
-    if (options.items.length > this.rows) {
+    // A list that may change (`setItems`) scrolls when it has more rows than `rows`.
+    if (options.items.length > this.rows || options.rows !== undefined) {
       nav.classList.add("scroll");
       nav.style.setProperty("--rows", String(this.rows));
       nav.addEventListener(
@@ -369,7 +406,42 @@ export class ListScreen extends SectionScreen {
         { passive: false },
       );
     }
-    options.items.forEach((item, k) => {
+    this.buildRows();
+    if (options.card) {
+      options.card.classList.add("shown");
+      this.card.append(options.card);
+    }
+    if (options.links) {
+      for (const l of options.links) this.link(l.label, l.href, l.icon);
+      return;
+    }
+    if (options.items.length > 1 || options.rows !== undefined) this.prompt(ours.move, "up", "↑ ↓");
+    this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
+    if (options.back) this.prompt(options.backLabel ?? options.strings.HELP_BACK ?? "Back", "back");
+  }
+
+  /**
+   * Replaces the items (a list that changes, like the lobby's rooms); the focus stays on the item
+   * of the same name if there still is one.
+   */
+  setItems(items: ListItem[]): void {
+    const focused = this.options.items[this.focus]?.name;
+    for (const row of this.rowEls) row.remove();
+    for (const item of this.options.items) item.card?.remove();
+    this.rowEls.length = 0;
+    this.options.items = items;
+    this.buildRows();
+    this.top = 0;
+    this.focus = Math.max(
+      0,
+      items.findIndex((i) => i.name === focused),
+    );
+    if (items.length) this.setFocus(this.focus);
+  }
+
+  private buildRows(): void {
+    const ours = ourText();
+    this.options.items.forEach((item, k) => {
       const row = document.createElement("button");
       row.type = "button";
       row.className = "home-item";
@@ -392,21 +464,11 @@ export class ListScreen extends SectionScreen {
       this.rowEls.push(row);
       if (item.card) this.card.append(item.card);
     });
-    if (options.card) {
-      options.card.classList.add("shown");
-      this.card.append(options.card);
-    }
-    if (options.links) {
-      for (const l of options.links) this.link(l.label, l.href, l.icon);
-      return;
-    }
-    if (options.items.length > 1) this.prompt(ours.move, "up", "↑ ↓");
-    this.prompt(options.strings.HELP_CONFIRM ?? "Confirm", "accept");
-    if (options.back) this.prompt(options.backLabel ?? options.strings.HELP_BACK ?? "Back", "back");
   }
 
   command(command: MenuCommand): boolean {
     const n = this.rowEls.length;
+    if (!n) return command === "back" && this.options.back ? (this.options.back(), true) : false;
     if (command === "down") this.setFocus((this.focus + 1) % n);
     else if (command === "up") this.setFocus((this.focus - 1 + n) % n);
     else if (command === "accept") this.activate();
@@ -457,7 +519,7 @@ export class ListScreen extends SectionScreen {
 
   override show(): void {
     super.show();
-    this.setFocus(this.focus);
+    if (this.rowEls.length) this.setFocus(this.focus);
   }
 }
 
@@ -492,12 +554,15 @@ export interface SettingsAction {
   label: string;
   run: () => void;
   card?: HTMLElement;
+  /** Left out of the screen (e.g. the start, for a room's guests). */
+  hidden?: boolean;
 }
 
 /** Settings changed with left and right, a card, and change, confirm and back prompts. */
 export class SettingsScreen extends SectionScreen {
   private readonly rowEls: HTMLElement[] = [];
   private readonly valueEls: HTMLElement[] = [];
+  private readonly actionLabels: HTMLElement[] = [];
   private focus = 0;
 
   constructor(private readonly options: SettingsOptions) {
@@ -527,6 +592,7 @@ export class SettingsScreen extends SectionScreen {
       row.className = "home-item home-action";
       row.innerHTML = `${icon("chevron", "home-chevron")}<span class="home-label"></span>`;
       row.querySelector(".home-label")!.textContent = action.label;
+      this.actionLabels.push(row.querySelector(".home-label")!);
       row.addEventListener("mouseenter", () => this.setFocus(k));
       row.addEventListener("click", () => action.run());
       this.list.append(row);
@@ -587,6 +653,22 @@ export class SettingsScreen extends SectionScreen {
       this.rowEls[k]!.hidden = Boolean(s.hidden);
       this.valueEls[k]!.textContent = s.values[s.index] ?? "";
     });
+    const first = this.options.settings.length;
+    this.options.actions?.forEach((a, k) => {
+      this.rowEls[first + k]!.hidden = Boolean(a.hidden);
+      this.actionLabels[k]!.textContent = a.label;
+    });
+  }
+
+  /**
+   * Shows the settings' and actions' values, labels and hidden flags as they are now (changed by
+   * the caller, e.g. from a server), and the card (`change`).
+   */
+  refresh(): void {
+    this.update();
+    if (this.rowEls[this.focus]?.hidden) this.move(1);
+    else this.setFocus(this.focus);
+    this.options.change?.();
   }
 
   override show(): void {

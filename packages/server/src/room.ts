@@ -2,15 +2,15 @@
 // Copyright (c) 2026 Project Speed-R contributors
 
 /*
- * A race room (ours): one race at a time, run here with nothing drawn (`RaceSim`) at the game's
- * fixed step, its cars sent to every browser in the room as snapshots.
+ * A race room (ours). Its members wait in the room's own lobby: each picks a car and says when
+ * it's ready, and the host (the first member; the next one if it leaves) picks the track, route,
+ * laps and speed class, and starts the race once every other member is ready. The members race
+ * in the first seats, in the order they came, and bots fill the rest.
  *
- * A browser either plays (it asked for a seat, in a car of its choice) or watches. Each race seats
- * the players in the room, in the order they came, and bots fill the other seats. A player who
- * comes during a race watches it and races in the next, unless only bots are racing, which ends
- * that race for a new one at once. The race starts when every player has loaded it (or after
- * `READY_WAIT`; a room of watchers starts when the first one has), and the next is set up a few
- * seconds after each finish. A player who leaves mid-race is driven by a bot to the finish.
+ * The race is run here with nothing drawn (`RaceSim`) at the game's fixed step, its cars sent to
+ * every member as snapshots. It starts when every player has loaded it (or after `LOAD_WAIT`).
+ * A member who comes during a race watches it; one who leaves is driven to the finish by a bot. A
+ * few seconds after the finish the room is back in its lobby.
  */
 
 import {
@@ -23,47 +23,61 @@ import {
   type DriverControls,
   type NetRaceSetup,
   type Rapier,
+  type RoomSettings,
+  type RoomState,
+  type RoomSummary,
   type ServerMessage,
   type SpeedClass,
   type VehicleControls,
 } from "@speed-r/game";
 import type { RaceData } from "./race-data.ts";
 
-/** A browser in a room, however it's connected. */
+/** A browser, however it's connected. */
 export interface RoomClient {
   send(message: string | ArrayBuffer): void;
+}
+
+/** A browser in the lobby, and in a room if it's in one. */
+export interface Member {
+  id: number;
+  name: string;
+  client: RoomClient;
+  /** The car it races in. */
+  car: string;
+  /** Ready to race (the room's lobby). */
+  ready: boolean;
+  /** It has built the race being loaded. */
+  loaded: boolean;
+  room?: RaceRoom;
+  /** Its seat in the current race, if it drives one. */
+  seat?: number;
 }
 
 export interface RoomOptions {
   /** Cars on the grid. */
   seats: number;
+  /** A new room's laps and speed class. */
   laps: number;
   carClass: SpeedClass;
-  /** Picks each race's track, route, cars and seed. */
+  /** Seeds the rooms' races. */
   seed: number;
-  /** Seconds between a race's end and the next one's setup. */
+  /** Seconds between a race's end and the room's lobby. */
   pause: number;
 }
 
-const ROUTES = ["short", "medium", "long"];
+export const ROUTES = ["short", "medium", "long"] as const;
+/** Ours: the laps a host can choose (the single race's). */
+export const MAX_LAPS = 5;
 /** At most this many steps per update, so a stalled server doesn't spiral (as `Simulation`). */
 const MAX_STEPS = 5;
 /** Seconds the race waits for its players to load it before it starts without them. */
-const READY_WAIT = 30;
+const LOAD_WAIT = 30;
 /**
  * A player's controls queued ahead of the race at most (steps): more means the browser runs
  * ahead of us, and the oldest are dropped so its car doesn't answer ever later.
  */
 const MAX_QUEUED = 6;
 const NO_INPUT: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
-
-interface Member {
-  /** The car it asked to race in; none for a watcher. */
-  car?: string;
-  /** Its seat in the current race, if it drives one. */
-  seat?: number;
-  ready: boolean;
-}
 
 /** A human seat's controls: those still to use (with their step tags), and the last used. */
 interface SeatInput {
@@ -74,59 +88,121 @@ interface SeatInput {
 }
 
 export class RaceRoom {
-  private readonly members = new Map<RoomClient, Member>();
+  private readonly members: Member[] = [];
   private readonly random: () => number;
+  readonly settings: RoomSettings;
   private setup?: NetRaceSetup;
   private sim?: RaceSim;
   private inputs: SeatInput[] = [];
-  private state: "idle" | "waiting" | "running" | "over" = "idle";
+  private state: "lobby" | "loading" | "running" | "over" = "lobby";
   private tick = 0;
   private accumulator = 0;
-  /** Seconds in the current state (waiting or over). */
+  /** Seconds in the current state (loading or over). */
   private stateTime = 0;
 
   constructor(
     private readonly rapier: Rapier,
     private readonly data: RaceData,
+    readonly id: string,
+    readonly name: string,
     private readonly options: RoomOptions,
+    /** Called when what the lobby's list shows of the room changes. */
+    private readonly listChanged: () => void,
   ) {
-    this.random = seededRandom(options.seed);
+    this.random = seededRandom(options.seed + Number(id) * 7919);
+    this.settings = {
+      track: data.tracks[0]!,
+      layout: "short",
+      laps: options.laps,
+      carClass: options.carClass,
+    };
   }
 
   get size(): number {
-    return this.members.size;
+    return this.members.length;
   }
 
-  /** A browser comes in: to play in `car` (an id from the extraction), or to watch. */
-  join(client: RoomClient, car?: string): void {
-    const playing = car !== undefined && this.data.cars.includes(car);
-    this.members.set(client, { ready: false, ...(playing && { car }) });
-    const botsOnly = this.setup?.bots.every(Boolean) ?? true;
-    if (this.state === "idle" || (playing && botsOnly)) this.newRace();
-    else if (this.setup) this.sendTo(client, { type: "race", setup: this.setup });
+  summary(): RoomSummary {
+    return {
+      id: this.id,
+      name: this.name,
+      members: this.members.length,
+      seats: this.options.seats,
+      settings: { ...this.settings },
+      racing: this.state !== "lobby",
+    };
   }
 
-  leave(client: RoomClient): void {
-    const member = this.members.get(client);
-    this.members.delete(client);
-    // Nobody left: the race stops, and the next browser gets a new one.
-    if (!this.members.size) return this.close();
-    if (member?.seat !== undefined) this.sim?.takeOver(member.seat);
-    if (this.state === "waiting") this.startIfReady();
+  add(member: Member): void {
+    member.room = this;
+    member.ready = false;
+    member.loaded = false;
+    delete member.seat;
+    this.members.push(member);
+    this.changed();
+    // During a race: it watches.
+    if (this.setup && this.state !== "over") {
+      send(member.client, { type: "race", setup: this.setup });
+    }
   }
 
-  /** A browser has built the race. */
-  ready(client: RoomClient): void {
-    const member = this.members.get(client);
-    if (!member) return;
-    member.ready = true;
-    if (this.state === "waiting") this.startIfReady();
+  remove(member: Member): void {
+    const k = this.members.indexOf(member);
+    if (k < 0) return;
+    this.members.splice(k, 1);
+    delete member.room;
+    if (member.seat !== undefined) this.sim?.takeOver(member.seat);
+    delete member.seat;
+    if (!this.members.length) return;
+    if (this.state === "loading") this.startIfLoaded();
+    this.changed();
+  }
+
+  setCar(member: Member, car: string): void {
+    if (this.state !== "lobby") return;
+    member.car = car;
+    this.changed(false);
+  }
+
+  setReady(member: Member, ready: boolean): void {
+    if (this.state !== "lobby") return;
+    member.ready = ready;
+    this.changed(false);
+  }
+
+  /** The host's choice of track, route, laps and class (unknown values are ignored). */
+  setSettings(member: Member, s: Partial<RoomSettings>): void {
+    if (this.state !== "lobby" || member !== this.members[0]) return;
+    if (s.track && this.data.tracks.includes(s.track)) this.settings.track = s.track;
+    if (s.layout && (ROUTES as readonly string[]).includes(s.layout))
+      this.settings.layout = s.layout;
+    if (Number.isInteger(s.laps) && s.laps! >= 1 && s.laps! <= MAX_LAPS)
+      this.settings.laps = s.laps!;
+    if (s.carClass && [1, 2, 3, 4].includes(s.carClass)) this.settings.carClass = s.carClass;
+    // A change the others agreed to unseen isn't agreed to: they're asked again.
+    for (const m of this.members.slice(1)) m.ready = false;
+    this.changed();
+  }
+
+  /** The host starts the race, once every other member is ready. */
+  start(member: Member): void {
+    if (this.state !== "lobby" || member !== this.members[0]) return;
+    if (this.members.slice(1).some((m) => !m.ready)) {
+      send(member.client, { type: "error", message: "Not everyone is ready" });
+      return;
+    }
+    this.newRace();
+  }
+
+  /** A member has built the race. */
+  loaded(member: Member): void {
+    member.loaded = true;
+    if (this.state === "loading") this.startIfLoaded();
   }
 
   /** A player's controls for its step `tick`; anyone else's are ignored. */
-  controls(client: RoomClient, tick: number, controls: DriverControls): void {
-    const seat = this.members.get(client)?.seat;
-    const input = seat === undefined ? undefined : this.inputs[seat];
+  controls(member: Member, tick: number, controls: DriverControls): void {
+    const input = member.seat === undefined ? undefined : this.inputs[member.seat];
     if (!input) return;
     input.queue.push({ tick, controls });
     if (input.queue.length > MAX_QUEUED) input.queue.shift();
@@ -136,10 +212,10 @@ export class RaceRoom {
   update(seconds: number): void {
     this.stateTime += seconds;
     if (this.state === "over") {
-      if (this.stateTime >= this.options.pause) this.newRace();
+      if (this.stateTime >= this.options.pause) this.backToLobby();
       return;
     }
-    if (this.state === "waiting" && this.stateTime >= READY_WAIT) this.start();
+    if (this.state === "loading" && this.stateTime >= LOAD_WAIT) this.run();
     const sim = this.sim;
     if (this.state !== "running" || !sim) return;
     this.accumulator = Math.min(this.accumulator + seconds, STEP * MAX_STEPS);
@@ -165,8 +241,7 @@ export class RaceRoom {
     this.sim = undefined;
     this.setup = undefined;
     this.inputs = [];
-    this.state = "idle";
-    for (const member of this.members.values()) delete member.seat;
+    for (const member of this.members) delete member.seat;
   }
 
   /** A human seat's controls this step: the next sent, or the last held without its presses. */
@@ -181,46 +256,45 @@ export class RaceRoom {
     return input.last;
   }
 
-  /** Starts the race once every player in it has loaded it (a room of watchers: the first). */
-  private startIfReady(): void {
-    const members = [...this.members.values()];
-    const players = members.filter((m) => m.seat !== undefined);
-    if (players.length ? players.every((m) => m.ready) : members.some((m) => m.ready)) {
-      this.start();
-    }
+  /** Starts the race once every player in it has loaded it. */
+  private startIfLoaded(): void {
+    if (this.members.filter((m) => m.seat !== undefined).every((m) => m.loaded)) this.run();
   }
 
-  private start(): void {
+  private run(): void {
     this.state = "running";
     this.tick = 0;
     this.accumulator = 0;
     this.stateTime = 0;
   }
 
+  private backToLobby(): void {
+    this.close();
+    this.state = "lobby";
+    for (const m of this.members) m.ready = false;
+    this.changed();
+  }
+
   /**
-   * A new race on a random track and route: the players in the room seated first, in the order
-   * they came, in their cars; bots in random cars in the other seats. Sent to everyone in the room.
+   * The room's race: its members seated first, in the order they came, in their cars; bots in
+   * random cars in the other seats. Sent to every member.
    */
   private newRace(): void {
     this.close();
-    const pick = <T>(list: readonly T[]) => list[Math.floor(this.random() * list.length)]!;
     const pool = [...this.data.cars];
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(this.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j]!, pool[i]!];
     }
-    const { seats, laps, carClass } = this.options;
-    const players = [...this.members.values()].filter((m) => m.car).slice(0, seats);
+    const { seats } = this.options;
+    const players = this.members.slice(0, seats);
     players.forEach((m, k) => (m.seat = k));
     const cars = Array.from(
       { length: seats },
       (_, k) => players[k]?.car ?? pool[(k - players.length) % pool.length]!,
     );
     const setup: NetRaceSetup = {
-      track: pick(this.data.tracks),
-      layout: pick(ROUTES),
-      carClass,
-      laps,
+      ...this.settings,
       seed: Math.floor(this.random() * 2 ** 31),
       cars,
       bots: cars.map((_, k) => k >= players.length),
@@ -228,11 +302,12 @@ export class RaceRoom {
     this.sim = raceFromSetup(this.rapier, this.data, setup);
     this.inputs = players.map(() => ({ queue: [], last: NO_INPUT, ack: 0 }));
     this.setup = setup;
-    this.state = "waiting";
+    this.state = "loading";
     this.stateTime = 0;
-    for (const [client, member] of this.members) {
-      member.ready = false;
-      this.sendTo(client, {
+    this.changed();
+    for (const member of this.members) {
+      member.loaded = false;
+      send(member.client, {
         type: "race",
         setup,
         ...(member.seat !== undefined && { seat: member.seat }),
@@ -240,13 +315,33 @@ export class RaceRoom {
     }
   }
 
-  private sendTo(client: RoomClient, message: ServerMessage): void {
-    client.send(JSON.stringify(message));
+  /** Tells every member the room's state, and the lobby if its list changes too. */
+  private changed(list = true): void {
+    const summary = this.summary();
+    for (const member of this.members) {
+      const room: RoomState = {
+        ...summary,
+        people: this.members.map((m, k) => ({
+          id: m.id,
+          name: m.name,
+          car: m.car,
+          ready: m.ready,
+          host: k === 0,
+        })),
+        you: member.id,
+      };
+      send(member.client, { type: "room", room });
+    }
+    if (list) this.listChanged();
   }
 
-  private broadcast(message: string | ArrayBuffer): void {
-    for (const client of this.members.keys()) client.send(message);
+  private broadcast(message: ArrayBuffer): void {
+    for (const member of this.members) member.client.send(message);
   }
+}
+
+function send(client: RoomClient, message: ServerMessage): void {
+  client.send(JSON.stringify(message));
 }
 
 /** The race a setup describes; the browsers build the same one from it. */

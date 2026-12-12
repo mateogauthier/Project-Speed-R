@@ -2,22 +2,17 @@
 // Copyright (c) 2026 Project Speed-R contributors
 
 /*
- * The race server (ours): browsers connect over a WebSocket, say hello with the protocol's
- * version (and the car they want to race in, or none to watch), and race or watch the room's
- * races (room.ts); a player's browser sends its controls for every step. One room for now, run
- * on a timer in this process.
+ * The race server (ours): browsers connect over a WebSocket and say hello with the protocol's
+ * version; then they're in the lobby (lobby.ts), where they create or join rooms and race in them
+ * (room.ts). A player's browser sends its controls for every step as binary messages. The rooms'
+ * races run on a timer in this process.
  */
 
 import { WebSocketServer, type WebSocket } from "ws";
-import {
-  decodeControls,
-  loadRapier,
-  NET_VERSION,
-  type ClientMessage,
-  type ServerMessage,
-} from "@speed-r/game";
+import { decodeControls, loadRapier, type ClientMessage, type ServerMessage } from "@speed-r/game";
+import { Lobby } from "./lobby.ts";
 import { RaceData } from "./race-data.ts";
-import { RaceRoom, type RoomOptions } from "./room.ts";
+import type { RoomOptions } from "./room.ts";
 
 export interface ServerOptions extends RoomOptions {
   port: number;
@@ -25,14 +20,16 @@ export interface ServerOptions extends RoomOptions {
   assets: string;
 }
 
-/** How often the room's timer runs (ms); the room catches up in fixed steps. */
+/** How often the rooms' timer runs (ms); each room catches up in fixed steps. */
 const TIMER_MS = 4;
+/** Ours: the longest text message taken (bytes). */
+const MAX_MESSAGE = 4096;
 
 export async function startServer(options: ServerOptions): Promise<{ close(): Promise<void> }> {
   const rapier = await loadRapier();
   const data = new RaceData(options.assets);
-  const room = new RaceRoom(rapier, data, options);
-  const wss = new WebSocketServer({ port: options.port });
+  const lobby = new Lobby(rapier, data, options);
+  const wss = new WebSocketServer({ port: options.port, maxPayload: MAX_MESSAGE });
 
   wss.on("connection", (socket: WebSocket) => {
     const client = {
@@ -40,44 +37,37 @@ export async function startServer(options: ServerOptions): Promise<{ close(): Pr
         if (socket.readyState === socket.OPEN) socket.send(message);
       },
     };
-    let joined = false;
-    const fail = (message: string) => {
-      client.send(JSON.stringify({ type: "error", message } satisfies ServerMessage));
-      socket.close();
-    };
+    let greeted = false;
     socket.on("message", (raw, binary) => {
       if (binary) {
-        if (!joined || !(raw instanceof Buffer)) return;
+        if (!greeted || !(raw instanceof Buffer)) return;
         const bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
         const input = decodeControls(bytes as ArrayBuffer);
-        if (input) room.controls(client, input.tick, input.controls);
+        if (input) lobby.controls(client, input.tick, input.controls);
         return;
       }
       let message: ClientMessage;
       try {
         message = JSON.parse(raw.toString()) as ClientMessage;
       } catch {
-        return fail("bad message");
-      }
-      if (message.type === "hello") {
-        if (message.version !== NET_VERSION) return fail(`protocol ${NET_VERSION} needed`);
-        if (joined) return;
-        joined = true;
         client.send(
-          JSON.stringify({ type: "welcome", version: NET_VERSION } satisfies ServerMessage),
+          JSON.stringify({ type: "error", message: "bad message" } satisfies ServerMessage),
         );
-        room.join(client, message.play?.car);
-      } else if (message.type === "ready" && joined) room.ready(client);
+        socket.close();
+        return;
+      }
+      if (message?.type === "hello") {
+        greeted = lobby.hello(client, message.version);
+        if (!greeted) socket.close();
+      } else if (greeted && message && typeof message === "object") lobby.message(client, message);
     });
-    socket.on("close", () => {
-      if (joined) room.leave(client);
-    });
+    socket.on("close", () => lobby.disconnect(client));
   });
 
   let last = performance.now();
   const timer = setInterval(() => {
     const now = performance.now();
-    room.update((now - last) / 1000);
+    lobby.update((now - last) / 1000);
     last = now;
   }, TIMER_MS);
 
@@ -86,7 +76,7 @@ export async function startServer(options: ServerOptions): Promise<{ close(): Pr
     close: () =>
       new Promise<void>((resolve) => {
         clearInterval(timer);
-        room.close();
+        lobby.close();
         for (const socket of wss.clients) socket.terminate();
         wss.close(() => resolve());
       }),
