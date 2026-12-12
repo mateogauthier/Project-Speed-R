@@ -38,6 +38,8 @@ export class MenuMusic {
   private index = -1;
   private wanted = false;
   private muted = localStorage.getItem(MUTED_KEY) === "1";
+  /** The music volume option, 0–1 (sound-settings.ts). */
+  private option = 1;
   private fade: number | undefined;
   private settle: number | undefined;
 
@@ -122,6 +124,12 @@ export class MenuMusic {
     else void this.resume();
   }
 
+  /** Follows the music volume option (0–1), at once if a song is playing. */
+  setVolume(option: number): void {
+    this.option = option;
+    if (this.wanted) this.audio.volume = VOLUME * option;
+  }
+
   /** Fades the song out and hides the plate (a race starting). */
   stop(): void {
     if (!this.wanted) return;
@@ -154,7 +162,7 @@ export class MenuMusic {
 
   private async resume(): Promise<void> {
     clearInterval(this.fade);
-    this.audio.volume = VOLUME;
+    this.audio.volume = VOLUME * this.option;
     this.audio.muted = this.muted;
     try {
       await this.audio.play();

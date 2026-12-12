@@ -108,9 +108,9 @@ With the disc's order, entry 7 is the `Thunderhead` theme, so a Skorost race can
 
 **Fade-in** (`0x00438320`): a new track's volume follows a smoothstep, 3x² − 2x³ with x = time / 2 s, from 0 (`0x005ec7e4`) to 1 (`0x005ec7e8`), and is set to exactly 1 from 2 s on. The same function fades a track out the other way (from `0x005ec7dc` = 1 to `0x005ec7e0` = 0) when the zone mode takes over.
 
-**Volume** (`0x00436fc0`): the music option is clamped to 0–1 and the music category's volume set to **half** of it (it's saved to the profile as `Music_Volume`).
+**Volume** (`0x00436fc0`): the music option is clamped to 0–1 and the music category's volume set to **half** of it (it's saved to the profile as `Music_Volume`). The profile also keeps `Sound_Volume` and `Speech_Volume`, set through the Lua functions `AUSetSoundVolume` and `AUSetSpeechVolume`; which categories those two set isn't read. Ours: the `effects` and `speech` categories, overridden like the music's.
 
-Ours: the position starts before the first entry, so a race's first track is its theme's first entry; the music option is at its maximum (no options menu yet); tracks are streamed through a media element and fade out over the event's fade-out time (0.5 s) when the race ends.
+Ours: the position starts before the first entry, so a race's first track is its theme's first entry; the music option is ours from the audio options (`sound-settings.ts` in web, saved in the browser rather than a profile); tracks are streamed through a media element and fade out over the event's fade-out time (0.5 s) when the race ends.
 
 ## Speech
 

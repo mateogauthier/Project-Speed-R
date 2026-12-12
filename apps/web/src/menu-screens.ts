@@ -25,6 +25,7 @@ import {
   type Graphics,
   type ScreenFilter,
 } from "./graphics.ts";
+import { VOLUME_STEPS, type SoundSettings } from "./sound-settings.ts";
 import {
   LANGUAGES,
   addMenuScreen,
@@ -144,6 +145,7 @@ const OUR_TEXT = {
     waitingHost: "Waiting for the host to start.",
     hostHint: "Start the race when everyone is ready.",
     connecting: "Connecting to the race server…",
+    Sound: "The volume of the music, the sound effects and the rivals' lines.",
     loadingGame: "Loading the game…",
     loadingTrack: "Loading {track}…",
     buildingTrack: "Building the track…",
@@ -246,6 +248,7 @@ const OUR_TEXT = {
     waitingHost: "Esperando a que el anfitrión empiece.",
     hostHint: "Empieza la carrera cuando todos estén listos.",
     connecting: "Conectando con el servidor de carreras…",
+    Sound: "El volumen de la música, los efectos y las voces de los rivales.",
     loadingGame: "Cargando el juego…",
     loadingTrack: "Cargando {track}…",
     buildingTrack: "Preparando la pista…",
@@ -303,6 +306,8 @@ const ICONS: Record<string, string> = {
   exit: '<path d="M14 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M4 12h10.5M10 7.5 14.5 12 10 16.5"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  sound:
+    '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
 };
 
 export const icon = (name: string, cls = "") =>
@@ -660,6 +665,8 @@ export interface Setting {
   hidden?: boolean;
   /** Its own card while it has the focus (else the screen's). */
   card?: HTMLElement;
+  /** Drawn as a bar from the first value (empty) to the last (full); left and right stop at the ends. */
+  slider?: boolean;
 }
 
 export interface SettingsOptions {
@@ -784,7 +791,9 @@ export class SettingsScreen extends SectionScreen {
     const setting = this.options.settings[this.focus];
     if (!setting) return;
     const n = setting.values.length;
-    setting.index = (setting.index + by + n) % n;
+    setting.index = setting.slider
+      ? Math.min(Math.max(setting.index + by, 0), n - 1)
+      : (setting.index + by + n) % n;
     this.update();
     this.options.change?.();
   }
@@ -792,7 +801,13 @@ export class SettingsScreen extends SectionScreen {
   private update(): void {
     this.options.settings.forEach((s, k) => {
       this.rowEls[k]!.hidden = Boolean(s.hidden);
-      this.valueEls[k]!.textContent = s.values[s.index] ?? "";
+      const value = this.valueEls[k]!;
+      if (s.slider) {
+        const fill = s.values.length > 1 ? (100 * s.index) / (s.values.length - 1) : 100;
+        value.className = "home-slider";
+        value.innerHTML = `<span class="home-slider-track"><span class="home-slider-fill" style="width: ${fill}%"></span></span><span class="home-slider-text"></span>`;
+        value.querySelector(".home-slider-text")!.textContent = s.values[s.index] ?? "";
+      } else value.textContent = s.values[s.index] ?? "";
     });
     const first = this.options.settings.length;
     this.options.actions?.forEach((a, k) => {
@@ -947,6 +962,7 @@ export function optionsScreen(
   openControls: () => void,
   openGraphics: () => void,
   openName: () => void,
+  openSound: () => void,
 ): SettingsScreen {
   const ours = ourText();
   const card = makeCard("globe", "", ours.Language);
@@ -963,6 +979,11 @@ export function optionsScreen(
     settings: [language],
     card,
     actions: [
+      {
+        label: strings.OPTIONS_AUDIO ?? "Audio",
+        run: openSound,
+        card: makeCard("sound", strings.OPTIONS_AUDIO ?? "Audio", ours.Sound),
+      },
       {
         label: ours.graphics,
         run: openGraphics,
@@ -1048,6 +1069,44 @@ export function graphicsScreen(
         anisotropy: rows.anisotropy.all[rows.anisotropy.setting.index]!,
         samples: rows.samples.all[rows.samples.setting.index]!,
         filter: rows.filter.all[rows.filter.setting.index]!,
+      }),
+    accept: back,
+    back,
+  });
+}
+
+/**
+ * The sound options: the original's three volumes (its option texts), as sliders in tenths. Each
+ * change applies at once (`change`); confirm and back leave.
+ */
+export function soundScreen(
+  strings: Strings,
+  current: SoundSettings,
+  change: (next: SoundSettings) => void,
+  back: () => void,
+): SettingsScreen {
+  const ours = ourText();
+  const steps = Array.from({ length: VOLUME_STEPS + 1 }, (_, k) => `${(100 * k) / VOLUME_STEPS}%`);
+  const slider = (label: string, value: number): Setting => ({
+    label,
+    values: steps,
+    index: Math.round(value * VOLUME_STEPS),
+    slider: true,
+  });
+  const music = slider(strings.OPTIONS_MUSIC_VOLUME ?? "Music Volume", current.music);
+  const sound = slider(strings.OPTIONS_SFX_VOLUME ?? "Sound FX Volume", current.sound);
+  const speech = slider(strings.OPTIONS_SPEECH_VOLUME ?? "Speech Volume", current.speech);
+  return new SettingsScreen({
+    title: strings.OPTIONS_AUDIO_MENU ?? "Audio Options",
+    section: "options",
+    settings: [music, sound, speech],
+    card: makeCard("sound", strings.OPTIONS_AUDIO ?? "Audio", ours.Sound),
+    strings,
+    change: () =>
+      change({
+        music: music.index / VOLUME_STEPS,
+        sound: sound.index / VOLUME_STEPS,
+        speech: speech.index / VOLUME_STEPS,
       }),
     accept: back,
     back,

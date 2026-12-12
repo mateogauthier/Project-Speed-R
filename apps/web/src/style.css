@@ -1241,6 +1241,32 @@ td button.listening {
   text-align: center;
 }
 
+/* A slider's value (a volume): a slanted bar filled to the value, and the value as a number. */
+.home-value > .home-slider {
+  display: flex;
+  align-items: center;
+  gap: calc(0.8 * var(--u));
+}
+
+.home-slider-track {
+  flex: 1;
+  height: calc(0.8 * var(--u));
+  background: rgb(255 255 255 / 0.18);
+  transform: skewX(-12deg);
+}
+
+.home-slider-fill {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 0.1s ease-out;
+}
+
+.home-slider-text {
+  flex: 0 0 calc(4 * var(--u));
+  text-align: right;
+}
+
 .home-step {
   width: calc(2.6 * var(--u));
   height: calc(2.6 * var(--u));

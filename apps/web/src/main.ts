@@ -79,7 +79,6 @@ import {
   SKID_EVENT,
   SurfaceSounds,
   type LoopCommand,
-  MUSIC_VOLUME_SCALE,
   MusicPlaylist,
   musicFadeIn,
   findCarModel,
@@ -124,12 +123,14 @@ import {
   homeScreen,
   optionsScreen,
   graphicsScreen,
+  soundScreen,
   pauseScreen as makePauseScreen,
   reopenOptions,
   ourText,
   type ListScreen,
 } from "./menu-screens.ts";
 import { LoadingScreen } from "./loading-screen.ts";
+import { applySound, loadSound, saveSound } from "./sound-settings.ts";
 import { singlePlayerScreens } from "./single-player.ts";
 import { OriginalHud, type SplitRow } from "./original-hud.ts";
 import { RaceHud } from "./race-hud.ts";
@@ -145,6 +146,8 @@ import { PlacingsScreen, endMenuScreen, type PlacingRow } from "./race-end.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
 
+/** The volume options (sound-settings.ts), as saved. */
+let soundSettings = loadSound();
 /** The game's sound, loaded with the first race; null when the assets have no sounds. */
 let audio: GameAudio | null = null;
 let audioLoad: Promise<GameAudio | null> | undefined;
@@ -156,8 +159,7 @@ const loadAudio = () =>
   (audioLoad ??= GameAudio.load(assets).then((a) => {
     audio = a;
     if (a) {
-      // The music option is at its maximum (ours: there's no options menu yet).
-      a.setCategoryVolume("music", MUSIC_VOLUME_SCALE * 1);
+      applySound(a, soundSettings);
       playlist = new MusicPlaylist(
         (a.group("SR/Music")?.events ?? []).map((path) => ({
           name: path.slice(path.lastIndexOf("/") + 1),
@@ -2079,6 +2081,7 @@ const layouts = new Map<string, Promise<TrackLayout>>();
 
 async function openFrontMenu(): Promise<void> {
   let main: MenuScreen, options: MenuScreen, controls: MenuScreen, graphicsMenu: MenuScreen;
+  let soundMenu: MenuScreen;
   let single: { first: MenuScreen; all: MenuScreen[] };
   const music = MenuMusic.load();
   try {
@@ -2146,6 +2149,18 @@ async function openFrontMenu(): Promise<void> {
       },
       () => showScreen(graphicsMenu),
       () => online?.editName(() => showScreen(options)),
+      () => showScreen(soundMenu),
+    );
+    soundMenu = soundScreen(
+      strings,
+      soundSettings,
+      (next) => {
+        soundSettings = next;
+        saveSound(next);
+        if (audio) applySound(audio, next);
+        menuMusic?.setVolume(next.music);
+      },
+      () => showScreen(options),
     );
     graphicsMenu = graphicsScreen(
       strings,
@@ -2155,7 +2170,15 @@ async function openFrontMenu(): Promise<void> {
       () => showScreen(options),
     );
     controls = controlsFor(strings);
-    screens.push(main, options, graphicsMenu, controls, ...single.all, ...online.screens);
+    screens.push(
+      main,
+      options,
+      soundMenu,
+      graphicsMenu,
+      controls,
+      ...single.all,
+      ...online.screens,
+    );
     mainScreen = main;
     frontMenu = single.all.at(-1);
   } catch {
@@ -2166,6 +2189,7 @@ async function openFrontMenu(): Promise<void> {
   }
   document.body.append(...screens.map((s) => s.element));
   menuMusic = await music;
+  menuMusic?.setVolume(soundSettings.music);
   if (menuMusic) document.body.append(menuMusic.element);
   // `#front=<screen>` opens one of them (for screenshots): options, graphics, controls, single, speed, car,
   // track, route, race; pause (over the home), summary (sample rows), end (the race end menu).
@@ -2176,6 +2200,7 @@ async function openFrontMenu(): Promise<void> {
     ? options
     : ({
         options,
+        sound: soundMenu,
         graphics: graphicsMenu,
         controls,
         single: mode,
