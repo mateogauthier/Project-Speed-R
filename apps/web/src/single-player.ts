@@ -3,8 +3,8 @@
 
 /*
  * Our single player screens (menu-screens.ts), in place of the original's chain: the mode, the
- * speed class, the car, the track, the route and our race settings (laps, opponents). Kept from
- * the original: the chain's order, its texts and its section colours. Ours: the car's turning 3D
+ * speed class, the car, the track, the route and our race settings (laps). Kept from the
+ * original: the chain's order, its texts and its section colours. Ours: the car's turning 3D
  * model and stat bars (the registry's ratings) where the original shows character art, the route
  * maps drawn from the track layouts where it shows logos, and the race settings screen. The
  * original's reverse routes aren't offered (forward racing only, docs/gameplay/race-flow.md).
@@ -72,8 +72,8 @@ export interface SinglePlayerOptions {
 const ROUTES = ["short", "medium", "long"] as const;
 /** Ours: the race settings' ranges (the old setup form's). */
 const LAPS = [1, 2, 3, 4, 5];
-/** Up to 19 rivals, 20 cars in all (ours). */
-const OPPONENTS = Array.from({ length: 20 }, (_, n) => n);
+/** A race's rivals: always 19, so 20 cars in all, bots in the empty seats (ours). */
+const OPPONENTS = 19;
 
 const colour = (c: readonly number[]) =>
   `rgb(${c
@@ -92,16 +92,11 @@ export function singlePlayerScreens(o: SinglePlayerOptions): {
   const choice: RaceChoice = { ...o.initial };
   let timeTrial = false;
 
-  // The race settings: laps and opponents (none in a time trial), then start.
+  // The race settings: the laps, then start; 19 rivals in a race, none in a time trial.
   const laps: Setting = {
     label: strings.LAPS ?? "Laps",
     values: LAPS.map(String),
     index: Math.max(0, LAPS.indexOf(choice.laps)),
-  };
-  const opponents: Setting = {
-    label: strings.RACEOPTIONS_NUMOPPONENTS ?? "Opponents",
-    values: OPPONENTS.map(String),
-    index: Math.max(0, OPPONENTS.indexOf(choice.opponents)),
   };
   const summaryMap = new RouteMap();
   const summary = makeCard(summaryMap.element, "", "");
@@ -109,17 +104,16 @@ export function singlePlayerScreens(o: SinglePlayerOptions): {
     o.start({
       ...choice,
       laps: LAPS[laps.index]!,
-      opponents: timeTrial ? 0 : OPPONENTS[opponents.index]!,
+      opponents: timeTrial ? 0 : OPPONENTS,
     });
   const settings = new SettingsScreen({
     title: text(timeTrial ? "TIME_TRIAL" : "SINGLE_RACE"),
     section: "main",
-    settings: [laps, opponents],
+    settings: [laps],
     card: summary,
     actions: [{ label: ours.start, run: startRace }],
     strings,
     change: () => {
-      opponents.hidden = timeTrial;
       const track = o.tracks.find((t) => t.dir === choice.track);
       const car = o.cars.find((c) => c.id === choice.car);
       summary.querySelector(".home-card-title")!.textContent =

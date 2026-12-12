@@ -921,6 +921,20 @@ td button.listening {
   color: rgb(255 255 255 / 0.8);
 }
 
+.home-link {
+  text-decoration: none;
+}
+
+.home-link svg {
+  width: calc(2.6 * var(--u));
+  height: calc(2.6 * var(--u));
+}
+
+.home-link:hover,
+.home-link:focus-visible {
+  color: #fff;
+}
+
 .home-prompt .glyph {
   min-width: calc(2.6 * var(--u));
   padding: calc(0.25 * var(--u)) calc(0.6 * var(--u));
