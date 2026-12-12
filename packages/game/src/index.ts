@@ -21,6 +21,7 @@ export * from "./circuit.ts";
 export * from "./race.ts";
 export * from "./race-sim.ts";
 export * from "./net.ts";
+export * from "./prediction.ts";
 export * from "./profile-section.ts";
 export * from "./road-shape.ts";
 export * from "./trace.ts";

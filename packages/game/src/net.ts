@@ -12,7 +12,7 @@ import type { SpeedClass } from "./handling/index.ts";
 import type { DriverControls, Vehicle } from "./vehicle.ts";
 
 /** The protocol's version: a client and a server of different versions don't race together. */
-export const NET_VERSION = 2;
+export const NET_VERSION = 3;
 
 /** The server sends a snapshot every this many physics steps (20 a second at 60 steps). */
 export const SNAPSHOT_EVERY = 3;
@@ -59,6 +59,12 @@ export interface Snapshot {
   /** The server's physics step the snapshot was taken after. */
   tick: number;
   cars: CarSnapshot[];
+  /**
+   * For each human seat (the first ones), the step tag of the last controls the server used
+   * there (`encodeControls`'s `tick`): which of its own steps the player's browser compares the
+   * car with.
+   */
+  acks: number[];
 }
 
 /** Message kind bytes of the binary messages. */
@@ -66,17 +72,27 @@ const SNAPSHOT = 1;
 const CONTROLS = 2;
 /** Floats per car: position 3, rotation 4, linear 3 and angular velocity 3. */
 const CAR_FLOATS = 13;
-/** Kind (1), count (1), padding (2), tick (4). */
+/** Kind (1), count (1), acks (1), padding (1), tick (4). */
 const HEADER = 8;
 
-/** The cars' bodies after step `tick`, as a binary message. */
-export function encodeSnapshot(tick: number, vehicles: readonly Vehicle[]): ArrayBuffer {
-  const buffer = new ArrayBuffer(HEADER + vehicles.length * CAR_FLOATS * 4);
+/**
+ * The cars' bodies after step `tick`, and the human seats' acknowledged controls (`acks`), as a
+ * binary message.
+ */
+export function encodeSnapshot(
+  tick: number,
+  vehicles: readonly Vehicle[],
+  acks: readonly number[] = [],
+): ArrayBuffer {
+  const carBytes = vehicles.length * CAR_FLOATS * 4;
+  const buffer = new ArrayBuffer(HEADER + carBytes + acks.length * 4);
   const view = new DataView(buffer);
   view.setUint8(0, SNAPSHOT);
   view.setUint8(1, vehicles.length);
+  view.setUint8(2, acks.length);
   view.setUint32(4, tick, true);
-  const f = new Float32Array(buffer, HEADER);
+  acks.forEach((a, k) => view.setUint32(HEADER + carBytes + k * 4, a, true));
+  const f = new Float32Array(buffer, HEADER, vehicles.length * CAR_FLOATS);
   vehicles.forEach((v, k) => {
     const p = v.body.translation();
     const q = v.body.rotation();
@@ -93,8 +109,10 @@ export function decodeSnapshot(buffer: ArrayBuffer): Snapshot | null {
   const view = new DataView(buffer);
   if (view.getUint8(0) !== SNAPSHOT) return null;
   const count = view.getUint8(1);
-  if (buffer.byteLength !== HEADER + count * CAR_FLOATS * 4) return null;
-  const f = new Float32Array(buffer, HEADER);
+  const ackCount = view.getUint8(2);
+  const carBytes = count * CAR_FLOATS * 4;
+  if (buffer.byteLength !== HEADER + carBytes + ackCount * 4) return null;
+  const f = new Float32Array(buffer, HEADER, count * CAR_FLOATS);
   const cars = Array.from({ length: count }, (_, k): CarSnapshot => {
     const o = k * CAR_FLOATS;
     return {
@@ -104,7 +122,10 @@ export function decodeSnapshot(buffer: ArrayBuffer): Snapshot | null {
       angvel: [f[o + 10]!, f[o + 11]!, f[o + 12]!],
     };
   });
-  return { tick: view.getUint32(4, true), cars };
+  const acks = Array.from({ length: ackCount }, (_, k) =>
+    view.getUint32(HEADER + carBytes + k * 4, true),
+  );
+  return { tick: view.getUint32(4, true), cars, acks };
 }
 
 /** Controls: kind (1), flags (1), jack, shunt, spin, spin held (1 each), step (4), 3 floats. */

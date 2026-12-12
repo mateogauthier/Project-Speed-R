@@ -50,7 +50,7 @@ export async function startServer(options: ServerOptions): Promise<{ close(): Pr
         if (!joined || !(raw instanceof Buffer)) return;
         const bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
         const input = decodeControls(bytes as ArrayBuffer);
-        if (input) room.controls(client, input.controls);
+        if (input) room.controls(client, input.tick, input.controls);
         return;
       }
       let message: ClientMessage;

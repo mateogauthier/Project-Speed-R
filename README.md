@@ -13,7 +13,7 @@ An open-source, browser-based engine for _Speed Racer: The Videogame_ (2008, PS2
 - **Sound:** the original's engine, car, impact and boost sounds, the race music, and the rivals' spoken lines.
 - **The game in the browser:** menus, race setup (track, layout, laps, car, up to 19 rivals), the race HUD, the pause menu and the results screens. Gamepads work, with button prompts to match, and the controls can be remapped. Graphics options include anisotropic filtering.
 
-**Not yet:** a lobby and smooth online driving (the server's races are joined by link for now), the championship and player profiles, replays, the countdown and help texts, and the menus' background videos. Handling feel and some AI and road-edge problems still need work. [docs/open-work.md](docs/open-work.md) lists the known problems.
+**Not yet:** a lobby (the server's races are joined by link for now), the championship and player profiles, replays, the countdown and help texts, and the menus' background videos. Handling feel and some AI and road-edge problems still need work. [docs/open-work.md](docs/open-work.md) lists the known problems.
 
 ## No game files included
 

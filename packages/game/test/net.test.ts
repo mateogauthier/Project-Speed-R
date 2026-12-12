@@ -25,8 +25,9 @@ const car = (k: number) =>
 
 describe("snapshots", () => {
   it("carry every car's body through the binary message", () => {
-    const snapshot = decodeSnapshot(encodeSnapshot(1234, [car(1), car(2), car(3)]));
+    const snapshot = decodeSnapshot(encodeSnapshot(1234, [car(1), car(2), car(3)], [1200, 7]));
     expect(snapshot?.tick).toBe(1234);
+    expect(snapshot?.acks).toEqual([1200, 7]);
     expect(snapshot?.cars).toHaveLength(3);
     expect(snapshot?.cars[1]).toEqual({
       position: [2, 2.5, -2],

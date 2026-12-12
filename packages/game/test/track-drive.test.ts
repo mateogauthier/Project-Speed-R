@@ -21,6 +21,11 @@ import {
   gridSlot,
   Race,
   RaceSim,
+  OwnCarPrediction,
+  encodeSnapshot,
+  decodeSnapshot,
+  SNAPSHOT_EVERY,
+  type VehicleControls,
   loadRapier,
   parseAiSettings,
   castShapeRay,
@@ -478,6 +483,89 @@ describe.skipIf(!hasData || !existsSync(ROAD))("RaceSim", () => {
     server.free();
     browser.free();
   });
+
+  it("keeps an online player's own car with the server's over a 100 ms each-way delay", async () => {
+    const rapier = await loadRapier();
+    const settings = parseGameSettings(
+      readFileSync(resolve(PS2, "game/vehicle_settings_mach_6.xml"), "utf8"),
+    );
+    const track = {
+      layout: layout("t01"),
+      route: "short",
+      profiles: profiles(),
+      road: [glbTriangles(readFileSync(ROAD))],
+      scenery: trackScenery("t01"),
+    };
+    const seats = [{ settings }, ...Array.from({ length: 3 }, () => ({ settings, bot: true }))];
+    const options = (seed: number) =>
+      ({ laps: 1, carClass: 1, ai: aiSettings(), random: seededRandom(seed), seed }) as const;
+    const server = new RaceSim(rapier, track, seats, options(4));
+    const browser = new RaceSim(rapier, track, seats, options(4));
+    const DELAY = 6; // steps each way
+    const up: { at: number; tick: number; controls: VehicleControls }[] = [];
+    const down: { at: number; snapshot: ArrayBuffer }[] = [];
+    const queue: { tick: number; controls: VehicleControls }[] = [];
+    let held: VehicleControls = { throttle: 0, brake: 0, steer: 0, boost: false };
+    let ack = 0;
+    const prediction = new OwnCarPrediction();
+    const errors: number[] = [];
+    const corrections = { none: 0, blend: 0, snap: 0 };
+    const idle = { throttle: 0, brake: 0, steer: 0, boost: false };
+    // 40 s of racing: both copies step together; the browser's controls reach the server
+    // `DELAY` steps later, and the server's snapshots reach the browser `DELAY` steps later.
+    for (let tick = 1; tick <= 60 * 40; tick++) {
+      // The browser: its own car driven at once (along the driving line), its controls sent.
+      browser.step((_seat, v) => {
+        const controls = browser.race.canDrive(v)
+          ? { throttle: 1, brake: 0, steer: autopilotSteer(v), boost: false }
+          : idle;
+        up.push({ at: tick + DELAY, tick, controls });
+        prediction.sent(tick, tick * STEP * 1000);
+        return controls;
+      });
+      prediction.record(tick, browser.vehicles[0]!);
+      // The server: the controls that have come, one a step, held when none has.
+      while (up[0] && up[0].at <= tick) queue.push(up.shift()!);
+      server.step(() => {
+        const next = queue.shift();
+        if (next) [held, ack] = [next.controls, next.tick];
+        return held;
+      });
+      if (tick % SNAPSHOT_EVERY === 0) {
+        down.push({ at: tick + DELAY, snapshot: encodeSnapshot(tick, server.vehicles, [ack]) });
+      }
+      // The browser: the snapshots that have come.
+      while (down[0] && down[0].at <= tick) {
+        const snapshot = decodeSnapshot(down.shift()!.snapshot)!;
+        const kind = prediction.reconcile(
+          browser.vehicles[0]!,
+          snapshot.cars[0]!,
+          snapshot.acks[0]!,
+          tick,
+          tick * STEP * 1000,
+        );
+        corrections[kind]++;
+        if (Number.isFinite(prediction.lastError) && server.race.phase === "racing") {
+          errors.push(prediction.lastError);
+        }
+        snapshot.cars.forEach((c, k) => {
+          if (k > 0) browser.vehicles[k]!.correct(c, prediction.rtt);
+        });
+      }
+    }
+    const far = server.race.racers[0]!.distanceRaced;
+    server.free();
+    browser.free();
+    // The player's car raced (more than a kilometre along the line on the server).
+    expect(far).toBeGreaterThan(1000);
+    // The round trip is the two delays.
+    expect(prediction.rtt).toBeCloseTo(2 * DELAY * STEP, 1);
+    // The two copies agree closely: mostly small blends, almost no snaps once racing.
+    errors.sort((a, b) => a - b);
+    expect(errors[Math.floor(errors.length / 2)]!).toBeLessThan(0.3);
+    expect(errors[Math.floor(errors.length * 0.95)]!).toBeLessThan(1.5);
+    expect(corrections.blend).toBeGreaterThan(corrections.snap);
+  }, 120_000);
 
   it("keeps the human seats first", async () => {
     const rapier = await loadRapier();

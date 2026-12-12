@@ -108,6 +108,7 @@ import {
   type DriverControls,
   type VehicleControls,
   RaceSim,
+  OwnCarPrediction,
   type AiSettings,
 } from "@speed-r/game";
 import { meshesFromScene } from "./collision.ts";
@@ -513,6 +514,8 @@ interface Session {
   tick: number;
   /** An online race's seat of each of our cars, in the server's order (its snapshots'). */
   pool?: number[];
+  /** Playing online: our own car, run ahead of the server and kept to it. */
+  prediction?: OwnCarPrediction;
   sim: Simulation;
   race: Race;
   vehicle: Vehicle;
@@ -932,6 +935,7 @@ async function start(setup: Setup): Promise<void> {
       raceSim,
       remote: setup.field ? netClient : undefined,
       pool: order,
+      prediction: setup.field && driven ? new OwnCarPrediction() : undefined,
       tick: 0,
       sim: raceSim.simulation,
       obstacles: obstacleMeshes,
@@ -1305,6 +1309,7 @@ function frameUpdate(now: number): void {
         playerControls = controlsFor(v);
         if (remote && "driver" in playerControls) {
           remote.sendControls(session!.tick, playerControls);
+          session!.prediction?.sent(session!.tick, performance.now());
         }
         return playerControls;
       };
@@ -1342,16 +1347,27 @@ function frameUpdate(now: number): void {
         const snapshot = remote.take();
         if (snapshot) {
           if (session.tick === 0) session.tick = snapshot.tick;
-          const ahead = Math.max(-0.5, Math.min(0.5, (session.tick - snapshot.tick) * STEP));
-          const { pool } = session;
+          const { pool, prediction } = session;
+          // Playing: our car runs ahead of the server, kept to it by the prediction
+          // (prediction.ts in game); the others are carried on by the round trip, to be where
+          // the server will have them when our controls reach it.
+          const ahead = prediction
+            ? Math.min(prediction.rtt, MAX_AHEAD)
+            : Math.max(-MAX_AHEAD, Math.min(MAX_AHEAD, (session.tick - snapshot.tick) * STEP));
           session.raceSim.vehicles.forEach((v, k) => {
-            const car = snapshot.cars[pool?.[k] ?? k];
-            if (car) v.correct(car, ahead);
+            const seat = pool?.[k] ?? k;
+            const car = snapshot.cars[seat];
+            if (!car) return;
+            const ack = snapshot.acks[seat];
+            if (k === 0 && prediction && ack !== undefined) {
+              prediction.reconcile(v, car, ack, session!.tick, performance.now());
+            } else v.correct(car, ahead);
           });
         }
         if (!remote.started) seconds = 0;
       }
       const alpha = session.raceSim.advance(seconds, drive, () => {
+        session!.prediction?.record(session!.tick, vehicle);
         session!.tick++;
         carSoundsTick(session!);
         carEffectsTick(session!);
@@ -2132,6 +2148,9 @@ window.addEventListener("keydown", (e) => {
 });
 
 // --- Online races -------------------------------------------------------------------------------
+
+/** Ours: online, the other cars are carried on by at most this long (s) from a snapshot. */
+const MAX_AHEAD = 0.3;
 
 /**
  * The race server's connection, while racing on one (`#play=<host:port>`, in the link's `car`) or

@@ -65,10 +65,12 @@ interface Member {
   ready: boolean;
 }
 
-/** A human seat's controls: those still to use, and the last used. */
+/** A human seat's controls: those still to use (with their step tags), and the last used. */
 interface SeatInput {
-  queue: DriverControls[];
+  queue: { tick: number; controls: DriverControls }[];
   last: DriverControls | VehicleControls;
+  /** The step tag of the last controls used (the snapshots' `acks`). */
+  ack: number;
 }
 
 export class RaceRoom {
@@ -121,12 +123,12 @@ export class RaceRoom {
     if (this.state === "waiting") this.startIfReady();
   }
 
-  /** A player's controls for its next step; anyone else's are ignored. */
-  controls(client: RoomClient, controls: DriverControls): void {
+  /** A player's controls for its step `tick`; anyone else's are ignored. */
+  controls(client: RoomClient, tick: number, controls: DriverControls): void {
     const seat = this.members.get(client)?.seat;
     const input = seat === undefined ? undefined : this.inputs[seat];
     if (!input) return;
-    input.queue.push(controls);
+    input.queue.push({ tick, controls });
     if (input.queue.length > MAX_QUEUED) input.queue.shift();
   }
 
@@ -145,7 +147,10 @@ export class RaceRoom {
       this.accumulator -= STEP;
       sim.step((seat) => this.seatControls(seat));
       this.tick++;
-      if (this.tick % SNAPSHOT_EVERY === 0) this.broadcast(encodeSnapshot(this.tick, sim.vehicles));
+      if (this.tick % SNAPSHOT_EVERY === 0) {
+        const acks = this.inputs.map((i) => i.ack);
+        this.broadcast(encodeSnapshot(this.tick, sim.vehicles, acks));
+      }
       if (sim.race.phase === "over") {
         this.state = "over";
         this.stateTime = 0;
@@ -169,8 +174,10 @@ export class RaceRoom {
     const input = this.inputs[seat];
     if (!input) return NO_INPUT;
     const next = input.queue.shift();
-    if (next) input.last = next;
-    else if ("driver" in input.last) input.last = heldControls(input.last);
+    if (next) {
+      input.last = next.controls;
+      input.ack = next.tick;
+    } else if ("driver" in input.last) input.last = heldControls(input.last);
     return input.last;
   }
 
@@ -219,7 +226,7 @@ export class RaceRoom {
       bots: cars.map((_, k) => k >= players.length),
     };
     this.sim = raceFromSetup(this.rapier, this.data, setup);
-    this.inputs = players.map(() => ({ queue: [], last: NO_INPUT }));
+    this.inputs = players.map(() => ({ queue: [], last: NO_INPUT, ack: 0 }));
     this.setup = setup;
     this.state = "waiting";
     this.stateTime = 0;
