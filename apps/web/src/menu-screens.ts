@@ -144,6 +144,11 @@ const OUR_TEXT = {
     waitingHost: "Waiting for the host to start.",
     hostHint: "Start the race when everyone is ready.",
     connecting: "Connecting to the race server…",
+    loadingGame: "Loading the game…",
+    loadingTrack: "Loading {track}…",
+    buildingTrack: "Building the track…",
+    waitingPlayers: "Waiting for the other players…",
+    loadFailed: "Couldn't load: {error}",
     retry: "Try again",
     noServer: "Can't reach the race server",
     NoServer:
@@ -241,6 +246,11 @@ const OUR_TEXT = {
     waitingHost: "Esperando a que el anfitrión empiece.",
     hostHint: "Empieza la carrera cuando todos estén listos.",
     connecting: "Conectando con el servidor de carreras…",
+    loadingGame: "Cargando el juego…",
+    loadingTrack: "Cargando {track}…",
+    buildingTrack: "Preparando la pista…",
+    waitingPlayers: "Esperando a los demás jugadores…",
+    loadFailed: "No se pudo cargar: {error}",
     retry: "Reintentar",
     noServer: "No se puede conectar al servidor de carreras",
     NoServer:

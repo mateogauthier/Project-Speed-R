@@ -12,7 +12,35 @@
 
     <div id="hud" hidden></div>
 
-    <div id="menu" class="overlay">
+    <div id="loading" class="home loading" role="status" aria-live="polite">
+      <div class="home-bg">
+        <div class="home-rays"></div>
+        <div class="home-streaks"></div>
+      </div>
+      <div class="loading-column">
+        <header class="loading-brand" aria-label="Project Speed-R">
+          <div class="home-pre">Project</div>
+          <div class="home-logo">Speed<span>R</span></div>
+        </header>
+        <svg class="loading-wheel" viewBox="-50 -50 100 100" aria-hidden="true">
+          <circle class="loading-tyre" r="45" />
+          <circle class="loading-tread" r="41" />
+          <circle class="loading-rim" r="29" />
+          <g class="loading-spokes">
+            <path d="M0 -8V-28" />
+            <path d="M0 -8V-28" transform="rotate(72)" />
+            <path d="M0 -8V-28" transform="rotate(144)" />
+            <path d="M0 -8V-28" transform="rotate(216)" />
+            <path d="M0 -8V-28" transform="rotate(288)" />
+          </g>
+          <circle class="loading-hub" r="8" />
+        </svg>
+        <p class="loading-text">Loading…</p>
+        <div class="loading-bar" hidden><div class="loading-fill"></div></div>
+      </div>
+    </div>
+
+    <div id="menu" class="overlay" hidden>
       <form id="setup" class="panel">
         <h1>Speed-R <small>prototype</small></h1>
         <div class="field">

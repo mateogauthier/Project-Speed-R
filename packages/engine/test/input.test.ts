@@ -24,9 +24,22 @@ class FakeKeys implements KeyEventTarget {
   removeEventListener(type: string, fn: (e: KeyboardEvent) => void): void {
     this.handlers.get(type)?.delete(fn);
   }
-  send(type: "keydown" | "keyup", code: string): void {
-    const e = { code, preventDefault() {} } as KeyboardEvent;
+  /** Sends a key; `prevented` records whether the input stopped its default (typing it). */
+  send(
+    type: "keydown" | "keyup",
+    code: string,
+    target: object | null = null,
+  ): { prevented: boolean } {
+    const result = { prevented: false };
+    const e = {
+      code,
+      target,
+      preventDefault() {
+        result.prevented = true;
+      },
+    } as unknown as KeyboardEvent;
     for (const fn of this.handlers.get(type) ?? []) fn(e);
+    return result;
   }
 }
 
@@ -115,6 +128,18 @@ describe("InputManager", () => {
     expect(f.pressed.has("accelerate")).toBe(false);
     keys.send("keyup", "KeyA");
     expect(input.poll().steer).toBe(0);
+  });
+
+  it("leaves keys typed into a text field to the field", () => {
+    const keys = new FakeKeys();
+    const input = new InputManager(keys);
+    const field = { tagName: "INPUT" };
+    expect(keys.send("keydown", "KeyW", field).prevented).toBe(false);
+    expect(keys.send("keydown", "KeyA", { isContentEditable: true }).prevented).toBe(false);
+    expect(input.poll().values.accelerate).toBe(0);
+    // Outside the field the same key drives, and the page doesn't get it.
+    expect(keys.send("keydown", "KeyW").prevented).toBe(true);
+    expect(input.poll().values.accelerate).toBe(1);
   });
 
   it("reads gamepads with a stick deadzone and switches the active family", () => {

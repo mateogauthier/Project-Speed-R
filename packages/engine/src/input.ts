@@ -252,6 +252,16 @@ function emptyValues(): Record<Action, number> {
   return Object.fromEntries(ACTIONS.map((a) => [a, 0])) as Record<Action, number>;
 }
 
+/** Whether the key went to a text field (an input, a text area or editable text). */
+function typing(e: KeyboardEvent): boolean {
+  const target = e.target as { tagName?: string; isContentEditable?: boolean } | null;
+  return (
+    target?.tagName === "INPUT" ||
+    target?.tagName === "TEXTAREA" ||
+    target?.isContentEditable === true
+  );
+}
+
 /** Event source for keyboard input (a `Window` in the browser). */
 export interface KeyEventTarget {
   addEventListener(type: "keydown" | "keyup" | "blur", fn: (e: KeyboardEvent) => void): void;
@@ -297,6 +307,8 @@ export class InputManager {
       this.finishCapture(key(e.code));
       return;
     }
+    // A key typed into a text field is the field's, not the car's (ours).
+    if (typing(e)) return;
     if (this.isBound(e.code)) e.preventDefault();
     this.held.add(e.code);
     this.family = "keyboard";
