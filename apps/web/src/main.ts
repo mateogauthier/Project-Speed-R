@@ -79,7 +79,6 @@ import {
   SKID_EVENT,
   SurfaceSounds,
   type LoopCommand,
-  MUSIC_VOLUME_SCALE,
   MusicPlaylist,
   musicFadeIn,
   findCarModel,
@@ -124,10 +123,14 @@ import {
   homeScreen,
   optionsScreen,
   graphicsScreen,
+  soundScreen,
   pauseScreen as makePauseScreen,
   reopenOptions,
+  ourText,
   type ListScreen,
 } from "./menu-screens.ts";
+import { LoadingScreen } from "./loading-screen.ts";
+import { applySound, loadSound, saveSound } from "./sound-settings.ts";
 import { singlePlayerScreens } from "./single-player.ts";
 import { OriginalHud, type SplitRow } from "./original-hud.ts";
 import { RaceHud } from "./race-hud.ts";
@@ -143,6 +146,8 @@ import { PlacingsScreen, endMenuScreen, type PlacingRow } from "./race-end.ts";
 
 const assets: AssetSource = new HttpAssetSource("/assets/");
 
+/** The volume options (sound-settings.ts), as saved. */
+let soundSettings = loadSound();
 /** The game's sound, loaded with the first race; null when the assets have no sounds. */
 let audio: GameAudio | null = null;
 let audioLoad: Promise<GameAudio | null> | undefined;
@@ -154,8 +159,7 @@ const loadAudio = () =>
   (audioLoad ??= GameAudio.load(assets).then((a) => {
     audio = a;
     if (a) {
-      // The music option is at its maximum (ours: there's no options menu yet).
-      a.setCategoryVolume("music", MUSIC_VOLUME_SCALE * 1);
+      applySound(a, soundSettings);
       playlist = new MusicPlaylist(
         (a.group("SR/Music")?.events ?? []).map((path) => ({
           name: path.slice(path.lastIndexOf("/") + 1),
@@ -178,6 +182,10 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const canvas = $<HTMLCanvasElement>("view");
 const status = $("status");
 const menu = $("menu");
+/** Shown while the game or a race loads (loading-screen.ts); up from the page's first paint. */
+const loading = new LoadingScreen($("loading"));
+/** An online race is built and waits for the server's first snapshot behind the loading screen. */
+let awaitingServer = false;
 const pauseMenu = $("pause");
 const controlsMenu = $("controls");
 const resultsMenu = $("results");
@@ -657,9 +665,11 @@ async function start(setup: Setup): Promise<void> {
   endScreen?.hide();
   document.body.dataset.ready = "false";
   menu.hidden = true;
+  awaitingServer = false;
+  const track = tracks.find((t) => t.dir === setup.track)!;
+  loading.show(ourText().loadingTrack.replace("{track}", track.name));
   menuMusic?.stop();
   stop();
-  const track = tracks.find((t) => t.dir === setup.track)!;
   const byId = (id: string) => {
     const found = cars.find((c) => c.id === id);
     if (!found) throw new Error(`No car ${id} in this extraction`);
@@ -691,7 +701,6 @@ async function start(setup: Setup): Promise<void> {
   // Whether the first seat is driven here (else it's an online race's bot, and we watch it).
   const driven = !demo && !bots?.[0];
   try {
-    status.textContent = `Loading ${track.name}…`;
     const dir = `tracks/${track.dir}`;
     // The road, and the track's environment: the largest model in its models/ folder.
     const environment = manifest.entries
@@ -701,6 +710,9 @@ async function start(setup: Setup): Promise<void> {
       .filter((e) => e.path.startsWith(`${dir}/physics/`) && e.path.endsWith(".physics.json"))
       .map((e) => e.path);
     const aiFile = `game/ai_settings_class${setup.carClass}_class${setup.carClass}.xml`;
+    // The bar counts the files below: 11 for the track and the player's car, one per rival.
+    const counted = loading.track.bind(loading);
+    loading.count(11 + opponents.length);
     const [
       rapier,
       layout,
@@ -715,35 +727,42 @@ async function start(setup: Setup): Promise<void> {
       rivals,
       [postSettings, grading],
     ] = await Promise.all([
-      loadRapier(),
-      json<TrackLayout>(`${dir}/layout.json`),
+      counted(loadRapier()),
+      counted(json<TrackLayout>(`${dir}/layout.json`)),
       // The road profiles: the edges, u and the respawn slots (null if the extraction failed).
-      json<Record<string, TrackProfile> | null>("game/profiles.json").catch(() => null),
-      loadModel(`${dir}/geo/fwd_${setup.layout}.glb`),
-      environment ? loadModel(environment) : Promise.resolve(new THREE.Group()),
-      Promise.all(
-        physicsFiles.map(
-          async (p) => [physicsFileKey(p), physicsFromJson(await json<PhysicsObject>(p))] as const,
+      counted(json<Record<string, TrackProfile> | null>("game/profiles.json").catch(() => null)),
+      counted(loadModel(`${dir}/geo/fwd_${setup.layout}.glb`)),
+      counted(environment ? loadModel(environment) : Promise.resolve(new THREE.Group())),
+      counted(
+        Promise.all(
+          physicsFiles.map(
+            async (p) =>
+              [physicsFileKey(p), physicsFromJson(await json<PhysicsObject>(p))] as const,
+          ),
         ),
       ),
-      text(`${dir}/physics_resources.xml`),
-      text(car.settings),
-      loadModel(car.model),
-      opponents.length || bots?.[0] ? text(aiFile) : Promise.resolve(""),
+      counted(text(`${dir}/physics_resources.xml`)),
+      counted(text(car.settings)),
+      counted(loadModel(car.model)),
+      counted(opponents.length || bots?.[0] ? text(aiFile) : Promise.resolve("")),
       Promise.all(
-        opponents.map(async (c) => ({
-          name: c.name,
-          id: c.id,
-          driver: c.driver,
-          code: c.code,
-          settings: await text(c.settings),
-          model: await loadModel(c.model),
-        })),
+        opponents.map((c) =>
+          counted(
+            (async () => ({
+              name: c.name,
+              id: c.id,
+              driver: c.driver,
+              code: c.code,
+              settings: await text(c.settings),
+              model: await loadModel(c.model),
+            }))(),
+          ),
+        ),
       ),
-      trackPost(dir),
+      counted(trackPost(dir)),
     ]);
 
-    status.textContent = "Building collision…";
+    loading.say(ourText().buildingTrack);
     await nextFrame();
     const world = new THREE.Group();
     // `#…&hide=<node>[,<node>…]`: hides the scenery's nodes of those names (debugging what the
@@ -965,7 +984,12 @@ async function start(setup: Setup): Promise<void> {
     };
     // An online race comes from its server, not the link.
     if (!setup.field) writeHash(setup, true);
-    status.textContent = "";
+    // Online, the race waits for every player's load: the screen stays until the server starts it.
+    if (setup.field) {
+      awaitingServer = true;
+      loading.count(0);
+      loading.say(ourText().waitingPlayers);
+    } else loading.hide();
     hud.hidden = false;
     resultsMenu.hidden = true;
     paused = false;
@@ -978,8 +1002,11 @@ async function start(setup: Setup): Promise<void> {
     startMusic(session, track.name);
     document.body.dataset.ready = "true";
   } catch (err) {
-    status.textContent = `Could not load: ${(err as Error).message}`;
-    menu.hidden = false;
+    // Back to the menus, saying why (the old setup form only when they never came).
+    loading.hide();
+    status.textContent = ourText().loadFailed.replace("{error}", (err as Error).message);
+    if (mainScreen) showScreen(mainScreen);
+    else menu.hidden = false;
     throw err;
   }
 }
@@ -1279,6 +1306,11 @@ renderer.setAnimationLoop((now) => {
 });
 
 function frameUpdate(now: number): void {
+  // An online race the server has started: off with the loading screen.
+  if (awaitingServer && session?.remote?.started) {
+    awaitingServer = false;
+    loading.hide();
+  }
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   const frame = input.poll();
@@ -2031,6 +2063,8 @@ let endScreen: ListScreen | undefined;
 let menuMusic: MenuMusic | undefined;
 
 function showScreen(screen: MenuScreen): void {
+  loading.hide();
+  awaitingServer = false;
   menuMusic?.play();
   for (const s of screens) s.hide();
   // The race's own screens too (placings, end menu, pause), so none stays over the menus.
@@ -2047,6 +2081,7 @@ const layouts = new Map<string, Promise<TrackLayout>>();
 
 async function openFrontMenu(): Promise<void> {
   let main: MenuScreen, options: MenuScreen, controls: MenuScreen, graphicsMenu: MenuScreen;
+  let soundMenu: MenuScreen;
   let single: { first: MenuScreen; all: MenuScreen[] };
   const music = MenuMusic.load();
   try {
@@ -2114,6 +2149,18 @@ async function openFrontMenu(): Promise<void> {
       },
       () => showScreen(graphicsMenu),
       () => online?.editName(() => showScreen(options)),
+      () => showScreen(soundMenu),
+    );
+    soundMenu = soundScreen(
+      strings,
+      soundSettings,
+      (next) => {
+        soundSettings = next;
+        saveSound(next);
+        if (audio) applySound(audio, next);
+        menuMusic?.setVolume(next.music);
+      },
+      () => showScreen(options),
     );
     graphicsMenu = graphicsScreen(
       strings,
@@ -2123,14 +2170,26 @@ async function openFrontMenu(): Promise<void> {
       () => showScreen(options),
     );
     controls = controlsFor(strings);
-    screens.push(main, options, graphicsMenu, controls, ...single.all, ...online.screens);
+    screens.push(
+      main,
+      options,
+      soundMenu,
+      graphicsMenu,
+      controls,
+      ...single.all,
+      ...online.screens,
+    );
     mainScreen = main;
     frontMenu = single.all.at(-1);
   } catch {
+    // Without our menus, the old setup form.
+    loading.hide();
+    menu.hidden = false;
     return;
   }
   document.body.append(...screens.map((s) => s.element));
   menuMusic = await music;
+  menuMusic?.setVolume(soundSettings.music);
   if (menuMusic) document.body.append(menuMusic.element);
   // `#front=<screen>` opens one of them (for screenshots): options, graphics, controls, single, speed, car,
   // track, route, race; pause (over the home), summary (sample rows), end (the race end menu).
@@ -2141,6 +2200,7 @@ async function openFrontMenu(): Promise<void> {
     ? options
     : ({
         options,
+        sound: soundMenu,
         graphics: graphicsMenu,
         controls,
         single: mode,
@@ -2222,6 +2282,8 @@ function raceOnline(setup: NetRaceSetup, seat: number | undefined): Promise<void
 
 /** An online race is over for us (the room is back in its lobby, or we left): no more of it. */
 function endOnlineRace(): void {
+  loading.hide();
+  awaitingServer = false;
   setPaused(false);
   stop();
   raceSummary?.hide();
@@ -2231,14 +2293,11 @@ function endOnlineRace(): void {
 
 // --- Boot ---------------------------------------------------------------------------------------
 
-status.textContent = "Loading…";
+loading.show(ourText().loadingGame);
 loadCatalogue()
   .then(() => {
-    status.textContent = "";
     void buildRaceMenus();
     if (applyHash()) void start(readSetup());
     else void openFrontMenu();
   })
-  .catch((err: Error) => {
-    status.textContent = err.message;
-  });
+  .catch((err: Error) => loading.fail(ourText().loadFailed.replace("{error}", err.message)));

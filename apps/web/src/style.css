@@ -661,6 +661,126 @@ td button.listening {
   transition: box-shadow 0.35s;
 }
 
+/* The loading screen (loading-screen.ts, markup in index.html): the wordmark over a spinning
+   wheel, a line saying what's loading and a bar of a race's files, centred over the menus'
+   background. */
+.loading {
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loading .home-rays {
+  left: 50%;
+}
+
+.loading .home-bg {
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    color-mix(in srgb, var(--accent) 22%, transparent),
+    transparent 60%
+  );
+}
+
+.loading-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2.4 * var(--u));
+}
+
+.loading-brand {
+  transform: skewX(-12deg);
+}
+
+.loading-wheel {
+  width: calc(13 * var(--u));
+  height: calc(13 * var(--u));
+  margin-top: calc(1.5 * var(--u));
+  filter: drop-shadow(calc(0.6 * var(--u)) calc(0.6 * var(--u)) 0 var(--accent));
+  animation: loading-spin 0.7s linear infinite;
+}
+
+.loading.failed .loading-wheel {
+  animation: none;
+  opacity: 0.5;
+}
+
+@keyframes loading-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.loading-tyre {
+  fill: #1b1d24;
+  stroke: rgb(255 255 255 / 0.9);
+  stroke-width: 2;
+}
+
+/* The tread: short blocks around the tyre. */
+.loading-tread {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.22);
+  stroke-width: 5;
+  stroke-dasharray: 5 3.6;
+}
+
+.loading-rim {
+  fill: #2a2d36;
+  stroke: #fff;
+  stroke-width: 4;
+}
+
+.loading-spokes path {
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.loading-hub {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 2.5;
+}
+
+.loading-text {
+  margin: 0;
+  font: 800 calc(2.6 * var(--u)) / 1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  transform: skewX(-12deg);
+}
+
+.loading.failed .loading-text {
+  max-width: calc(60 * var(--u));
+  font: 600 calc(1.6 * var(--u)) / 1.4 var(--body);
+  text-align: center;
+  text-transform: none;
+  letter-spacing: 0;
+  transform: none;
+}
+
+.loading-bar {
+  width: calc(30 * var(--u));
+  height: calc(0.6 * var(--u));
+  background: rgb(255 255 255 / 0.15);
+  transform: skewX(-12deg);
+}
+
+.loading-bar[hidden] {
+  display: none;
+}
+
+.loading-fill {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease-out;
+}
+
 /* The screen's title, on the band above the card and centred on it; a long title takes two
    lines rather than leaving the band. */
 .home-title {
@@ -1119,6 +1239,32 @@ td button.listening {
 .home-value > span {
   min-width: calc(14 * var(--u));
   text-align: center;
+}
+
+/* A slider's value (a volume): a slanted bar filled to the value, and the value as a number. */
+.home-value > .home-slider {
+  display: flex;
+  align-items: center;
+  gap: calc(0.8 * var(--u));
+}
+
+.home-slider-track {
+  flex: 1;
+  height: calc(0.8 * var(--u));
+  background: rgb(255 255 255 / 0.18);
+  transform: skewX(-12deg);
+}
+
+.home-slider-fill {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 0.1s ease-out;
+}
+
+.home-slider-text {
+  flex: 0 0 calc(4 * var(--u));
+  text-align: right;
 }
 
 .home-step {
