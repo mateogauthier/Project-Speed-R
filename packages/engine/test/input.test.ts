@@ -4,8 +4,10 @@
 import { describe, expect, it } from "vitest";
 import {
   axisDeadZone,
+  ACTIONS,
   defaultBindings,
   detectFamily,
+  fillUnboundKeys,
   gamepadValue,
   glyphLabel,
   InputManager,
@@ -72,6 +74,9 @@ describe("glyphLabel", () => {
     expect(glyphLabel(bottom, "switch")).toBe("B");
     expect(glyphLabel({ device: "key", code: "KeyW" }, "keyboard")).toBe("W");
     expect(glyphLabel({ device: "key", code: "ArrowLeft" }, "keyboard")).toBe("←");
+    expect(glyphLabel({ device: "key", code: "ShiftLeft" }, "keyboard")).toBe("Left Shift");
+    expect(glyphLabel({ device: "key", code: "ControlRight" }, "keyboard")).toBe("Right Ctrl");
+    expect(glyphLabel({ device: "key", code: "Slash" }, "keyboard")).toBe("/");
     expect(glyphLabel({ device: "axis", index: 0, direction: -1 }, "xbox")).toBe("Left stick ←");
     expect(glyphLabel({ device: "button", index: 14 }, "xbox")).toBe("D-pad ←");
   });
@@ -85,7 +90,7 @@ describe("pairLabel", () => {
     expect(pairLabel(g.strafeLeft[0], g.strafeRight[0], "playstation")).toEqual(["D-pad"]);
     const k = defaultBindings().keyboard;
     expect(pairLabel(k.strafeLeft[0], k.strafeRight[0], "keyboard")).toEqual(["Q", "E"]);
-    expect(pairLabel(k.jackLeft[0], k.jackRight[0], "keyboard")).toEqual([]);
+    expect(pairLabel(k.jackLeft[0], k.jackRight[0], "keyboard")).toEqual(["←", "→"]);
   });
 });
 
@@ -100,6 +105,39 @@ describe("gamepadValue", () => {
     expect(gamepadValue(p, { device: "axis", index: 2, direction: 1 })).toBe(0);
     expect(gamepadValue(p, { device: "axis", index: 2, direction: 1, deadZone: 0.1 })).toBe(0.49);
     expect(gamepadValue(p, { device: "axis", index: 0, direction: -1 })).toBe(0);
+  });
+});
+
+describe("defaultBindings", () => {
+  it("gives every action its own key on the keyboard, and no Ctrl", () => {
+    const k = defaultBindings().keyboard;
+    const codes = ACTIONS.flatMap((a) => k[a].map((b) => (b.device === "key" ? b.code : "")));
+    for (const a of ACTIONS) expect(k[a].length, a).toBeGreaterThan(0);
+    expect(new Set(codes).size).toBe(codes.length);
+    expect(codes.some((c) => c.startsWith("Control"))).toBe(false);
+  });
+});
+
+describe("fillUnboundKeys", () => {
+  it("gives an older save's unbound actions their free default keys", () => {
+    // A save from before the car-fu keys: arrows still steer, and the car-fu actions are empty.
+    const key = (code: string) => ({ device: "key" as const, code });
+    const older = defaultBindings();
+    older.keyboard.steerLeft = [key("KeyA"), key("ArrowLeft")];
+    older.keyboard.spin = [key("KeyV")];
+    for (const a of ["shuntLeft", "jackLeft", "jackRight", "lifeSupport"] as const) {
+      older.keyboard[a] = [];
+    }
+    const filled = fillUnboundKeys(older);
+    expect(filled.keyboard.shuntLeft).toEqual([key("KeyZ")]);
+    expect(filled.keyboard.lifeSupport).toEqual([key("ShiftLeft")]);
+    // The left arrow still steers, so the left jack stays unbound; the right one is free.
+    expect(filled.keyboard.steerLeft).toEqual([key("KeyA"), key("ArrowLeft")]);
+    expect(filled.keyboard.jackLeft).toEqual([]);
+    expect(filled.keyboard.jackRight).toEqual([key("ArrowRight")]);
+    // Bound actions keep the player's keys.
+    expect(filled.keyboard.spin).toEqual([key("KeyV")]);
+    expect(filled.gamepad).toEqual(older.gamepad);
   });
 });
 

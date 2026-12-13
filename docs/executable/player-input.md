@@ -98,7 +98,23 @@ The human driver never sets the **forced slide** bit `0x80`; only the AI's arbit
 
 ## Implementation
 
-`packages/engine/src/input.ts` reads the devices. Its actions are the ones above, named in our words (`accelerate`, `brake`, `steerLeft`/`steerRight`, `strafeLeft`/`strafeRight` for the digital steer, `shuntLeft`/`shuntRight` for the original's strafe buttons, `spin`, `handBrake`, `boost`, `jackForward`/`jackBack`/`jackLeft`/`jackRight`, `jumpJack`, `lifeSupport`, plus `camera`, `reset` and `pause`). The gamepad defaults are the PS2 map on the browser's standard mapping (cross = button 0, R2 = 7, left stick X = axis 0, right stick = axes 2 and 3). Dead zones are the original's (1/4 on the left stick, 1/2 on the right, not rescaled). An action is held above a tenth of its travel (ours, see the table below).
+`packages/engine/src/input.ts` reads the devices. Its actions are the ones above, named in our words (`accelerate`, `brake`, `steerLeft`/`steerRight`, `strafeLeft`/`strafeRight` for the digital steer, `shuntLeft`/`shuntRight` for the original's strafe buttons, `spin`, `handBrake`, `boost`, `jackForward`/`jackBack`/`jackLeft`/`jackRight`, `jumpJack`, `lifeSupport`, plus `camera`, `reset` and `pause`). The gamepad defaults are the PS2 map on the browser's standard mapping (cross = button 0, R2 = 7, left stick X = axis 0, right stick = axes 2 and 3). Dead zones are the original's (1/4 on the left stick, 1/2 on the right, not rescaled).
+
+The keyboard defaults are ours (the original has no keyboard map), laid out like the pad: the left hand drives as the left stick does, and the right hand's arrows are the jack jumps, as the right stick is. Every action has a key, and none uses Ctrl (Ctrl+W, with W held, closes the browser's tab).
+
+| Keys        | Actions                                             |
+| ----------- | --------------------------------------------------- |
+| W / S       | accelerate / brake                                  |
+| A / D       | steer left / right                                  |
+| Q / E       | strafe left / right (the pad's d-pad)               |
+| Space       | boost                                               |
+| Z / X       | shunt left / right (square / circle)                |
+| F           | spin (cross)                                        |
+| Left Shift  | life support (L1)                                   |
+| Arrows      | jack jumps forward, back, left, right (right stick) |
+| Right Shift | jump jack, all four wheels (R3)                     |
+| /           | hand brake (triangle; no reader)                    |
+| C / R / Esc | camera / reset / pause                              | An action is held above a tenth of its travel (ours, see the table below). |
 
 `packages/game/src/player.ts` is `0x0042cf40`: `humanDriverInputs` maps one tick's actions to all the driver fields above, and `humanDriverControls` passes throttle, steering, strafe and boost to the handling through the same `DriverControls` the AI uses. `playerActions` turns an input frame into the actions (held or pressed, as the original tests each one), and `HumanDriver` gives each press to exactly one physics tick, since the browser polls once per frame and the simulation may take several ticks per frame. `apps/web` feeds it every tick.
 

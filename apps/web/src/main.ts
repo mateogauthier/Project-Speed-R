@@ -32,6 +32,7 @@ import {
   Jumbotron,
   NifAnimator,
   mergeBindings,
+  fillUnboundKeys,
   PostEffects,
   type GradingImage,
   type Action,
@@ -191,8 +192,10 @@ const controlsMenu = $("controls");
 const resultsMenu = $("results");
 const hud = $("hud");
 
-// Version 2: the original's action set and pad defaults (2026-12-07); older saves are dropped.
-const BINDINGS_KEY = "speed-r.bindings.v2";
+// Version 3: a default key for every action (2026-12-13). Version 2 (the original's action set
+// and pad defaults, 2026-12-07) is read once and its unbound actions filled; older are dropped.
+const BINDINGS_KEY = "speed-r.bindings.v3";
+const BINDINGS_KEY_V2 = "speed-r.bindings.v2";
 
 // --- Rendering --------------------------------------------------------------------------------
 
@@ -1112,6 +1115,13 @@ function loadBindings(): Bindings {
   try {
     const saved = localStorage.getItem(BINDINGS_KEY);
     if (saved) return mergeBindings(JSON.parse(saved));
+    const older = localStorage.getItem(BINDINGS_KEY_V2);
+    if (older) {
+      const bindings = fillUnboundKeys(mergeBindings(JSON.parse(older)));
+      localStorage.setItem(BINDINGS_KEY, JSON.stringify(bindings));
+      localStorage.removeItem(BINDINGS_KEY_V2);
+      return bindings;
+    }
   } catch {
     // Ignore unreadable saved bindings.
   }
