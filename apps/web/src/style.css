@@ -1914,33 +1914,37 @@ td button.listening {
   stroke-width: 7;
 }
 
-/* The engine speed: white, red in the band (whose ticks are red too), pulsing at the limiter. */
+/* The engine speed: a needle riding the ring, white, red in the band (whose ticks are red too). */
 .rh-redzone {
   stroke: rgb(245 28 28 / 0.45);
   stroke-width: 10;
 }
 
-.rh-rpm {
-  stroke: #fff;
-  stroke-width: 10;
-  transition:
-    stroke-dasharray 0.08s linear,
-    stroke 0.12s;
+.rh-needle {
+  transform-origin: 100px 100px;
+  transition: transform 0.08s linear;
 }
 
-.rh-speedo.redline .rh-rpm {
+.rh-needle-line {
+  stroke: #fff;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke 0.12s;
+}
+
+.rh-needle-glow {
+  stroke: rgb(255 255 255 / 0.25);
+  stroke-width: 9;
+  stroke-linecap: round;
+  transition: stroke 0.12s;
+}
+
+.rh-speedo.redline .rh-needle-line {
   stroke: var(--rh-accent);
 }
 
-.rh-speedo.limit .rh-rpm {
-  animation: rh-pulse 0.12s ease-in-out infinite alternate;
-}
-
-.rh-ring-label {
-  font: 700 8px / 1 var(--body);
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  fill: rgb(255 255 255 / 0.5) !important;
+.rh-speedo.redline .rh-needle-glow {
+  stroke: rgb(245 28 28 / 0.35);
 }
 
 .rh-boost,

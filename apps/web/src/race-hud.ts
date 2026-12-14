@@ -117,8 +117,9 @@ const SPEED_FROM = 135;
 const SPEED_TO = 405;
 /** Ticks on the ring: this many, every fifth a major one. */
 const TICKS = 30;
-/** The ring pulses at this share of the engine's top speed (the limiter). */
-const LIMIT_RATIO = 0.98;
+/** The needle: from just outside the side bars to past the ring's outer edge (radii). */
+const NEEDLE_FROM = 67;
+const NEEDLE_TO = 95;
 /** Our icons, in 0–1 boxes: a lightning bolt (boost) and a shield (health). */
 const BOLT = "M0.62 0L0.08 0.58H0.44L0.34 1L0.92 0.38H0.55Z";
 const SHIELD =
@@ -153,9 +154,7 @@ function speedoSvg(): string {
     <circle class="rh-face" cx="${C}" cy="${C}" r="97"/>
     <path class="rh-track" d="${arc(88, SPEED_FROM, SPEED_TO)}"/>
     <path class="rh-redzone" d="${arc(88, SPEED_FROM, SPEED_TO)}" pathLength="100" stroke-dasharray="0 100"/>
-    <path class="rh-rpm" d="${arc(88, SPEED_FROM, SPEED_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <g class="rh-ticks">${ticks.join("")}</g>
-    <text class="rh-ring-label" x="${C}" y="47">rpm</text>
     <path class="rh-track thin" d="${arc(62, BOOST_FROM, BOOST_TO)}"/>
     <path class="rh-boost" d="${arc(62, BOOST_FROM, BOOST_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <path class="rh-track thin" d="${arc(62, HEALTH_FROM, HEALTH_TO)}"/>
@@ -167,6 +166,10 @@ function speedoSvg(): string {
     <rect class="rh-gear-chip" x="${C - 12}" y="133" width="24" height="19" rx="4"/>
     <text class="rh-gear" x="${C}" y="147.5">N</text>
     <g class="rh-marks">${marks.join("")}</g>
+    <g class="rh-needle" style="transform: rotate(${SPEED_FROM - 270}deg)">
+      <path class="rh-needle-glow" d="M${C} ${C - NEEDLE_FROM}V${C - NEEDLE_TO}"/>
+      <path class="rh-needle-line" d="M${C} ${C - NEEDLE_FROM}V${C - NEEDLE_TO}"/>
+    </g>
   </svg>`;
 }
 
@@ -291,7 +294,7 @@ export class RaceHud {
       </div>`;
     for (const el of this.element.querySelectorAll<HTMLElement>("[data-q]"))
       this.q[el.dataset.q!] = el;
-    for (const name of ["rpm", "redzone", "boost", "health", "digits", "units", "gear"]) {
+    for (const name of ["needle", "redzone", "boost", "health", "digits", "units", "gear"]) {
       this.svg[name] = this.element.querySelector<SVGElement>(`.rh-${name}`)!;
     }
     for (let i = 0; i < STANDING_ROWS; i++) {
@@ -404,7 +407,9 @@ export class RaceHud {
     const max = v.maxRpm > 0 ? v.maxRpm : 1;
     const rpm = Math.max(0, Math.min(1, v.rpm / max));
     const red = Math.max(0, Math.min(1, v.redlineRpm / max));
-    dash(this.svg.rpm!, rpm);
+    // The needle points up when drawn (270°); the ring runs from SPEED_FROM to SPEED_TO.
+    const turn = `rotate(${(SPEED_FROM + (SPEED_TO - SPEED_FROM) * rpm - 270).toFixed(1)}deg)`;
+    if (this.svg.needle!.style.transform !== turn) this.svg.needle!.style.transform = turn;
     // The red band: a gap up to its start, then the rest of the ring.
     const zone = `0 ${(red * 100).toFixed(1)} ${((1 - red) * 100).toFixed(1)}`;
     if (this.svg.redzone!.getAttribute("stroke-dasharray") !== zone) {
@@ -413,9 +418,8 @@ export class RaceHud {
         t.classList.toggle("red", i / TICKS >= red - 1e-6);
       });
     }
-    // In the band the fill turns red; at the limiter it pulses.
+    // In the band the needle and the gear chip's outline turn red.
     this.q.speedo!.classList.toggle("redline", rpm >= red);
-    this.q.speedo!.classList.toggle("limit", rpm >= LIMIT_RATIO);
     dash(this.svg.boost!, v.boostRatio);
     this.q.speedo!.classList.toggle("boost-full", v.boostRatio >= 1);
     dash(this.svg.health!, v.healthRatio);
