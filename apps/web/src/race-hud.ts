@@ -123,17 +123,17 @@ const LIMIT_RATIO = 0.98;
 const BOLT = "M0.62 0L0.08 0.58H0.44L0.34 1L0.92 0.38H0.55Z";
 const SHIELD =
   "M0.5 0L0.94 0.16V0.46C0.94 0.73 0.75 0.91 0.5 1C0.25 0.91 0.06 0.73 0.06 0.46V0.16Z";
-/** An icon path placed in a w × h box at x, y. */
-const icon = (d: string, x: number, y: number, w: number, h: number, cls: string) =>
-  `<path class="${cls}" d="${d}" transform="translate(${x} ${y}) scale(${w} ${h})" vector-effect="non-scaling-stroke"/>`;
 /**
- * The boost (left) and health (right) arcs, inside it, filling upwards; they stop short of the
- * top, which keeps the ring's label clear.
+ * An icon path placed in a w × h box at x, y. The placement is on a group, so the path's own CSS
+ * transform (the pop) doesn't move it.
  */
-const BOOST_FROM = 165;
-const BOOST_TO = 250;
-const HEALTH_FROM = 375;
-const HEALTH_TO = 290;
+const icon = (d: string, x: number, y: number, w: number, h: number, cls: string) =>
+  `<g transform="translate(${x} ${y}) scale(${w} ${h})"><path class="${cls}" d="${d}" vector-effect="non-scaling-stroke"/></g>`;
+/** The boost (left) and health (right) arcs, inside it, centred on the sides, filling upwards. */
+const BOOST_FROM = 140;
+const BOOST_TO = 220;
+const HEALTH_FROM = 400;
+const HEALTH_TO = 320;
 
 function speedoSvg(): string {
   const ticks: string[] = [];
@@ -160,8 +160,8 @@ function speedoSvg(): string {
     <path class="rh-boost" d="${arc(62, BOOST_FROM, BOOST_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <path class="rh-track thin" d="${arc(62, HEALTH_FROM, HEALTH_TO)}"/>
     <path class="rh-health" d="${arc(62, HEALTH_FROM, HEALTH_TO)}" pathLength="100" stroke-dasharray="0 100"/>
-    ${icon(BOLT, 51, 109, 11, 15, "rh-boost-icon")}
-    ${icon(SHIELD, 138, 109, 12, 15, "rh-health-icon")}
+    ${icon(BOLT, 58, 124, 11, 15, "rh-boost-icon")}
+    ${icon(SHIELD, 131, 124, 12, 15, "rh-health-icon")}
     <text class="rh-digits" x="${C}" y="104">000</text>
     <text class="rh-units" x="${C}" y="122">km/h</text>
     <rect class="rh-gear-chip" x="${C - 12}" y="133" width="24" height="19" rx="4"/>
