@@ -93,6 +93,7 @@ const OUR_TEXT = {
     off: "Off",
     filterFull: "Full",
     filterPs2: "PS2",
+    filterWii: "Wii",
     reloadNote: "Without the screen filter, antialiasing changes apply after a reload.",
     github: "GitHub",
     issues: "Report an issue",
@@ -195,6 +196,7 @@ const OUR_TEXT = {
     off: "No",
     filterFull: "Completo",
     filterPs2: "PS2",
+    filterWii: "Wii",
     reloadNote: "Sin el filtro de pantalla, los cambios de antialiasing se aplican al recargar.",
     github: "GitHub",
     issues: "Reportar un problema",
@@ -1037,6 +1039,7 @@ export function graphicsScreen(
   const filterNames: Record<ScreenFilter, string> = {
     full: ours.filterFull,
     ps2: ours.filterPs2,
+    wii: ours.filterWii,
     off: ours.off,
   };
   const setting = <T>(label: string, all: readonly T[], value: T, name: (v: T) => string) => {

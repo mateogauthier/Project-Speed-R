@@ -14,12 +14,36 @@
  * each frame (`setCarEffects`); the filter lowers the glow's share by the boost effect and mixes
  * the zone's emblem into it.
  *
+ * The Wii's filter (`mode: "wii"`, `0x80110400`, `0x80110908`, `0x80111bc8` in the Wii executable)
+ * grades the whole picture instead of the glow: the palette (its rows blended one over another,
+ * without brightness or contrast) is laid over the finished view by a mask that is 1 on the
+ * scenery and lower on the road and the player's car, then the brightness, contrast and midpoint
+ * are applied by the same mask. The road and the car are found by their layers
+ * (`POST_MASK_ROAD_LAYER`, `POST_MASK_CAR_LAYER`).
+ *
  * Not done: the pre-capture (a copy taken at an earlier render layer, `0x0050b660`), the car's
  * extra warm tint (`0x004f84d0`) and the light-ray overlay (`0x0050aed0`).
  */
 
 import * as THREE from "three";
 import type { PostColour, PostSettings } from "@speed-r/formats";
+
+/** Which filter: the PS2's (the grade tints the glow) or the Wii's (the grade covers the view). */
+export type PostMode = "ps2" | "wii";
+
+/**
+ * The layers that mark the road and the player's car for the Wii's mask. Objects stay on layer 0
+ * as well, for the view itself.
+ */
+export const POST_MASK_ROAD_LAYER = 1;
+export const POST_MASK_CAR_LAYER = 2;
+
+/** The mask fades when both are 0 (`0x004e3560` on the PS2, `0x80167220` on the Wii). */
+const TRACK_MASK_FADE = 0.4;
+const VEHICLE_MASK_FADE = 0.15;
+
+/** Ours: the mask buffer is half the view each way (the original's copy size isn't read). */
+const MASK_SCALE = 2;
 
 /** The buffers' sizes (`0x0050bc30`): the shrunk view, the glow, and the trails. */
 const VIEW_SIZE = 128;
@@ -145,6 +169,27 @@ export function gradingPalette(
 }
 
 /**
+ * The Wii's palette (`0x80111bc8`): the rows are drawn one after another into the palette, the
+ * first as it is and each next one blended over what is there by its weight. Brightness, contrast
+ * and midpoint aren't applied here (the Wii applies them to the picture). RGB 0–255, cut down.
+ */
+export function wiiGradingPalette(image: GradingImage, rows: readonly GradingRow[]): Uint8Array {
+  const out = new Uint8Array(256 * 4);
+  for (let i = 0; i < 256; i++) {
+    const p = [0, 0, 0];
+    rows.forEach(({ row, weight }, n) => {
+      if (row < 0 || row >= image.height || i >= image.width) return;
+      const at = (row * image.width + i) * 4;
+      const w = n === 0 ? 1 : clamp(weight, 0, 1);
+      for (let k = 0; k < 3; k++) p[k] = p[k]! + (image.data[at + k]! - p[k]!) * w;
+    });
+    for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.trunc(clamp(p[k]!, 0, 255));
+    out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+/**
  * One frame's car effects (`0x004e3560`, `0x004e38f0`, `0x0050a020`): the track's settings with
  * the effects added, the palette's rows, the boost effect (0 to 1) and the emblem's strength.
  */
@@ -173,6 +218,9 @@ export interface PostPlan {
   /** Blend the view with itself moved by `blurSize` PS2 pixels, with this strength (0 when off). */
   blurAlpha: number;
   blurSize: number;
+  /** The Wii's mask: what the road and the player's car keep of the grade's strength. */
+  trackMaskFade: number;
+  vehicleMaskFade: number;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
@@ -200,6 +248,17 @@ export function postPlan(s: PostSettings): PostPlan {
     persistenceAlpha: clamp(s.persistenceAlpha, 0, 1),
     blurAlpha: blurAlpha > 0.01 ? blurAlpha : 0,
     blurSize: clamp(s.blurSize, -16, 16),
+    ...maskFades(s),
+  };
+}
+
+function maskFades(s: PostSettings): { trackMaskFade: number; vehicleMaskFade: number } {
+  if (s.trackMaskFade === 0 && s.vehicleMaskFade === 0) {
+    return { trackMaskFade: TRACK_MASK_FADE, vehicleMaskFade: VEHICLE_MASK_FADE };
+  }
+  return {
+    trackMaskFade: clamp(s.trackMaskFade, 0, 1),
+    vehicleMaskFade: clamp(s.vehicleMaskFade, 0, 1),
   };
 }
 
@@ -340,6 +399,14 @@ const SUM_FRAGMENT = /* glsl */ `
   }
 `;
 
+/** A white quad of this strength over the mask (`0x80110908`). */
+const MASK_FADE_FRAGMENT = /* glsl */ `
+  uniform float fade;
+  void main() {
+    gl_FragColor = vec4(1.0, 1.0, 1.0, fade);
+  }
+`;
+
 /** The view with the sum added, then the blur, written to the canvas as screen values. */
 const FINAL_FRAGMENT = /* glsl */ `
   uniform sampler2D scene;
@@ -349,6 +416,13 @@ const FINAL_FRAGMENT = /* glsl */ `
   uniform vec2 blurOffset;
   uniform bool useSmooth;
   uniform vec2 sumSize;
+  uniform bool wii;
+  uniform sampler2D palette;
+  uniform sampler2D mask;
+  uniform float gradientAlpha;
+  uniform vec3 brightness;
+  uniform vec3 contrast;
+  uniform vec3 midpoint;
   varying vec2 vUv;
   ${ENCODE}
   // Ours: a cubic B-spline enlargement in four filtered taps, for the sharp sizes.
@@ -376,6 +450,16 @@ const FINAL_FRAGMENT = /* glsl */ `
   void main() {
     vec3 c = view(vUv);
     if (blurAlpha > 0.0) c = mix(c, view(vUv + blurOffset), blurAlpha);
+    if (wii) {
+      // The Wii's grade: the screen's green picks the palette entry, laid over by the mask, then
+      // brightness, contrast and midpoint (0-1 units) by the same mask.
+      float m = texture2D(mask, vUv).g;
+      float index = floor(c.g * 255.0 + 0.5);
+      vec3 tint = texture2D(palette, vec2((index + 0.5) / 256.0, 0.5)).rgb;
+      c = mix(c, tint, gradientAlpha * m);
+      vec3 graded = contrast * (min(brightness, vec3(1.0)) * c + max(brightness - 1.0, vec3(0.0)) - midpoint) + midpoint;
+      c = mix(c, clamp(graded, 0.0, 1.0), m);
+    }
     gl_FragColor = vec4(c, 1.0);
   }
 `;
@@ -395,6 +479,8 @@ function target(size: number): THREE.WebGLRenderTarget {
  */
 export class PostEffects {
   exact = false;
+  /** Which filter; set before `configure`. */
+  mode: PostMode = "ps2";
   /** The zone's emblem (`pyros`); without it the emblem isn't drawn. */
   emblem: THREE.Texture | null = null;
   private plan: PostPlan | null = null;
@@ -419,10 +505,21 @@ export class PostEffects {
   private readonly quadScene = new THREE.Scene();
   private readonly quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly materials: Record<
-    "view" | "glow" | "blur" | "trails" | "sum" | "final",
+    "view" | "glow" | "blur" | "trails" | "sum" | "maskFade" | "final",
     THREE.ShaderMaterial
   >;
   private readonly size = new THREE.Vector2();
+  /** The Wii's mask, its black material and its fade quad. */
+  private readonly mask = new THREE.WebGLRenderTarget(1, 1, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
+  private readonly maskBlack = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  private readonly clearColour = new THREE.Color();
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     this.scene = new THREE.WebGLRenderTarget(1, 1, {
@@ -476,6 +573,15 @@ export class PostEffects {
         emblemWidth: { value: 1 },
         emblemSrgb: { value: false },
       }),
+      maskFade: new THREE.ShaderMaterial({
+        vertexShader: FULLSCREEN_VERTEX,
+        fragmentShader: MASK_FADE_FRAGMENT,
+        uniforms: { fade: { value: 0 } },
+        transparent: true,
+        blending: THREE.NormalBlending,
+        depthTest: false,
+        depthWrite: false,
+      }),
       final: material(FINAL_FRAGMENT, {
         scene: { value: this.scene.texture },
         sum: { value: this.sum.texture },
@@ -484,6 +590,13 @@ export class PostEffects {
         blurOffset: { value: new THREE.Vector2() },
         useSmooth: { value: false },
         sumSize: { value: new THREE.Vector2(VIEW_SIZE, VIEW_SIZE) },
+        wii: { value: false },
+        palette: { value: this.palette },
+        mask: { value: this.mask.texture },
+        gradientAlpha: { value: 0 },
+        brightness: { value: new THREE.Vector3(1, 1, 1) },
+        contrast: { value: new THREE.Vector3(1, 1, 1) },
+        midpoint: { value: new THREE.Vector3(0.5, 0.5, 0.5) },
       }),
     };
     const triangle = new THREE.BufferGeometry();
@@ -534,12 +647,21 @@ export class PostEffects {
     const grading = this.grading;
     if (plan.grading && grading) {
       const { brightness, contrast, midpoint } = settings;
-      const key = JSON.stringify([rows, brightness, contrast, midpoint]);
+      const wii = this.mode === "wii";
+      const key = JSON.stringify(wii ? [rows] : [rows, brightness, contrast, midpoint]);
       if (key !== this.paletteKey) {
         this.paletteKey = key;
-        this.palette.image.data!.set(gradingPalette(grading, rows, brightness, contrast, midpoint));
+        this.palette.image.data!.set(
+          wii
+            ? wiiGradingPalette(grading, rows)
+            : gradingPalette(grading, rows, brightness, contrast, midpoint),
+        );
         this.palette.needsUpdate = true;
       }
+      const final = this.materials.final.uniforms;
+      final.brightness!.value.fromArray(brightness);
+      final.contrast!.value.fromArray(contrast);
+      final.midpoint!.value.fromArray(midpoint);
     } else {
       // Ours: no texture, no tint (the original would tint towards black).
       plan.grading = false;
@@ -580,11 +702,15 @@ export class PostEffects {
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera);
+    const wii = this.mode === "wii" && plan.grading;
+    if (wii) this.renderMask(scene, camera, plan);
 
     if (plan.glow) {
       materials.view.uniforms.footprint!.value.set(1 / sizes.view.width, 1 / sizes.view.height);
       this.pass(materials.view, this.view);
-      materials.glow.uniforms.gradientAlpha!.value = plan.grading ? plan.gradientAlpha : 0;
+      // The Wii's glow isn't tinted; its grade is laid over the whole view below.
+      materials.glow.uniforms.gradientAlpha!.value =
+        plan.grading && this.mode !== "wii" ? plan.gradientAlpha : 0;
       materials.glow.uniforms.burnIn!.value = plan.burnIn;
       materials.glow.uniforms.keep!.value = 1 - plan.blackPoint;
       this.pass(materials.glow, this.glow);
@@ -627,11 +753,51 @@ export class PostEffects {
     final.sumAlpha!.value = lit ? 1 - SUM_PER_BOOST * this.boost : 0;
     final.blurAlpha!.value = plan.blurAlpha;
     final.useSmooth!.value = sizes.smooth;
+    final.wii!.value = wii;
+    final.gradientAlpha!.value = plan.gradientAlpha;
     final.sumSize!.value.set(sizes.view.width, sizes.view.height);
     // PS2 pixels, from the top left; our UVs run from the bottom.
     const pixels = (plan.blurSize * this.size.y) / PS2_SCREEN_HEIGHT;
     final.blurOffset!.value.set(pixels / this.size.x, -pixels / this.size.y);
     this.pass(materials.final, previous);
+  }
+
+  /**
+   * The Wii's mask (`0x80110908`): cleared to white, the road drawn black, a white quad of the
+   * track's fade, the player's car drawn black (hidden by the road where the road is nearer), a
+   * white quad of the car's fade. Ours: the whole road, not only the pieces within 500 of the car.
+   */
+  private renderMask(scene: THREE.Scene, camera: THREE.Camera, plan: PostPlan): void {
+    const { renderer, mask } = this;
+    const width = Math.max(1, Math.round(this.size.x / MASK_SCALE));
+    const height = Math.max(1, Math.round(this.size.y / MASK_SCALE));
+    if (mask.width !== width || mask.height !== height) mask.setSize(width, height);
+    const background = scene.background;
+    const override = scene.overrideMaterial;
+    const layers = camera.layers.mask;
+    const autoClear = renderer.autoClear;
+    renderer.getClearColor(this.clearColour);
+    const clearAlpha = renderer.getClearAlpha();
+    scene.background = null;
+    scene.overrideMaterial = this.maskBlack;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(mask);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.clear(true, true, false);
+    const fade = this.materials.maskFade;
+    camera.layers.set(POST_MASK_ROAD_LAYER);
+    renderer.render(scene, camera);
+    fade.uniforms.fade!.value = plan.trackMaskFade;
+    this.pass(fade, mask);
+    camera.layers.set(POST_MASK_CAR_LAYER);
+    renderer.render(scene, camera);
+    fade.uniforms.fade!.value = plan.vehicleMaskFade;
+    this.pass(fade, mask);
+    camera.layers.mask = layers;
+    scene.background = background;
+    scene.overrideMaterial = override;
+    renderer.setClearColor(this.clearColour, clearAlpha);
+    renderer.autoClear = autoClear;
   }
 
   /** Gives the buffers their sizes; the trails start again from black when theirs change. */
@@ -657,7 +823,16 @@ export class PostEffects {
   }
 
   dispose(): void {
-    for (const t of [this.scene, this.view, this.glow, this.glowBlur, this.sum, ...this.trails]) {
+    this.maskBlack.dispose();
+    for (const t of [
+      this.scene,
+      this.view,
+      this.glow,
+      this.glowBlur,
+      this.sum,
+      this.mask,
+      ...this.trails,
+    ]) {
       t.dispose();
     }
     this.palette.dispose();

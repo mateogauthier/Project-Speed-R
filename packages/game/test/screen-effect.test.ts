@@ -123,4 +123,21 @@ describe("CarScreenEffect", () => {
     expect(e.emblem(peak)).toBeCloseTo(e.boost * 0.15, 6);
     expect(new CarScreenEffect().emblem(peak)).toBe(0);
   });
+
+  it("has the Wii's rise, rows and additions, without trails, emblem or the glow's share", () => {
+    const e = new CarScreenEffect(sequence(0.5), "wii");
+    e.update(STEP, { ...still, boostLevel: 1 });
+    expect(e.rise).toBeCloseTo(0.4 - 2 * STEP, 6);
+    run(e, { ...still, boostLevel: 4, zones: 5 }, 4);
+    // Entering the zone flashes at 0.6.
+    expect(e.zoneFlash).toBeLessThan(0.6);
+    expect(e.rows(5).map((r) => r.row)).toEqual([5, 1]);
+    expect(e.rows(5)[1]!.weight).toBeCloseTo(e.boost, 6);
+    const s = e.apply(DEFAULT_POST_SETTINGS, true);
+    expect(s.persistenceAlpha).toBe(DEFAULT_POST_SETTINGS.persistenceAlpha);
+    expect(s.bloomAlpha).toBeCloseTo(DEFAULT_POST_SETTINGS.bloomAlpha + 0.15 * e.boost, 6);
+    expect(s.blurSize).toBeCloseTo(DEFAULT_POST_SETTINGS.blurSize + 1.5 * e.boost + 4 * e.rise, 6);
+    expect(e.emblem(1)).toBe(0);
+    expect(e.filterBoost).toBe(0);
+  });
 });

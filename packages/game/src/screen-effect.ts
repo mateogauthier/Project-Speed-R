@@ -10,6 +10,12 @@
  * 9 otherwise), raises the tint, the glow and the trails, and blurs the view. The filter itself
  * (engine `PostEffects`) draws the zone's emblem and lowers the glow's share from the same numbers.
  *
+ * The Wii's version (`platform: "wii"`, read from the Wii executable: `0x80166208`, `0x80167220`)
+ * differs in its numbers and rows: a rise of 0.4 to 1 by level, no random rows (its grading
+ * texture's row 1 is the boost's, blended over the track's row by the boost effect), no trails or
+ * emblem, a smaller blur and glow; the filter blends the rows one over another (engine
+ * `PostEffects`, `wii`).
+ *
  * Not done: the tunnel's effects (`+0x64`…`+0x6c`, brightness and contrast), the impact flash
  * (`+0x4`…`+0x24`), the light rays (`+0x70`, `+0xbc`…`+0x13c`), the extra warm tint
  * (`0x004f84d0`), and the pre-capture's share (ours has no pre-capture).
@@ -38,18 +44,69 @@ export interface ScreenEffectInput {
   zones: number;
 }
 
+/** Which version of the effect: the PS2's (default) or the Wii's. */
+export type ScreenEffectPlatform = "ps2" | "wii";
+
+/** The numbers that differ between the PS2 and the Wii. */
+interface PlatformNumbers {
+  /** The rise a new level starts with, by level 1 to 4. */
+  rise: readonly number[];
+  /** How fast the rise fades, a second. */
+  riseFade: number;
+  /** The zone flash: its start, its fades (a second) on entering and leaving, its brightness cap. */
+  zoneFlash: number;
+  zoneInFade: number;
+  zoneOutFade: number;
+  liftMax: number;
+  /** What the effects add to the blur's offset (by rise, by boost) and its strength's cap. */
+  blurSizePerRise: number;
+  blurSizePerBoost: number;
+  blurAlphaMax: number;
+  bloomPerBoost: number;
+  /** The boost also raises the trails, brings in the zone's random rows and the emblem. */
+  trails: boolean;
+}
+
+/** The PS2's (`0x004e38f0`, `0x004e3560`; level 1's rise is `0x005ebf40`). */
+const PS2: PlatformNumbers = {
+  rise: [0.7, 1, 1, 1],
+  riseFade: 4,
+  zoneFlash: 1,
+  zoneInFade: 0.8,
+  zoneOutFade: 3,
+  liftMax: 1,
+  blurSizePerRise: 3,
+  blurSizePerBoost: 8,
+  blurAlphaMax: 0.75,
+  bloomPerBoost: 0.45,
+  trails: true,
+};
+
+/** The Wii's (`0x80166208`, `0x80167220`; small-data constants read from the Wii executable). */
+const WII: PlatformNumbers = {
+  rise: [0.4, 0.6, 0.8, 1],
+  riseFade: 2,
+  zoneFlash: 0.6,
+  zoneInFade: 0.8,
+  zoneOutFade: 1.5,
+  liftMax: 0.3,
+  blurSizePerRise: 4,
+  blurSizePerBoost: 1.5,
+  blurAlphaMax: 0.65,
+  bloomPerBoost: 0.15,
+  trails: false,
+};
+
+/** The Wii's rows after the track's: 1 by the boost effect, 2 by the rise, 3 by the jump. */
+const WII_BOOST_ROW = 1;
+const WII_RISE_ROW = 2;
+const WII_JUMP_ROW = 3;
+
 /** The boost effect each level aims for (`0x004e38f0`; level 1 is `0x005ebe3c`). */
 const BOOST_TARGETS = [0, 0.1, 0.25, 0.5, 1];
-/** The rise effect a new level starts with: 0.7 for level 1 (`0x005ebf40`), 1 above. */
-const RISE_LEVEL_1 = 0.7;
 /** How fast the boost effect eases up and down, a share of the gap a second (`0x005ec028`, `0x005ec024`). */
 const BOOST_UP = 1.8;
 const BOOST_DOWN = 0.3;
-/** How fast the rise effect fades, a second. */
-const RISE_FADE = 4;
-/** The flash on entering the zone fades over 1/0.8 s (`0x005ebf60`), on leaving over 1/3 s. */
-const ZONE_IN_FADE = 0.8;
-const ZONE_OUT_FADE = 3;
 /** The speed effect: twice the share of the top speed, eased up at 2 and down at 4 a second. */
 const SPEED_UP = 2;
 const SPEED_DOWN = 4;
@@ -69,13 +126,9 @@ const BOOST_ROW = 9;
 /** What `0x004e3560` adds, per effect (`gp` constants read from the executable). */
 const TINT_PER_BOOST = 0.75;
 const TINT_PER_JUMP = 0.6;
-const BLUR_SIZE_PER_RISE = 3;
-const BLUR_SIZE_PER_BOOST = 8;
 /** The speed effect blurs above this (`0x005ebf60`). */
 const BLUR_SPEED_FROM = 0.8;
-const BLUR_ALPHA_MAX = 0.75;
 const BLACK_POINT_PER_BOOST = -0.25;
-const BLOOM_PER_BOOST = 0.45;
 const TRAILS_FADE_PER_BOOST = -0.02;
 const TRAILS_GATHER_PER_BOOST = 0.3;
 const TRAILS_PER_BOOST = 0.5;
@@ -122,7 +175,13 @@ export class CarScreenEffect {
   inZone = false;
   zones = 0;
 
-  constructor(private readonly random: () => number = Math.random) {
+  private readonly numbers: PlatformNumbers;
+
+  constructor(
+    private readonly random: () => number = Math.random,
+    readonly platform: ScreenEffectPlatform = "ps2",
+  ) {
+    this.numbers = platform === "wii" ? WII : PS2;
     this.phases = [random(), random()];
     this.zoneRows = [this.pickRow(), this.pickRow()];
   }
@@ -138,15 +197,15 @@ export class CarScreenEffect {
       this.boostTarget = 0;
     } else if (level > before) {
       this.boostTarget = BOOST_TARGETS[Math.min(level, 4)]!;
-      this.rise = level === 1 ? RISE_LEVEL_1 : 1;
+      this.rise = this.numbers.rise[Math.min(level, 4) - 1]!;
     }
     if (level !== before) {
-      if (this.inZone) this.startZoneFlash(ZONE_IN_FADE);
-      else if (before === 4) this.startZoneFlash(ZONE_OUT_FADE);
+      if (this.inZone) this.startZoneFlash(this.numbers.zoneInFade);
+      else if (before === 4) this.startZoneFlash(this.numbers.zoneOutFade);
     }
     if (this.zoneFlashOn) this.zoneFlash = Math.max(0, this.zoneFlash - this.zoneFlashFade * dt);
     this.boost = clamp(ease(this.boost, this.boostTarget, dt, BOOST_UP, BOOST_DOWN), 0, 1);
-    this.rise = clamp(this.rise - RISE_FADE * dt, 0, 1);
+    this.rise = clamp(this.rise - this.numbers.riseFade * dt, 0, 1);
     const speed = clamp((input.speed * 2) / input.maxSpeed, 0, 1);
     this.speed = ease(this.speed, Number.isFinite(speed) ? speed : 0, dt, SPEED_UP, SPEED_DOWN);
     this.jump = ease(this.jump, input.jumping ? JUMP_TARGET : 0, dt, JUMP_UP, JUMP_DOWN);
@@ -168,6 +227,15 @@ export class CarScreenEffect {
    */
   rows(gradientRow: number): ScreenEffectRow[] {
     const b = this.boost;
+    if (this.platform === "wii") {
+      // Blended one over another in this order by the filter (`0x80111bc8`).
+      return [
+        { row: gradientRow, weight: 1 },
+        { row: WII_BOOST_ROW, weight: b },
+        { row: WII_RISE_ROW, weight: this.rise },
+        { row: WII_JUMP_ROW, weight: this.jump },
+      ].filter((r, i) => i === 0 || r.weight !== 0);
+    }
     const rows: ScreenEffectRow[] = [
       { row: gradientRow, weight: this.inZone ? 1 - b : 1 },
       { row: 1, weight: this.rise },
@@ -190,7 +258,9 @@ export class CarScreenEffect {
   apply(s: PostSettings, grading: boolean): PostSettings {
     const b = this.boost;
     const rise = this.rise;
-    const lift = Math.min(this.zoneFlash, 1);
+    const n = this.numbers;
+    const lift = Math.min(this.zoneFlash, n.liftMax);
+    const trails = n.trails ? 1 : 0;
     const blurAlpha = s.blurAlpha + rise + b + Math.max(this.speed - BLUR_SPEED_FROM, 0);
     return {
       ...s,
@@ -204,14 +274,20 @@ export class CarScreenEffect {
         s.brightness[2] + lift,
         s.brightness[3] + 1,
       ],
-      blurSize: s.blurSize + BLUR_SIZE_PER_RISE * rise + BLUR_SIZE_PER_BOOST * b,
-      blurAlpha: clamp(blurAlpha, 0, BLUR_ALPHA_MAX),
+      blurSize: s.blurSize + n.blurSizePerRise * rise + n.blurSizePerBoost * b,
+      blurAlpha: clamp(blurAlpha, 0, n.blurAlphaMax),
       bloomBlackPoint: s.bloomBlackPoint + BLACK_POINT_PER_BOOST * b,
-      bloomAlpha: s.bloomAlpha + BLOOM_PER_BOOST * b,
-      persistenceBlackPoint: s.persistenceBlackPoint + TRAILS_FADE_PER_BOOST * b,
-      persistenceAccumulate: s.persistenceAccumulate + TRAILS_GATHER_PER_BOOST * b + rise,
-      persistenceAlpha: s.persistenceAlpha + TRAILS_PER_BOOST * b + rise,
+      bloomAlpha: s.bloomAlpha + n.bloomPerBoost * b,
+      persistenceBlackPoint: s.persistenceBlackPoint + trails * TRAILS_FADE_PER_BOOST * b,
+      persistenceAccumulate:
+        s.persistenceAccumulate + trails * (TRAILS_GATHER_PER_BOOST * b + rise),
+      persistenceAlpha: s.persistenceAlpha + trails * (TRAILS_PER_BOOST * b + rise),
     };
+  }
+
+  /** The boost effect as the filter uses it to lower the glow's share (the Wii's doesn't). */
+  get filterBoost(): number {
+    return this.numbers.trails ? this.boost : 0;
   }
 
   /**
@@ -219,7 +295,7 @@ export class CarScreenEffect {
    * 0.15 × the boost effect × min(zones, 5) / 5 × (sin(2 · clock) + 1) / 2; 0 under 0.01.
    */
   emblem(clock: number): number {
-    if (!(this.boost > EMBLEM_FROM_BOOST)) return 0;
+    if (!this.numbers.trails || !(this.boost > EMBLEM_FROM_BOOST)) return 0;
     const zones = Math.min(this.zones, EMBLEM_ZONES) / EMBLEM_ZONES;
     const pulse = (Math.sin(EMBLEM_PULSE_RATE * clock) + 1) / 2;
     const strength = this.boost * EMBLEM_STRENGTH * zones * pulse;
@@ -227,7 +303,7 @@ export class CarScreenEffect {
   }
 
   private startZoneFlash(fade: number): void {
-    this.zoneFlash = 1;
+    this.zoneFlash = this.numbers.zoneFlash;
     this.zoneFlashOn = true;
     this.zoneFlashFade = fade;
   }

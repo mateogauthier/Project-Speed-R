@@ -9,6 +9,7 @@ import {
   gradingPalette,
   postPlan,
   postSizes,
+  wiiGradingPalette,
   type GradingImage,
 } from "../src/index.ts";
 
@@ -66,6 +67,28 @@ describe("gradingPalette", () => {
     ];
     const p = gradingPalette(image(), rows, ONE, ONE, [0, 0, 0, 1]);
     expect([...p.slice(100 * 4, 100 * 4 + 3)]).toEqual([150, 100, 50]);
+  });
+});
+
+describe("wiiGradingPalette", () => {
+  it("starts from the first row and blends each next one over it by its weight", () => {
+    const p = wiiGradingPalette(image(), [
+      { row: 0, weight: 0.3 },
+      { row: 1, weight: 0.5 },
+    ]);
+    // The first row's weight doesn't count; the orange row is laid half over the grey.
+    expect([...p.slice(100 * 4, 100 * 4 + 4)]).toEqual([150, 100, 50, 255]);
+    expect([...wiiGradingPalette(image(), [{ row: 0, weight: 0 }]).slice(40, 44)]).toEqual([
+      10, 10, 10, 255,
+    ]);
+  });
+
+  it("ignores brightness and contrast, and rows outside the texture", () => {
+    const p = wiiGradingPalette(image(), [
+      { row: 0, weight: 1 },
+      { row: 9, weight: 1 },
+    ]);
+    expect([...p.slice(200 * 4, 200 * 4 + 3)]).toEqual([200, 200, 200]);
   });
 });
 
@@ -156,5 +179,14 @@ describe("glowBlurSigma", () => {
       const total = Math.hypot(glowBlurSigma(scale), 0.41, 0.577 / 2) / (64 * scale);
       expect(total).toBeCloseTo(Math.hypot(0.41, 0.205) / 64, 4);
     }
+  });
+});
+
+describe("postPlan's mask fades", () => {
+  it("are 0.4 and 0.15 when both are 0, else the settings' own", () => {
+    const plan = postPlan(DEFAULT_POST_SETTINGS);
+    expect([plan.trackMaskFade, plan.vehicleMaskFade]).toEqual([0.4, 0.15]);
+    const own = postPlan({ ...DEFAULT_POST_SETTINGS, trackMaskFade: 0.7, vehicleMaskFade: 0 });
+    expect([own.trackMaskFade, own.vehicleMaskFade]).toEqual([0.7, 0]);
   });
 });

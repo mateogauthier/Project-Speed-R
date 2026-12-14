@@ -34,6 +34,8 @@ import {
   mergeBindings,
   fillUnboundKeys,
   PostEffects,
+  POST_MASK_CAR_LAYER,
+  POST_MASK_ROAD_LAYER,
   type GradingImage,
   type Action,
   type AssetSource,
@@ -227,15 +229,30 @@ post.samples = Math.min(graphics.samples, renderer.capabilities.maxSamples);
 const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 const maxSamples = renderer.capabilities.maxSamples;
 
-/** The track's screen filter, from the options; the `nopost` and `ps2post` flags win. */
+/** The track's screen filter, from the options; the `nopost`, `ps2post` and `wiipost` flags win. */
 function screenFilter(): Graphics["filter"] {
-  return noPost ? "off" : ps2Post ? "ps2" : graphics.filter;
+  return noPost ? "off" : ps2Post ? "ps2" : wiiPost ? "wii" : graphics.filter;
+}
+
+/**
+ * The filter's settings and grading for the options: the Wii's (extracted from the Wii data, in
+ * the track's `wii/`) for the Wii filter, else the PS2's (also when the Wii's are missing).
+ */
+function activePost(s: Session): [PostSettings | null, GradingImage | null] {
+  return screenFilter() === "wii" && s.wiiPost[0] ? s.wiiPost : s.post;
 }
 
 function configurePost(): void {
   const filter = screenFilter();
   post.exact = filter === "ps2";
-  post.configure(filter === "off" ? null : (session?.post[0] ?? null), session?.post[1] ?? null);
+  const wii = filter === "wii" && session?.wiiPost[0] != null;
+  post.mode = wii ? "wii" : "ps2";
+  // The car's effects differ by platform too; a switch starts them again.
+  if (session && session.screen.platform !== post.mode) {
+    session.screen = new CarScreenEffect(Math.random, post.mode);
+  }
+  const [settings, grading] = session ? activePost(session) : [null, null];
+  post.configure(filter === "off" ? null : settings, grading);
 }
 
 /** Applies changed graphics options at once and saves them. */
@@ -318,6 +335,7 @@ async function assetTexture(path: string): Promise<THREE.Texture | undefined> {
   }
 }
 
+/** A track's screen filter: its `post_settings.xml` and `grading.png` in `dir`, null if missing. */
 async function trackPost(dir: string): Promise<[PostSettings | null, GradingImage | null]> {
   const settings = await text(`${dir}/post_settings.xml`)
     .then(parsePostSettings)
@@ -524,6 +542,8 @@ interface Session {
   setup: Setup;
   /** The track's screen-filter settings and grading, kept for the graphics options. */
   post: [PostSettings | null, GradingImage | null];
+  /** The same from the Wii data, for the Wii filter (nulls without the Wii data). */
+  wiiPost: [PostSettings | null, GradingImage | null];
   /** The race's results were shown (once: the placings, then the end menu, stay as left). */
   resultsShown?: boolean;
   /** The player's speed lines (car-effects.ts). */
@@ -592,6 +612,7 @@ let paused = false;
 let demo = false;
 let noPost = false;
 let ps2Post = false;
+let wiiPost = false;
 /**
  * `#…&telemetry`: logs every step that kicks the player's car along the track's up by more than
  * `KICK_SPEED`, with where the kick came from, to the console and `window.speedrKicks`; and
@@ -656,7 +677,7 @@ function writeHash(setup: Setup, go: boolean): void {
     opp: String(setup.opponents),
     seed: String(setup.seed),
   });
-  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}${ps2Post ? "&ps2post" : ""}${telemetry ? "&telemetry" : ""}`;
+  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}${ps2Post ? "&ps2post" : ""}${wiiPost ? "&wiipost" : ""}${telemetry ? "&telemetry" : ""}`;
   history.replaceState(null, "", `#${p}${flags}`);
 }
 
@@ -677,6 +698,7 @@ function applyHash(): boolean {
   demo = p.has("demo");
   noPost = p.has("nopost");
   ps2Post = p.has("ps2post");
+  wiiPost = p.has("wiipost");
   telemetry = p.has("telemetry");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
@@ -750,6 +772,7 @@ async function start(setup: Setup): Promise<void> {
       aiText,
       rivals,
       [postSettings, grading],
+      wiiPost,
     ] = await Promise.all([
       counted(loadRapier()),
       counted(json<TrackLayout>(`${dir}/layout.json`)),
@@ -784,6 +807,7 @@ async function start(setup: Setup): Promise<void> {
         ),
       ),
       counted(trackPost(dir)),
+      counted(trackPost(`${dir}/wii`)),
     ]);
 
     loading.say(ourText().buildingTrack);
@@ -794,7 +818,10 @@ async function start(setup: Setup): Promise<void> {
     const hidden = new URLSearchParams(location.hash.slice(1)).get("hide")?.split(",") ?? [];
     if (hidden.length) env.traverse((o) => void (hidden.includes(o.name) && (o.visible = false)));
     world.add(road, env);
-    if (profiles) world.add(await trackCaps(dir, layout, setup.layout, profiles));
+    const caps = profiles ? await trackCaps(dir, layout, setup.layout, profiles) : null;
+    if (caps) world.add(caps);
+    // The road and its caps for the Wii filter's mask.
+    for (const part of [road, caps]) part?.traverse((o) => o.layers.enable(POST_MASK_ROAD_LAYER));
     scene.add(world);
     world.updateMatrixWorld(true);
     const roadMeshes: CollisionMesh[] = meshesFromScene(road);
@@ -862,6 +889,7 @@ async function start(setup: Setup): Promise<void> {
     const vehicle = raceSim.vehicles[0]!;
     // The original draws the model at the car's `magical_scale`.
     carModel.scale.setScalar(vehicle.modelScale);
+    carModel.traverse((o) => o.layers.enable(POST_MASK_CAR_LAYER));
     scene.add(carModel);
     const carList: Car[] = [
       {
@@ -986,6 +1014,7 @@ async function start(setup: Setup): Promise<void> {
     session = {
       setup,
       post: [postSettings, grading],
+      wiiPost,
       speedLines,
       notes: { finalLap: 0, best: 0, wins: 0, finished: false },
       raceSim,
@@ -1549,13 +1578,13 @@ function frameUpdate(now: number): void {
       updateRaceHud(race);
     }
   }
-  if (session?.post[0] && post.enabled) {
-    const [settings, grading] = session.post;
+  const [settings, grading] = session ? activePost(session) : [null, null];
+  if (session && settings && post.enabled) {
     const screen = session.screen;
     post.setCarEffects({
       settings: screen.apply(settings, grading !== null),
       rows: screen.rows(settings.gradientRow),
-      boost: screen.boost,
+      boost: screen.filterBoost,
       emblem: screen.emblem(session.tick * STEP),
     });
   }

@@ -4,6 +4,7 @@
 import {
   decodePhysics,
   encodePng,
+  decodeImageFile,
   decodeTrackLayout,
   decodeMenuDef,
   decodeStringTable,
@@ -236,6 +237,16 @@ export async function extractPs2(
             : "other";
       await options.write(relative, data);
       manifest.entries.push({ path: relative, source: entry.path, kind, bytes: data.byteLength });
+      if (options.wii && TRACK_POST_SETTINGS.test(relative)) {
+        for (const out of await wiiScreenFilter(options.wii, relative)) {
+          await options.write(out.path, out.bytes);
+          manifest.entries.push({
+            ...out,
+            source: WII_ZIP_PREFIX + out.wiiPath,
+            bytes: out.bytes.byteLength,
+          });
+        }
+      }
       if (ext === "xds") {
         for (const out of await convertXds(relative, data)) {
           await options.write(out.path, out.data);
@@ -361,6 +372,38 @@ async function uiImagePng(file: ReturnType<typeof nif.parseNif>): Promise<Uint8A
     return encodePng(image);
   }
   return null;
+}
+
+/** A track's screen filter settings (docs/executable/post-effects.md). */
+const TRACK_POST_SETTINGS = /^tracks\/t\d\d\/post_settings\.xml$/i;
+
+/**
+ * The Wii's own screen filter for a track, when the Wii data has it: its `post_settings.xml` and
+ * its 256-row `grading.tga` (as PNG), written under `tracks/tNN/wii/` for the web app's Wii
+ * filter (docs/executable/post-effects.md#the-wii).
+ */
+async function wiiScreenFilter(
+  wii: WiiUpgradeLayer,
+  settingsPath: string,
+): Promise<{ path: string; wiiPath: string; kind: "data" | "image"; bytes: Uint8Array }[]> {
+  const dir = settingsPath.slice(0, settingsPath.lastIndexOf("/") + 1);
+  const out: { path: string; wiiPath: string; kind: "data" | "image"; bytes: Uint8Array }[] = [];
+  const settings = await wii.read(`${dir}post_settings.xml`);
+  const grading = await wii.read(`${dir}grading.tga`);
+  if (!settings || !grading) return out;
+  out.push({
+    path: `${dir}wii/post_settings.xml`,
+    wiiPath: `${dir}post_settings.xml`,
+    kind: "data",
+    bytes: settings,
+  });
+  out.push({
+    path: `${dir}wii/grading.png`,
+    wiiPath: `${dir}grading.tga`,
+    kind: "image",
+    bytes: await encodePng(decodeImageFile("grading.tga", grading)),
+  });
+  return out;
 }
 
 /** Typed decoders for XDS files whose layout is known, keyed by path. */
