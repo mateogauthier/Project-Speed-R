@@ -1565,7 +1565,8 @@ td button.listening {
 }
 
 /* The standings, top left (the player's row stands for the place): place, portrait, driver
-   and the time or gap. */
+   and the time or gap, in thin see-through rows; the rivals' are dimmed, the player's is marked
+   by a red stripe. */
 .rh-standings {
   left: var(--m);
   top: var(--m);
@@ -1574,21 +1575,22 @@ td button.listening {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: calc(0.4 * var(--u));
+  gap: calc(0.25 * var(--u));
 }
 
 .rh-row {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: calc(2.4 * var(--u)) calc(3 * var(--u)) calc(13 * var(--u)) calc(
-      6 * var(--u)
+  grid-template-columns: calc(1.6 * var(--u)) calc(1.9 * var(--u)) calc(9 * var(--u)) calc(
+      4.6 * var(--u)
     );
   align-items: center;
-  gap: calc(0.8 * var(--u));
-  height: calc(3.2 * var(--u));
-  padding: 0 calc(1 * var(--u)) 0 calc(0.6 * var(--u));
-  font: 700 calc(1.3 * var(--u)) / 1 var(--body);
+  gap: calc(0.6 * var(--u));
+  height: calc(2.2 * var(--u));
+  padding: 0 calc(0.8 * var(--u)) 0 calc(0.7 * var(--u));
+  font: 700 calc(1 * var(--u)) / 1 var(--body);
+  color: rgb(255 255 255 / 0.75);
 }
 
 .rh-row[hidden] {
@@ -1600,17 +1602,21 @@ td button.listening {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: rgb(8 9 12 / 0.55);
+  background: rgb(8 9 12 / 0.35);
   transform: skewX(-12deg);
 }
 
+.rh-row.player {
+  color: #fff;
+}
+
 .rh-row.player::before {
-  background: var(--rh-accent);
-  box-shadow: calc(0.4 * var(--u)) calc(0.4 * var(--u)) 0 rgb(0 0 0 / 0.35);
+  background: rgb(8 9 12 / 0.55);
+  border-left: calc(0.45 * var(--u)) solid var(--rh-accent);
 }
 
 .rh-row-place {
-  font: 800 calc(2.1 * var(--u)) / 1 var(--display);
+  font: 800 calc(1.5 * var(--u)) / 1 var(--display);
   font-style: oblique 12deg;
   text-align: center;
 }
@@ -1619,19 +1625,19 @@ td button.listening {
   color: rgb(255 214 64);
 }
 
-.rh-row.player.first .rh-row-place {
-  color: #fff;
-}
-
 .rh-row-face {
-  width: calc(3 * var(--u));
-  height: calc(3 * var(--u));
+  width: calc(1.9 * var(--u));
+  height: calc(1.9 * var(--u));
   display: grid;
   place-items: center;
   border-radius: 50%;
   background: rgb(255 255 255 / 0.15) center / cover no-repeat;
-  box-shadow: 0 0 0 calc(0.18 * var(--u)) rgb(255 255 255 / 0.85);
-  font: 800 calc(1.1 * var(--u)) / 1 var(--display);
+  box-shadow: 0 0 0 calc(0.12 * var(--u)) rgb(255 255 255 / 0.5);
+  font: 800 calc(0.8 * var(--u)) / 1 var(--display);
+}
+
+.rh-row:not(.player) .rh-row-face {
+  opacity: 0.8;
 }
 
 .rh-row-name {
@@ -1645,11 +1651,6 @@ td button.listening {
 .rh-row-time {
   text-align: right;
   font-variant-numeric: tabular-nums;
-  color: rgb(255 255 255 / 0.8);
-}
-
-.rh-row.player .rh-row-time {
-  color: #fff;
 }
 
 /* The start lights, top middle. */

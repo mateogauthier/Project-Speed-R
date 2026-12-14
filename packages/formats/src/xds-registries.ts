@@ -41,7 +41,7 @@ export interface VehicleRegistryEntry {
   /** Internal id, e.g. "mach_6". */
   id: string;
   driver: string;
-  /** Second driver name field (usually equal to `driver`; purpose unclear). */
+  /** A shorter form of the driver's name (`Sonic Renaldi`, `Cannonball`; often equal to `driver`). */
   driverAlt: string;
   /** Team or manufacturer, e.g. "Racer Motors". */
   team: string;

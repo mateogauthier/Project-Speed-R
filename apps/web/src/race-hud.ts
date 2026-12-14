@@ -73,7 +73,7 @@ const HEALTH_HIGH = 0.7;
 const HEALTH_MID = 0.3;
 const HEALTH_COLOURS = ["rgb(227 0 0)", "rgb(255 246 47)", "rgb(30 169 44)"] as const;
 
-/** At most this many rows in the list (the original's game has six cars at most). */
+/** At most this many rows in the list (the caller sends 4, centred on the player). */
 const STANDING_ROWS = 6;
 /** The original's boost marks (`hud3_speedo_boost1`…`4`). */
 const BOOST_MARKS = 4;

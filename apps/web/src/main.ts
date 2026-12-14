@@ -241,6 +241,9 @@ function redlineRpm(e: { maxRpm: number; upshiftRpm: number[] }): number {
 /** Ours: the red band's start when the car has no gears to shift (a share of the top speed). */
 const REDLINE_SHARE = 0.85;
 
+/** Ours: the HUD's list shows this many rows, centred on the player (the original-style HUD's 4). */
+const STANDING_ROWS = 4;
+
 /** The track's screen filter, from the options; the `nopost`, `ps2post` and `wiipost` flags win. */
 function screenFilter(): Graphics["filter"] {
   return noPost ? "off" : ps2Post ? "ps2" : wiiPost ? "wii" : graphics.filter;
@@ -384,6 +387,8 @@ interface CarEntry {
   name: string;
   /** The registry's driver name and two-letter code (the HUD's split-time portraits). */
   driver: string;
+  /** The registry's shorter form of the driver's name (`driverAlt`; the HUD's list). */
+  shortDriver: string;
   code: string;
   model: string;
   settings: string;
@@ -411,6 +416,7 @@ async function loadCatalogue(): Promise<void> {
       id: string;
       carName: string;
       driver: string;
+      driverAlt: string;
       code: string;
       vehicleModel: string;
       ratings: number[];
@@ -428,6 +434,7 @@ async function loadCatalogue(): Promise<void> {
         id: v.id,
         name: v.carName,
         driver: v.driver,
+        shortDriver: v.driverAlt || v.driver,
         code: v.code,
         model,
         settings,
@@ -501,6 +508,8 @@ interface Car {
   name: string;
   /** Its driver's name and code (the HUD's split-time list and finish notice). */
   driver?: string;
+  /** The shorter form of the driver's name, for the HUD's list. */
+  shortDriver?: string;
   /** The vehicle id (the speech portrait `portrait_<id>`). */
   id?: string;
   code?: string;
@@ -811,6 +820,7 @@ async function start(setup: Setup): Promise<void> {
               name: c.name,
               id: c.id,
               driver: c.driver,
+              shortDriver: c.shortDriver,
               code: c.code,
               settings: await text(c.settings),
               model: await loadModel(c.model),
@@ -908,6 +918,7 @@ async function start(setup: Setup): Promise<void> {
         name: car.name,
         id: car.id,
         driver: car.driver,
+        shortDriver: car.shortDriver,
         code: car.code,
         vehicle,
         model: carModel,
@@ -932,6 +943,7 @@ async function start(setup: Setup): Promise<void> {
         name: rival.name,
         id: rival.id,
         driver: rival.driver,
+        shortDriver: rival.shortDriver,
         code: rival.code,
         vehicle: opponent,
         model: rival.model,
@@ -1585,7 +1597,7 @@ function frameUpdate(now: number): void {
         reversing: vehicle.handling.state.reversing,
         wrongWay: racer.wrongWay,
         finalLap: notes.finalLap > 0,
-        splits: splitRows(race, session.cars, 6),
+        splits: splitRows(race, session.cars, STANDING_ROWS),
         points: carfuPoints.points,
         newBest: notes.best > 0,
         light: startLight(race),
@@ -2044,7 +2056,7 @@ function splitRows(race: Race, cars: Car[], count: number): SplitRow[] {
         time = `${gap < 0 ? "-" : "+"}${Math.abs(gap).toFixed(2).replace(".", ",")}`;
     }
     return {
-      name: cars[k]?.driver ?? cars[k]?.name ?? `car ${k + 1}`,
+      name: cars[k]?.shortDriver ?? cars[k]?.driver ?? cars[k]?.name ?? `car ${k + 1}`,
       code: cars[k]?.code,
       place: r.place > 0 ? r.place : start + i + 1,
       time,
