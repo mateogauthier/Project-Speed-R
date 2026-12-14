@@ -9,8 +9,10 @@
  * and health as fill ratios (health green above 0.7, yellow above 0.3, red below, pulsing when
  * low), one mark per stored boost, the car-fu points, the split-time list with the drivers'
  * portraits, the wrong-way, final-lap, new-best-lap and finish notices, the car-fu popups and the
- * rivals' lines. Ours: the layout, the shapes, the fonts, the speed arc's scale (the class's top
- * speed), the gear, the list showing every car and standing in for the place (the player's row), and the popups' and notices' timing and motion.
+ * rivals' lines. Ours: the layout, the shapes, the fonts, the icons, the engine-speed ring with its
+ * red band (from the lowest up-shift to the engine's top speed), the gear, the list showing every
+ * car and standing in for the place (the player's row), and the popups' and notices' timing and
+ * motion.
  * The only original images it uses are the drivers' portraits.
  */
 
@@ -32,6 +34,13 @@ export interface RaceHudValues {
   lowHealth: boolean;
   boosts: number;
   gear: number;
+  /** The engine's speed, its top speed and where the red band starts (rpm). */
+  rpm: number;
+  maxRpm: number;
+  redlineRpm: number;
+  /** Out of gear (held on the grid), and reversing: the gear shows N and R. */
+  neutral: boolean;
+  reversing: boolean;
   /** A new best lap was set in the last few seconds. */
   newBest: boolean;
   /** The player's car is going the wrong way (the race's own test). */
@@ -64,7 +73,7 @@ const HEALTH_HIGH = 0.7;
 const HEALTH_MID = 0.3;
 const HEALTH_COLOURS = ["rgb(227 0 0)", "rgb(255 246 47)", "rgb(30 169 44)"] as const;
 
-/** At most this many rows in the list (the original's game has six cars at most). */
+/** At most this many rows in the list (the caller sends 4, centred on the player). */
 const STANDING_ROWS = 6;
 /** The original's boost marks (`hud3_speedo_boost1`…`4`). */
 const BOOST_MARKS = 4;
@@ -103,20 +112,34 @@ function arc(r: number, a0: number, a1: number): string {
   return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${large} ${sweep} ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 }
 
-/** The speed arc: 270°, open at the bottom. */
+/** The engine-speed ring: 270°, open at the bottom. */
 const SPEED_FROM = 135;
 const SPEED_TO = 405;
-/** The boost (left) and health (right) arcs, inside it, filling upwards. */
-const BOOST_FROM = 160;
-const BOOST_TO = 262;
-const HEALTH_FROM = 380;
-const HEALTH_TO = 278;
+/** Ticks on the ring: this many, every fifth a major one. */
+const TICKS = 30;
+/** The needle: from just outside the side bars to past the ring's outer edge (radii). */
+const NEEDLE_FROM = 67;
+const NEEDLE_TO = 95;
+/** Our icons, in 0–1 boxes: a lightning bolt (boost) and a shield (health). */
+const BOLT = "M0.62 0L0.08 0.58H0.44L0.34 1L0.92 0.38H0.55Z";
+const SHIELD =
+  "M0.5 0L0.94 0.16V0.46C0.94 0.73 0.75 0.91 0.5 1C0.25 0.91 0.06 0.73 0.06 0.46V0.16Z";
+/**
+ * An icon path placed in a w × h box at x, y. The placement is on a group, so the path's own CSS
+ * transform (the pop) doesn't move it.
+ */
+const icon = (d: string, x: number, y: number, w: number, h: number, cls: string) =>
+  `<g transform="translate(${x} ${y}) scale(${w} ${h})"><path class="${cls}" d="${d}" vector-effect="non-scaling-stroke"/></g>`;
+/** The boost (left) and health (right) arcs, inside it, centred on the sides, filling upwards. */
+const BOOST_FROM = 140;
+const BOOST_TO = 220;
+const HEALTH_FROM = 400;
+const HEALTH_TO = 320;
 
 function speedoSvg(): string {
   const ticks: string[] = [];
-  const n = 30;
-  for (let i = 0; i <= n; i++) {
-    const a = SPEED_FROM + ((SPEED_TO - SPEED_FROM) * i) / n;
+  for (let i = 0; i <= TICKS; i++) {
+    const a = SPEED_FROM + ((SPEED_TO - SPEED_FROM) * i) / TICKS;
     const major = i % 5 === 0;
     const [x0, y0] = polar(major ? 70 : 74, a);
     const [x1, y1] = polar(79, a);
@@ -124,33 +147,29 @@ function speedoSvg(): string {
       `<line x1="${x0.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${y1.toFixed(2)}" class="${major ? "major" : ""}"/>`,
     );
   }
+  // The stored boosts: one bolt each, along the ring's opening.
   const marks: string[] = [];
-  for (let i = 0; i < BOOST_MARKS; i++) {
-    const x = 69 + i * 17;
-    marks.push(`<path class="rh-mark" d="M${x + 4} 166h11l-4 9h-11z"/>`);
-  }
+  for (let i = 0; i < BOOST_MARKS; i++) marks.push(icon(BOLT, 71 + i * 16, 164, 10, 14, "rh-mark"));
   return `<svg class="rh-dial" viewBox="0 0 200 200" aria-hidden="true">
-    <defs>
-      <linearGradient id="rh-speed" x1="0" y1="1" x2="1" y2="0">
-        <stop offset="0" stop-color="#fff" stop-opacity="0.85"/>
-        <stop offset="0.75" stop-color="#fff"/>
-        <stop offset="1" style="stop-color: var(--rh-accent)"/>
-      </linearGradient>
-    </defs>
     <circle class="rh-face" cx="${C}" cy="${C}" r="97"/>
     <path class="rh-track" d="${arc(88, SPEED_FROM, SPEED_TO)}"/>
-    <path class="rh-speed" d="${arc(88, SPEED_FROM, SPEED_TO)}" pathLength="100" stroke-dasharray="0 100"/>
+    <path class="rh-redzone" d="${arc(88, SPEED_FROM, SPEED_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <g class="rh-ticks">${ticks.join("")}</g>
     <path class="rh-track thin" d="${arc(62, BOOST_FROM, BOOST_TO)}"/>
     <path class="rh-boost" d="${arc(62, BOOST_FROM, BOOST_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <path class="rh-track thin" d="${arc(62, HEALTH_FROM, HEALTH_TO)}"/>
     <path class="rh-health" d="${arc(62, HEALTH_FROM, HEALTH_TO)}" pathLength="100" stroke-dasharray="0 100"/>
-    <text class="rh-digits" x="${C}" y="111">000</text>
-    <text class="rh-units" x="${C}" y="131">km/h</text>
-    <text class="rh-gear" x="${C}" y="155">N</text>
-    <text class="rh-side" x="49" y="${C + 4}">B</text>
-    <text class="rh-side" x="151" y="${C + 4}">H</text>
+    ${icon(BOLT, 58, 124, 11, 15, "rh-boost-icon")}
+    ${icon(SHIELD, 131, 124, 12, 15, "rh-health-icon")}
+    <text class="rh-digits" x="${C}" y="104">000</text>
+    <text class="rh-units" x="${C}" y="122">km/h</text>
+    <rect class="rh-gear-chip" x="${C - 12}" y="133" width="24" height="19" rx="4"/>
+    <text class="rh-gear" x="${C}" y="147.5">N</text>
     <g class="rh-marks">${marks.join("")}</g>
+    <g class="rh-needle" style="transform: rotate(${SPEED_FROM - 270}deg)">
+      <path class="rh-needle-glow" d="M${C} ${C - NEEDLE_FROM}V${C - NEEDLE_TO}"/>
+      <path class="rh-needle-line" d="M${C} ${C - NEEDLE_FROM}V${C - NEEDLE_TO}"/>
+    </g>
   </svg>`;
 }
 
@@ -275,7 +294,7 @@ export class RaceHud {
       </div>`;
     for (const el of this.element.querySelectorAll<HTMLElement>("[data-q]"))
       this.q[el.dataset.q!] = el;
-    for (const name of ["speed", "boost", "health", "digits", "units", "gear"]) {
+    for (const name of ["needle", "redzone", "boost", "health", "digits", "units", "gear"]) {
       this.svg[name] = this.element.querySelector<SVGElement>(`.rh-${name}`)!;
     }
     for (let i = 0; i < STANDING_ROWS; i++) {
@@ -385,19 +404,43 @@ export class RaceHud {
       const d = `${(Math.max(0, Math.min(1, ratio)) * 100).toFixed(1)} 100`;
       if (el.style.strokeDasharray !== d) el.style.strokeDasharray = d;
     };
-    dash(this.svg.speed!, v.speedRatio);
+    const max = v.maxRpm > 0 ? v.maxRpm : 1;
+    const rpm = Math.max(0, Math.min(1, v.rpm / max));
+    const red = Math.max(0, Math.min(1, v.redlineRpm / max));
+    // The needle points up when drawn (270°); the ring runs from SPEED_FROM to SPEED_TO.
+    const turn = `rotate(${(SPEED_FROM + (SPEED_TO - SPEED_FROM) * rpm - 270).toFixed(1)}deg)`;
+    if (this.svg.needle!.style.transform !== turn) this.svg.needle!.style.transform = turn;
+    // The red band: a gap up to its start, then the rest of the ring.
+    const zone = `0 ${(red * 100).toFixed(1)} ${((1 - red) * 100).toFixed(1)}`;
+    if (this.svg.redzone!.getAttribute("stroke-dasharray") !== zone) {
+      this.svg.redzone!.setAttribute("stroke-dasharray", zone);
+      this.element.querySelectorAll(".rh-ticks line").forEach((t, i) => {
+        t.classList.toggle("red", i / TICKS >= red - 1e-6);
+      });
+    }
+    // In the band the needle and the gear chip's outline turn red.
+    this.q.speedo!.classList.toggle("redline", rpm >= red);
     dash(this.svg.boost!, v.boostRatio);
+    this.q.speedo!.classList.toggle("boost-full", v.boostRatio >= 1);
     dash(this.svg.health!, v.healthRatio);
     const health = v.healthRatio > HEALTH_HIGH ? 2 : v.healthRatio > HEALTH_MID ? 1 : 0;
     this.q.speedo!.style.setProperty("--rh-health", HEALTH_COLOURS[health]);
     this.q.speedo!.classList.toggle("low", v.lowHealth);
     this.q.speedo!.style.setProperty("--rh-boosts", String(v.boosts));
+    const fresh = v.boosts > this.lastBoosts;
     this.element.querySelectorAll(".rh-mark").forEach((m, i) => {
       m.classList.toggle("on", i < v.boosts);
+      // The newest boost's bolt pops once.
+      if (fresh && i === v.boosts - 1) {
+        m.classList.remove("pop");
+        void (m as SVGGraphicsElement).getBBox();
+        m.classList.add("pop");
+      }
     });
-    const gear = v.gear > 0 ? `G${v.gear}` : "N";
+    this.q.speedo!.classList.toggle("boosts-full", v.boosts >= BOOST_MARKS);
+    const gear = v.neutral ? "N" : v.reversing ? "R" : v.gear > 0 ? String(v.gear) : "N";
     if (this.svg.gear!.textContent !== gear) this.svg.gear!.textContent = gear;
-    if (v.boosts > this.lastBoosts) this.boostReadyUntil = now + BOOST_READY_SECONDS;
+    if (fresh) this.boostReadyUntil = now + BOOST_READY_SECONDS;
     this.lastBoosts = v.boosts;
     const tag = v.lowHealth
       ? (this.strings.HEALTH_LOW ?? "Health Low!")

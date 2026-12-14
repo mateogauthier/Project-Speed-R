@@ -1565,7 +1565,8 @@ td button.listening {
 }
 
 /* The standings, top left (the player's row stands for the place): place, portrait, driver
-   and the time or gap. */
+   and the time or gap, in thin see-through rows; the rivals' are dimmed, the player's is marked
+   by a red stripe. */
 .rh-standings {
   left: var(--m);
   top: var(--m);
@@ -1574,21 +1575,22 @@ td button.listening {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: calc(0.4 * var(--u));
+  gap: calc(0.25 * var(--u));
 }
 
 .rh-row {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: calc(2.4 * var(--u)) calc(3 * var(--u)) calc(13 * var(--u)) calc(
-      6 * var(--u)
+  grid-template-columns: calc(1.6 * var(--u)) calc(1.9 * var(--u)) calc(9 * var(--u)) calc(
+      4.6 * var(--u)
     );
   align-items: center;
-  gap: calc(0.8 * var(--u));
-  height: calc(3.2 * var(--u));
-  padding: 0 calc(1 * var(--u)) 0 calc(0.6 * var(--u));
-  font: 700 calc(1.3 * var(--u)) / 1 var(--body);
+  gap: calc(0.6 * var(--u));
+  height: calc(2.2 * var(--u));
+  padding: 0 calc(0.8 * var(--u)) 0 calc(0.7 * var(--u));
+  font: 700 calc(1 * var(--u)) / 1 var(--body);
+  color: rgb(255 255 255 / 0.75);
 }
 
 .rh-row[hidden] {
@@ -1600,17 +1602,21 @@ td button.listening {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: rgb(8 9 12 / 0.55);
+  background: rgb(8 9 12 / 0.35);
   transform: skewX(-12deg);
 }
 
+.rh-row.player {
+  color: #fff;
+}
+
 .rh-row.player::before {
-  background: var(--rh-accent);
-  box-shadow: calc(0.4 * var(--u)) calc(0.4 * var(--u)) 0 rgb(0 0 0 / 0.35);
+  background: rgb(8 9 12 / 0.55);
+  border-left: calc(0.45 * var(--u)) solid var(--rh-accent);
 }
 
 .rh-row-place {
-  font: 800 calc(2.1 * var(--u)) / 1 var(--display);
+  font: 800 calc(1.5 * var(--u)) / 1 var(--display);
   font-style: oblique 12deg;
   text-align: center;
 }
@@ -1619,19 +1625,19 @@ td button.listening {
   color: rgb(255 214 64);
 }
 
-.rh-row.player.first .rh-row-place {
-  color: #fff;
-}
-
 .rh-row-face {
-  width: calc(3 * var(--u));
-  height: calc(3 * var(--u));
+  width: calc(1.9 * var(--u));
+  height: calc(1.9 * var(--u));
   display: grid;
   place-items: center;
   border-radius: 50%;
   background: rgb(255 255 255 / 0.15) center / cover no-repeat;
-  box-shadow: 0 0 0 calc(0.18 * var(--u)) rgb(255 255 255 / 0.85);
-  font: 800 calc(1.1 * var(--u)) / 1 var(--display);
+  box-shadow: 0 0 0 calc(0.12 * var(--u)) rgb(255 255 255 / 0.5);
+  font: 800 calc(0.8 * var(--u)) / 1 var(--display);
+}
+
+.rh-row:not(.player) .rh-row-face {
+  opacity: 0.8;
 }
 
 .rh-row-name {
@@ -1645,11 +1651,6 @@ td button.listening {
 .rh-row-time {
   text-align: right;
   font-variant-numeric: tabular-nums;
-  color: rgb(255 255 255 / 0.8);
-}
-
-.rh-row.player .rh-row-time {
-  color: #fff;
 }
 
 /* The start lights, top middle. */
@@ -1876,8 +1877,9 @@ td button.listening {
   font: 500 calc(1.4 * var(--u)) / 1.35 var(--body);
 }
 
-/* The dial, bottom right: speed round the outside, the boost bar (left) and health (right)
-   inside, the speed in the middle and a mark per stored boost at the bottom. */
+/* The dial, bottom right: the engine speed round the outside, the boost bar (left, bolt) and
+   health (right, shield) inside, the speed and the gear in the middle, and a bolt per stored
+   boost at the bottom. */
 .rh-speedo {
   right: var(--m);
   bottom: var(--m);
@@ -1913,10 +1915,37 @@ td button.listening {
   stroke-width: 7;
 }
 
-.rh-speed {
-  stroke: url(#rh-speed);
+/* The engine speed: a needle riding the ring, white, red in the band (whose ticks are red too). */
+.rh-redzone {
+  stroke: rgb(245 28 28 / 0.45);
   stroke-width: 10;
-  transition: stroke-dasharray 0.08s linear;
+}
+
+.rh-needle {
+  transform-origin: 100px 100px;
+  transition: transform 0.08s linear;
+}
+
+.rh-needle-line {
+  stroke: #fff;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke 0.12s;
+}
+
+.rh-needle-glow {
+  stroke: rgb(255 255 255 / 0.25);
+  stroke-width: 9;
+  stroke-linecap: round;
+  transition: stroke 0.12s;
+}
+
+.rh-speedo.redline .rh-needle-line {
+  stroke: var(--rh-accent);
+}
+
+.rh-speedo.redline .rh-needle-glow {
+  stroke: rgb(245 28 28 / 0.35);
 }
 
 .rh-boost,
@@ -1953,6 +1982,10 @@ td button.listening {
   stroke-width: 2.2;
 }
 
+.rh-ticks line.red {
+  stroke: var(--rh-accent);
+}
+
 .rh-dial text {
   fill: #fff;
   text-anchor: middle;
@@ -1960,7 +1993,7 @@ td button.listening {
 }
 
 .rh-digits {
-  font: 800 46px / 1 var(--display);
+  font: 800 42px / 1 var(--display);
   font-style: oblique 12deg;
   letter-spacing: 1px;
 }
@@ -1972,26 +2005,73 @@ td button.listening {
   fill: rgb(255 255 255 / 0.7) !important;
 }
 
-.rh-side {
-  font: 800 12px / 1 var(--display);
-  fill: rgb(255 255 255 / 0.5) !important;
+/* The bars' icons: the bolt lights up when the bar is full, the shield takes the health's
+   colour and pulses with it when low. */
+.rh-dial .rh-boost-icon {
+  fill: rgb(255 255 255 / 0.35);
+  transition: fill 0.2s;
 }
 
+.rh-speedo.boost-full .rh-dial .rh-boost-icon {
+  fill: var(--rh-boost);
+  filter: drop-shadow(0 0 3px var(--rh-boost));
+}
+
+.rh-dial .rh-health-icon {
+  fill: var(--rh-health);
+}
+
+.rh-speedo.low .rh-dial .rh-health-icon {
+  animation: rh-pulse 0.5s ease-in-out infinite alternate;
+}
+
+/* The stored boosts: an outlined bolt each, filled when stored; the newest pops, and all glow
+   when the four are stored. */
 .rh-dial .rh-mark {
-  fill: rgb(255 255 255 / 0.15);
+  fill: none;
+  stroke: rgb(255 255 255 / 0.3);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: center;
   transition: fill 0.2s;
 }
 
 .rh-dial .rh-mark.on {
   fill: var(--rh-boost);
+  stroke: var(--rh-boost);
+}
+
+.rh-dial .rh-mark.pop {
+  animation: rh-pop 0.4s ease-out;
+}
+
+.rh-speedo.boosts-full .rh-mark.on {
+  filter: drop-shadow(0 0 3px var(--rh-boost));
+}
+
+@keyframes rh-pop {
+  40% {
+    transform: scale(1.5);
+  }
 }
 
 /* The gear, inside the dial under the units, and a note (boost ready, health low) left of
    the dial. */
+.rh-gear-chip {
+  fill: rgb(255 255 255 / 0.08);
+  stroke: rgb(255 255 255 / 0.35);
+  stroke-width: 1;
+  transition: stroke 0.12s;
+}
+
+.rh-speedo.redline .rh-gear-chip {
+  stroke: var(--rh-accent);
+}
+
 .rh-dial .rh-gear {
-  font: 800 16px / 1 var(--display);
+  font: 800 14px / 1 var(--display);
   font-style: oblique 12deg;
-  fill: var(--rh-accent);
 }
 
 .rh-tag {
