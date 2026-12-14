@@ -35,3 +35,4 @@ export * from "./speech.ts";
 export * from "./car-sounds.ts";
 export * from "./tyre-trails.ts";
 export * from "./explosions.ts";
+export * from "./zone-effect.ts";

@@ -395,6 +395,11 @@ export interface HandlingState {
   /** 0 none, 1–3 boosts, 4 the zone (`+0x41c`), and the seconds left of it. */
   boostLevel: number;
   boostTime: number;
+  /**
+   * How many times a boost has started the zone (`+0x420`, raised by `0x004d85a0`); a hyperspin
+   * that comes back to level 4 doesn't count. The zone's camera and song start with it.
+   */
+  zones: number;
   /** Seconds left of the push a boost starts with (`+0x428`). */
   boostKick: number;
   /** Seconds left of a speed-up pad's push (`speedup_square_duration` from the last touch). */
@@ -550,6 +555,7 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     gravityBlend: 0,
     boostLevel: 0,
     boostTime: 0,
+    zones: 0,
     boostKick: 0,
     speedupTime: 0,
     speedLimit: s.boostMaxSpeed[0],

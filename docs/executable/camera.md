@@ -134,7 +134,7 @@ Arguments: a name, a cut flag and a remember flag (read).
 
 ## Events (`0x004c3df0`)
 
-The zone (read, `0x004c3760` from `0x004d85a0`): a human driver's view switches to `ZoneMode` (camera state `0x103`); its entry has other offsets and a stronger boost widening of the field of view (`fov_boost_modifier`), and isn't selectable. Not implemented.
+The zone (read, `0x004c3760` from `0x004d85a0`): when a human driver's boost starts the zone, its view switches to `ZoneMode` without a cut (camera state `0x103`); its entry has other offsets and a stronger boost widening of the field of view (`fov_boost_modifier`), and isn't selectable. When the zone's time runs out (`0x004d9ed0` → `0x004c36d0`, state `0x102`; also when it's cut short below 20 along the track, which empties the timer) the view goes back to the selected config. In the port: `zoneTick` in `apps/web/src/main.ts`; ours: the view also goes back when anything else ends the zone (a hit's stun, a respawn), where the original's camera would stay until another event moved it (not traced).
 
 Unconfirmed, **not reviewed yet**: game events switch to the `FalloutTest`, `ExplosionIminent`, `DestroyedTest`, `FinishedRace` and `ZoneMode` configs, depending on the car's state, and set the state word (`1` to freeze, `0x102` back to normal, `0x103` for zone mode).
 

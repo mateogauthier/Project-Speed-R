@@ -138,11 +138,15 @@ export class Handling {
     this.state = createHandlingState(settings);
   }
 
-  /** Back to a car at rest, after it is placed on the track. The boosts in hand are kept. */
+  /**
+   * Back to a car at rest, after it is placed on the track. The boosts in hand and the zone count
+   * are kept.
+   */
   reset(track: TrackFrame): void {
-    const { boosts, boostFill } = this.state;
+    const { boosts, boostFill, zones } = this.state;
     const st = (this.state = createHandlingState(this.settings));
     st.boosts = boosts;
+    st.zones = zones;
     st.boostFill = boostFill;
     st.groundNormal.copy(track.here.up);
     this.readTrack(track);
@@ -515,6 +519,7 @@ export class Handling {
         st.boostLevel++;
         st.boostTime = s.boostDuration[st.boostLevel - 1]!;
         if (st.boostLevel < 4) st.boostKick = BOOST_KICK_SECONDS;
+        else st.zones++;
       }
     }
     if (st.boostLevel === 0) return;

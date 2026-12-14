@@ -68,6 +68,11 @@ export class MusicPlaylist {
     });
   }
 
+  /** The entry at the cursor: the track playing (`+0x80` holds its index). */
+  get current(): MusicTrack | undefined {
+    return this.tracks[this.cursor];
+  }
+
   isEnabled(index: number): boolean {
     return this.enabled[index] ?? false;
   }
@@ -82,6 +87,56 @@ export class MusicPlaylist {
       this.cursor = (this.cursor + 1) % n;
       if (this.enabled[this.cursor]) return this.tracks[this.cursor];
     }
+    return undefined;
+  }
+}
+
+/** The zone song is stopped this long after it was asked for, if it hasn't ended (`0x00438320`). */
+export const ZONE_SONG_LIMIT = 15;
+
+/** The zone song for a playlist track: the `Zone` group's event with the track's index and name. */
+export function zoneSongName(track: MusicTrack): string {
+  return `Zone/${track.name}`;
+}
+
+/**
+ * The music's zone mode (`0x00438070` asks, `0x00438320` runs it). When a human's boost starts
+ * the zone in a one-player race, the race track is paused at once (its fade-out has no length),
+ * and the zone version of the same track plays once it's loaded. When that ends by itself, or
+ * `ZONE_SONG_LIMIT` seconds after the request, it is stopped and the race track resumes with the
+ * usual fade-in.
+ */
+export class ZoneMusic {
+  /** `zone`: the race track paused, the zone song asked for or playing; `back`: fading in. */
+  phase: "off" | "zone" | "back" = "off";
+  /** Seconds since the request, or since the race track resumed (`+0x3c`). */
+  time = 0;
+
+  /** A zone started: the race track pauses and the zone song is asked for (again). */
+  request(): void {
+    this.phase = "zone";
+    this.time = 0;
+  }
+
+  /**
+   * Advances by `dt`; `songEnded` says the zone song stopped by itself. True on the update where
+   * the zone song is to stop and the race track to resume.
+   */
+  update(dt: number, songEnded: boolean): boolean {
+    this.time += dt;
+    if (this.phase === "zone" && (songEnded || this.time > ZONE_SONG_LIMIT)) {
+      this.phase = "back";
+      this.time = 0;
+      return true;
+    }
+    if (this.phase === "back" && this.time >= MUSIC_FADE_IN) this.phase = "off";
+    return false;
+  }
+
+  /** The race track's fade, while the zone mode has it: 0 paused, then the fade-in. */
+  get raceTrackFade(): number | undefined {
+    if (this.phase === "zone") return 0;
+    if (this.phase === "back") return musicFadeIn(this.time);
     return undefined;
   }
 }

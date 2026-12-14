@@ -2,7 +2,7 @@
 
 How the original plays its sound through FMOD Ex: which events the car code starts and what it feeds them. The data side (the sample banks and the event file) is in [../formats/fsb.md](../formats/fsb.md).
 
-**Status:** the engine sound and the race music are read and implemented (`packages/game/src/engine-sound.ts` and `music.ts` for the rules, `packages/engine/src/audio.ts` and `fmod-event.ts` to play them with WebAudio). The skid, scrape and impact sounds and the race and car sounds (boost, shunt, jack jump, speed-up, health refill, lap and finish) are read and implemented too (`packages/game/src/car-sounds.ts`). The music's slow-motion dip, the zone mode, the menu music and speech aren't read yet. Nothing here is checked in PCSX2 yet.
+**Status:** the engine sound and the race music are read and implemented (`packages/game/src/engine-sound.ts` and `music.ts` for the rules, `packages/engine/src/audio.ts` and `fmod-event.ts` to play them with WebAudio). The skid, scrape and impact sounds and the race and car sounds (boost, shunt, jack jump, speed-up, health refill, lap and finish) are read and implemented too (`packages/game/src/car-sounds.ts`). The zone song is read and implemented too ([Music](#music)). The music's slow-motion dip, the menu music and speech aren't read yet. Nothing here is checked in PCSX2 yet.
 
 ## FMOD calls
 
@@ -106,7 +106,9 @@ With the disc's order, entry 7 is the `Thunderhead` theme, so a Skorost race can
 
 **Playing** (`0x00437ad0`, called at the start of the race from `0x0040b730`, `0x0040dc50` and `0x00414cd0`): the playlist position moves to the next enabled entry, wrapping around (at most one lap), and that event is fetched without blocking and started. A callback (`0x00438020`) marks the track as finished on FMOD's callback type 2, and the frame update then plays the next one the same way. The position belongs to the music object, so it carries over from race to race. Its starting value isn't read.
 
-**Fade-in** (`0x00438320`): a new track's volume follows a smoothstep, 3x² − 2x³ with x = time / 2 s, from 0 (`0x005ec7e4`) to 1 (`0x005ec7e8`), and is set to exactly 1 from 2 s on. The same function fades a track out the other way (from `0x005ec7dc` = 1 to `0x005ec7e0` = 0) when the zone mode takes over.
+**Fade-in** (`0x00438320`): a new track's volume follows a smoothstep, 3x² − 2x³ with x = time / 2 s, from 0 (`0x005ec7e4`) to 1 (`0x005ec7e8`), and is set to exactly 1 from 2 s on. Its zone branch has a fade-out the other way (from `0x005ec7dc` = 1 to `0x005ec7e0` = 0), but its length is the constant 0 and it runs only while the timer is below 0, so it never does.
+
+**The zone song** (`0x00438070`, `0x00438320`, read). When a human's boost starts the zone (`0x004d85a0`) in a race with one local player, and the music isn't held (`+0x4e`), the music manager is asked for it (`+0x49`), its state set to 1 and its timer (`+0x3c`) to 0. On its next update the race track is paused at once, and the `Zone` group's event with the index of the track playing (`+0x80`) is fetched; the `Zone` group lists the same 13 tracks in the same order, each a zone version (complex events with a 1 s fade-in and a 0.5 s fade-out). It starts once loaded. When it stops by itself, or 15 s after the request, it is stopped at once, the race track is unpaused and fades in again over 2 s from that moment. In the port: `ZoneMusic` and `zoneSongName` in `packages/game/src/music.ts`, played by `apps/web/src/main.ts` (each browser has one player, so online races count; the zone song's own fade-in is applied by us, as FMOD would).
 
 **Volume** (`0x00436fc0`): the music option is clamped to 0–1 and the music category's volume set to **half** of it (it's saved to the profile as `Music_Volume`). The profile also keeps `Sound_Volume` and `Speech_Volume`, set through the Lua functions `AUSetSoundVolume` and `AUSetSpeechVolume`; which categories those two set isn't read. Ours: the `effects` and `speech` categories, overridden like the music's.
 
@@ -138,5 +140,5 @@ Ours: the loops start at random points so the layers don't restart together, par
 
 - What sets the per-car flag `+0x4b2` bit 0 (the AI's engine updates, impacts, skid and scrape all need it), and what bit 1 of `+0x4b0` is (it silences car-to-car impacts).
 - The envelope kinds other than volume (20, 21) and the curve kinds; check against the linked FMOD code.
-- The music playlist's starting position; the slow-motion dip in the music (`0x004d89c0`, unchecked: down to 0.25); the zone song in full (`0x00438070`, `0x00438320`, read in part: in a one-player race the zone's start asks for it; the race track fades out over the smoothstep, the zone song plays once loaded, and when it ends, or after 15 s, the race track comes back with its 2 s fade-in; which `Zone` event it picks isn't read).
+- The music playlist's starting position; the slow-motion dip in the music (`0x004d89c0`, unchecked: down to 0.25).
 - The speech manager (which line, when, the allies' and rivals' lines) and the menu sounds: not read yet.

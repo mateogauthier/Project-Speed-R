@@ -28,5 +28,5 @@ What's known to be missing or wrong in the prototype, with where to look. Writte
 ## Other
 
 - Championship and profile data (`SRPlayerProfile`, `SRChampionshipVehicle`, points `0x00406e60`), replays, cheats.
-- **The zone** (boost level 4): its handling is done, but not its look and sound: the particle tunnel ahead of the car ([executable/car-effects.md](executable/car-effects.md#the-zone), read in part), the `ZoneMode` camera (`0x004c3760`) and the zone song (`0x00438070`, `0x00438320`).
+- **The zone**: its look in PCSX2 (the particles' depth settings and the flashes' node are deduced, [executable/car-effects.md](executable/car-effects.md#the-zone)).
 - A history rewrite of four early `re/tooling` commits that carried machine-specific settings (`ba37d91`, `ab2085f`, `76958cb`, `b6aa59f`) was left for the end.

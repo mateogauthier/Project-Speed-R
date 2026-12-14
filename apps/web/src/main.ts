@@ -82,6 +82,8 @@ import {
   type LoopCommand,
   MusicPlaylist,
   musicFadeIn,
+  zoneSongName,
+  ZoneMusic,
   findCarModel,
   formatRaceTime,
   HumanDriver,
@@ -139,6 +141,7 @@ import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "
 import { ObstacleMeshes } from "./obstacle-meshes.ts";
 import { Explosions } from "./explosion.ts";
 import { Sparks } from "./sparks.ts";
+import { ZoneEffect } from "./zone-effect.ts";
 import { SunShadows } from "./sun-shadows.ts";
 import { TyreTrails, type WheelLocators } from "./tyre-trails.ts";
 import { padMeshes } from "./pad-meshes.ts";
@@ -156,6 +159,10 @@ let audioLoad: Promise<GameAudio | null> | undefined;
 let playlist: MusicPlaylist | undefined;
 /** The music track playing, if any. */
 let music: StreamVoice | undefined;
+/** The music's zone mode, and the zone song while it plays (docs/executable/audio.md#music). */
+const zoneMusic = new ZoneMusic();
+let zoneSong: StreamVoice | undefined;
+let zoneSongEnded = false;
 const loadAudio = () =>
   (audioLoad ??= GameAudio.load(assets).then((a) => {
     audio = a;
@@ -175,7 +182,7 @@ for (const type of ["keydown", "pointerdown"] as const) {
   window.addEventListener(type, () => {
     if (paused) return;
     audio?.resume();
-    music?.play();
+    playMusic();
   });
 }
 
@@ -357,6 +364,9 @@ let manifest: AssetManifest;
 let tracks: TrackEntry[] = [];
 let cars: CarEntry[] = [];
 let cameraConfigs: VehicleCameraConfig[] = [];
+/** The camera the zone switches to (`0x004c3760`), if `cameras.xml` has it. */
+const ZONE_CAMERA = "ZoneMode";
+let zoneCamera: VehicleCameraConfig | undefined;
 
 async function loadCatalogue(): Promise<void> {
   manifest = await assets.manifest();
@@ -394,7 +404,9 @@ async function loadCatalogue(): Promise<void> {
       },
     ];
   });
-  cameraConfigs = parseVehicleCameras(await text("game/cameras.xml")).filter((c) => c.selectable);
+  const cameras = parseVehicleCameras(await text("game/cameras.xml"));
+  cameraConfigs = cameras.filter((c) => c.selectable);
+  zoneCamera = cameras.find((c) => c.name === ZONE_CAMERA);
 
   const trackSelect = $<HTMLSelectElement>("track");
   trackSelect.replaceChildren(...tracks.map((t) => new Option(t.name, t.dir)));
@@ -543,6 +555,12 @@ interface Session {
   /** The wrecks' explosion and the cars' sparks (explosion.ts, sparks.ts). */
   explosions: Explosions;
   sparks: Sparks;
+  /** The zone's particle tunnel for the player's car (zone-effect.ts). */
+  zone: ZoneEffect;
+  /** The player's zone count last tick (`HandlingState.zones`): a rise is a new zone. */
+  zones: number;
+  /** The zone's camera is on. */
+  zoneCamera: boolean;
   /** The cars' shadows from the sun (sun-shadows.ts). */
   shadows: SunShadows;
   /** Every car, the player's first. */
@@ -948,6 +966,8 @@ async function start(setup: Setup): Promise<void> {
       ribbons: await assetTexture("game/fx/explosion_ribbons.png"),
     });
     world.add(explosions.group);
+    const zone = new ZoneEffect((await assetTexture("game/fx/camera_flash.png")) ?? null);
+    world.add(zone.group);
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     // The models' own animation (glows, banners, screens, the obstacles' lights), before the
@@ -971,6 +991,9 @@ async function start(setup: Setup): Promise<void> {
       obstacles: obstacleMeshes,
       explosions,
       sparks,
+      zone,
+      zones: 0,
+      zoneCamera: false,
       shadows,
       race: raceSim.race,
       vehicle,
@@ -1031,6 +1054,8 @@ function stop(): void {
   session.sim.world.free();
   session.jumbotron.dispose();
   session.explosions.dispose();
+  session.zone.dispose();
+  endZoneSong();
   session.sparks.dispose();
   session.shadows.dispose(renderer);
   for (const c of session.cars) c.tyres?.dispose();
@@ -1212,9 +1237,10 @@ function setPaused(value: boolean): void {
   if (value) {
     audio?.suspend();
     music?.pause();
+    zoneSong?.pause();
   } else {
     audio?.resume();
-    music?.play();
+    playMusic();
   }
   if (pauseScreen) {
     if (value) {
@@ -1457,7 +1483,7 @@ function frameUpdate(now: number): void {
       const { state } = vehicle;
       session.chase.update(dt, view);
       updateEngineSounds(session);
-      music?.fade(musicFadeIn(music.time));
+      updateMusic(dt);
       // The cars' effects (car-effects.ts), after the camera moved: the diamonds face it.
       const now = performance.now() / 1000;
       const effectCar = (c: Car) => ({
@@ -1621,6 +1647,83 @@ function carEffectsTick(s: Session): void {
     STEP,
   );
   for (const at of fired) void audio?.playOnce(EXPLOSION_EVENT, [at.x, at.y, at.z]);
+  zoneTick(s);
+}
+
+/**
+ * One simulation tick of the zone for the player's car (docs/executable/vehicle-handling.md#boost):
+ * its particle tunnel while the boost level is 4; on a new zone (`0x004d85a0`) the `ZoneMode`
+ * camera and the zone song; when the level drops, the selected camera again (`0x004d9ed0`).
+ */
+function zoneTick(s: Session): void {
+  const v = s.vehicle;
+  const hs = v.handling.state;
+  s.zone.step(s.tick * STEP, STEP, v);
+  if (hs.zones > s.zones) {
+    if (zoneCamera) {
+      s.chase.config = zoneCamera;
+      s.zoneCamera = true;
+    }
+    startZoneSong();
+  }
+  s.zones = hs.zones;
+  if (s.zoneCamera && hs.boostLevel !== 4) {
+    s.zoneCamera = false;
+    s.chase.config = cameraConfigs[s.cameraIndex]!;
+  }
+}
+
+/**
+ * The zone asks for its song (`0x00438070`): the race track pauses, and the zone version of the
+ * track playing starts once loaded. Online races count too: each browser has one player.
+ */
+function startZoneSong(): void {
+  const track = playlist?.current;
+  if (!audio || !music || !track) return;
+  zoneMusic.request();
+  music.pause();
+  zoneSong?.stop();
+  zoneSong = undefined;
+  zoneSongEnded = false;
+  const a = audio;
+  void a
+    .playStream(`SR/Music/${zoneSongName(track)}`, () => {
+      zoneSongEnded = true;
+    })
+    .then((voice) => {
+      if (!voice) return;
+      if (zoneMusic.phase !== "zone" || zoneSong) return voice.stop();
+      zoneSong = voice;
+      voice.fade(0);
+      if (!paused) voice.play();
+    });
+}
+
+/** Each frame: the race track's fade, and the zone song's (its event's own fade-in). */
+function updateMusic(dt: number): void {
+  if (zoneMusic.update(dt, zoneSongEnded)) {
+    zoneSong?.stop(true);
+    zoneSong = undefined;
+    if (!paused) music?.play();
+  }
+  if (zoneSong) {
+    const fadeIn = zoneSong.event.fadeIn / 1000;
+    zoneSong.fade(fadeIn > 0 ? Math.min(1, zoneSong.time / fadeIn) : 1);
+  }
+  music?.fade(zoneMusic.raceTrackFade ?? musicFadeIn(music.time));
+}
+
+/** Ends the zone song at once (the race is over). */
+function endZoneSong(): void {
+  zoneSong?.stop(true);
+  zoneSong = undefined;
+  zoneMusic.phase = "off";
+}
+
+/** Plays whichever music the race has now: the zone song while the zone mode has it. */
+function playMusic(): void {
+  if (zoneMusic.phase === "zone") zoneSong?.play();
+  else music?.play();
 }
 
 /** Each frame, after the cars moved and the camera followed: tyre trails, sparks, explosions. */
@@ -1640,6 +1743,7 @@ function updateWearEffects(s: Session, dt: number): void {
   }
   s.sparks.update(dt, camera);
   s.explosions.update(dt, camera);
+  s.zone.update(dt, camera);
   const player = s.cars[0];
   if (player) s.shadows.follow(player.model.position);
 }
