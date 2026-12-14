@@ -1876,8 +1876,9 @@ td button.listening {
   font: 500 calc(1.4 * var(--u)) / 1.35 var(--body);
 }
 
-/* The dial, bottom right: speed round the outside, the boost bar (left) and health (right)
-   inside, the speed in the middle and a mark per stored boost at the bottom. */
+/* The dial, bottom right: the engine speed round the outside, the boost bar (left, bolt) and
+   health (right, shield) inside, the speed and the gear in the middle, and a bolt per stored
+   boost at the bottom. */
 .rh-speedo {
   right: var(--m);
   bottom: var(--m);
@@ -1913,10 +1914,33 @@ td button.listening {
   stroke-width: 7;
 }
 
-.rh-speed {
-  stroke: url(#rh-speed);
+/* The engine speed: white, red in the band (whose ticks are red too), pulsing at the limiter. */
+.rh-redzone {
+  stroke: rgb(245 28 28 / 0.45);
   stroke-width: 10;
-  transition: stroke-dasharray 0.08s linear;
+}
+
+.rh-rpm {
+  stroke: #fff;
+  stroke-width: 10;
+  transition:
+    stroke-dasharray 0.08s linear,
+    stroke 0.12s;
+}
+
+.rh-speedo.redline .rh-rpm {
+  stroke: var(--rh-accent);
+}
+
+.rh-speedo.limit .rh-rpm {
+  animation: rh-pulse 0.12s ease-in-out infinite alternate;
+}
+
+.rh-ring-label {
+  font: 700 8px / 1 var(--body);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  fill: rgb(255 255 255 / 0.5) !important;
 }
 
 .rh-boost,
@@ -1953,6 +1977,10 @@ td button.listening {
   stroke-width: 2.2;
 }
 
+.rh-ticks line.red {
+  stroke: var(--rh-accent);
+}
+
 .rh-dial text {
   fill: #fff;
   text-anchor: middle;
@@ -1972,26 +2000,73 @@ td button.listening {
   fill: rgb(255 255 255 / 0.7) !important;
 }
 
-.rh-side {
-  font: 800 12px / 1 var(--display);
-  fill: rgb(255 255 255 / 0.5) !important;
+/* The bars' icons: the bolt lights up when the bar is full, the shield takes the health's
+   colour and pulses with it when low. */
+.rh-dial .rh-boost-icon {
+  fill: rgb(255 255 255 / 0.35);
+  transition: fill 0.2s;
 }
 
+.rh-speedo.boost-full .rh-dial .rh-boost-icon {
+  fill: var(--rh-boost);
+  filter: drop-shadow(0 0 3px var(--rh-boost));
+}
+
+.rh-dial .rh-health-icon {
+  fill: var(--rh-health);
+}
+
+.rh-speedo.low .rh-dial .rh-health-icon {
+  animation: rh-pulse 0.5s ease-in-out infinite alternate;
+}
+
+/* The stored boosts: an outlined bolt each, filled when stored; the newest pops, and all glow
+   when the four are stored. */
 .rh-dial .rh-mark {
-  fill: rgb(255 255 255 / 0.15);
+  fill: none;
+  stroke: rgb(255 255 255 / 0.3);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: center;
   transition: fill 0.2s;
 }
 
 .rh-dial .rh-mark.on {
   fill: var(--rh-boost);
+  stroke: var(--rh-boost);
+}
+
+.rh-dial .rh-mark.pop {
+  animation: rh-pop 0.4s ease-out;
+}
+
+.rh-speedo.boosts-full .rh-mark.on {
+  filter: drop-shadow(0 0 3px var(--rh-boost));
+}
+
+@keyframes rh-pop {
+  40% {
+    transform: scale(1.5);
+  }
 }
 
 /* The gear, inside the dial under the units, and a note (boost ready, health low) left of
    the dial. */
+.rh-gear-chip {
+  fill: rgb(255 255 255 / 0.08);
+  stroke: rgb(255 255 255 / 0.35);
+  stroke-width: 1;
+  transition: stroke 0.12s;
+}
+
+.rh-speedo.redline .rh-gear-chip {
+  stroke: var(--rh-accent);
+}
+
 .rh-dial .rh-gear {
-  font: 800 16px / 1 var(--display);
+  font: 800 15px / 1 var(--display);
   font-style: oblique 12deg;
-  fill: var(--rh-accent);
 }
 
 .rh-tag {

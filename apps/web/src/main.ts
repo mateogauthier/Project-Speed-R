@@ -229,6 +229,18 @@ post.samples = Math.min(graphics.samples, renderer.capabilities.maxSamples);
 const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 const maxSamples = renderer.capabilities.maxSamples;
 
+/**
+ * Where the HUD's red band starts (ours): the lowest engine speed at which the gearbox shifts up,
+ * so the needle crosses it as a gear runs out and stays in it only at the top of the last gear.
+ */
+function redlineRpm(e: { maxRpm: number; upshiftRpm: number[] }): number {
+  const shifts = e.upshiftRpm.slice(0, -1).filter((r) => r > 0 && r < e.maxRpm);
+  return shifts.length ? Math.min(...shifts) : e.maxRpm * REDLINE_SHARE;
+}
+
+/** Ours: the red band's start when the car has no gears to shift (a share of the top speed). */
+const REDLINE_SHARE = 0.85;
+
 /** The track's screen filter, from the options; the `nopost`, `ps2post` and `wiipost` flags win. */
 function screenFilter(): Graphics["filter"] {
   return noPost ? "off" : ps2Post ? "ps2" : wiiPost ? "wii" : graphics.filter;
@@ -1566,6 +1578,11 @@ function frameUpdate(now: number): void {
         lowHealth: state.lowHealth,
         boosts: state.boosts,
         gear: state.gear,
+        rpm: state.rpm,
+        maxRpm: s.engine.maxRpm,
+        redlineRpm: redlineRpm(s.engine),
+        neutral: !vehicle.handling.engine.engaged,
+        reversing: vehicle.handling.state.reversing,
         wrongWay: racer.wrongWay,
         finalLap: notes.finalLap > 0,
         splits: splitRows(race, session.cars, 6),
