@@ -10,9 +10,12 @@
  * so bright things leave trails. All of it works on the screen's 8-bit colour values, as the PS2
  * did, not on linear light.
  *
+ * The player car's effects (game `CarScreenEffect`) change the settings and the palette's rows
+ * each frame (`setCarEffects`); the filter lowers the glow's share by the boost effect and mixes
+ * the zone's emblem into it.
+ *
  * Not done: the pre-capture (a copy taken at an earlier render layer, `0x0050b660`), the car's
- * effects that change the settings each frame (`0x004e3560`, `0x004f84d0`) and the extra palette
- * rows they bring in (`0x004e38f0`), and the light-ray overlay (`0x0050aed0`).
+ * extra warm tint (`0x004f84d0`) and the light-ray overlay (`0x0050aed0`).
  */
 
 import * as THREE from "three";
@@ -34,6 +37,9 @@ const PS2_ASPECT = 640 / 448;
  */
 const BILINEAR_SPREAD = 0.41;
 const BSPLINE_SPREAD = 0.577;
+
+/** The glow's share of the view drops by this much of the boost effect (`0x005ec024`). */
+const SUM_PER_BOOST = 0.3;
 
 /** Ours: the widest glow blur, in texels each side. */
 const MAX_BLUR_RADIUS = 16;
@@ -136,6 +142,17 @@ export function gradingPalette(
     out[i * 4 + 3] = 255;
   }
   return out;
+}
+
+/**
+ * One frame's car effects (`0x004e3560`, `0x004e38f0`, `0x0050a020`): the track's settings with
+ * the effects added, the palette's rows, the boost effect (0 to 1) and the emblem's strength.
+ */
+export interface CarPostEffects {
+  settings: PostSettings;
+  rows: readonly GradingRow[];
+  boost: number;
+  emblem: number;
 }
 
 /** What one frame draws, from the settings (`0x0043cb70` clamps them, `0x0050a020` uses them). */
@@ -291,16 +308,34 @@ const BLUR_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** The 128 × 128 sum laid over the view: the glow and the trails, each with its alpha. */
+/**
+ * The 128 × 128 sum laid over the view: the glow and the trails, each with its alpha, then the
+ * zone's emblem blended over them (`0x0050a020`: the `pyros` texture, as tall as the view and
+ * square on the screen, centred, its alpha times the strength).
+ */
 const SUM_FRAGMENT = /* glsl */ `
   uniform sampler2D glow;
   uniform sampler2D trails;
   uniform float glowAlpha;
   uniform float trailsAlpha;
+  uniform sampler2D emblem;
+  uniform float emblemAlpha;
+  uniform float emblemWidth;
+  uniform bool emblemSrgb;
   varying vec2 vUv;
+  ${ENCODE}
   void main() {
     vec3 c = min(vec3(1.0), texture2D(glow, vUv).rgb * glowAlpha);
     c = min(vec3(1.0), c + texture2D(trails, vUv).rgb * trailsAlpha);
+    if (emblemAlpha > 0.0) {
+      float x = (vUv.x - 0.5) / emblemWidth + 0.5;
+      if (x >= 0.0 && x <= 1.0) {
+        vec4 e = texture2D(emblem, vec2(x, vUv.y));
+        // The sum holds screen values; a texture read as sRGB comes back linear.
+        vec3 ec = emblemSrgb ? encodeSrgb(e.rgb) : e.rgb;
+        c = mix(c, ec, e.a * emblemAlpha);
+      }
+    }
     gl_FragColor = vec4(c, 1.0);
   }
 `;
@@ -360,7 +395,17 @@ function target(size: number): THREE.WebGLRenderTarget {
  */
 export class PostEffects {
   exact = false;
+  /** The zone's emblem (`pyros`); without it the emblem isn't drawn. */
+  emblem: THREE.Texture | null = null;
   private plan: PostPlan | null = null;
+  /** The track's settings and grading texture (`configure`). */
+  private base: PostSettings | null = null;
+  private grading: GradingImage | null = null;
+  /** What the palette was last made from. */
+  private paletteKey = "";
+  /** This frame's boost effect and emblem strength (`setCarEffects`). */
+  private boost = 0;
+  private emblemStrength = 0;
   private readonly scene: THREE.WebGLRenderTarget;
   private readonly view = target(VIEW_SIZE);
   private readonly glow = target(GLOW_SIZE);
@@ -426,6 +471,10 @@ export class PostEffects {
         trails: { value: null },
         glowAlpha: { value: 0 },
         trailsAlpha: { value: 0 },
+        emblem: { value: null },
+        emblemAlpha: { value: 0 },
+        emblemWidth: { value: 1 },
+        emblemSrgb: { value: false },
       }),
       final: material(FINAL_FRAGMENT, {
         scene: { value: this.scene.texture },
@@ -449,27 +498,53 @@ export class PostEffects {
   }
 
   /**
-   * Sets the track's settings and grading texture (the palette is made once: without the car's
-   * effects the only row is the setting's, with weight 1). `null` turns the filter off.
+   * Sets the track's settings and grading texture (without the car's effects the only row is the
+   * setting's, with weight 1). `null` turns the filter off.
    */
   configure(settings: PostSettings | null, grading: GradingImage | null = null): void {
+    this.base = settings;
+    this.grading = grading;
+    this.boost = 0;
+    this.emblemStrength = 0;
+    this.paletteKey = "";
     if (!settings) {
       this.plan = null;
       return;
     }
+    this.use(settings, [{ row: settings.gradientRow, weight: 1 }]);
+    this.trailsReset = true;
+  }
+
+  /**
+   * The player car's effects for the next frames (game `CarScreenEffect`); `null` goes back to the
+   * track's own settings. Ignored while the filter is off.
+   */
+  setCarEffects(effects: CarPostEffects | null): void {
+    const base = this.base;
+    if (!base) return;
+    this.boost = effects ? Math.min(Math.max(effects.boost, 0), 1) : 0;
+    this.emblemStrength = effects?.emblem ?? 0;
+    if (effects) this.use(effects.settings, effects.rows);
+    else this.use(base, [{ row: base.gradientRow, weight: 1 }]);
+  }
+
+  /** Plans the frames from `settings`, and makes the palette from `rows` when they changed. */
+  private use(settings: PostSettings, rows: readonly GradingRow[]): void {
     const plan = postPlan(settings);
+    const grading = this.grading;
     if (plan.grading && grading) {
-      const rows = [{ row: settings.gradientRow, weight: 1 }];
-      this.palette.image.data!.set(
-        gradingPalette(grading, rows, settings.brightness, settings.contrast, settings.midpoint),
-      );
-      this.palette.needsUpdate = true;
+      const { brightness, contrast, midpoint } = settings;
+      const key = JSON.stringify([rows, brightness, contrast, midpoint]);
+      if (key !== this.paletteKey) {
+        this.paletteKey = key;
+        this.palette.image.data!.set(gradingPalette(grading, rows, brightness, contrast, midpoint));
+        this.palette.needsUpdate = true;
+      }
     } else {
       // Ours: no texture, no tint (the original would tint towards black).
       plan.grading = false;
     }
     this.plan = plan;
-    this.trailsReset = true;
   }
 
   get enabled(): boolean {
@@ -539,10 +614,17 @@ export class PostEffects {
       materials.sum.uniforms.glowAlpha!.value = plan.glow ? plan.bloomAlpha : 0;
       materials.sum.uniforms.trails!.value = this.trails[0]!.texture;
       materials.sum.uniforms.trailsAlpha!.value = plan.persistence ? plan.persistenceAlpha : 0;
+      const emblem = this.emblem;
+      const sum = materials.sum.uniforms;
+      sum.emblem!.value = emblem;
+      sum.emblemAlpha!.value = emblem ? this.emblemStrength : 0;
+      // Square on the screen: as tall as the view, so this share of its width.
+      sum.emblemWidth!.value = this.size.y / Math.max(this.size.x, 1);
+      sum.emblemSrgb!.value = emblem?.colorSpace === THREE.SRGBColorSpace;
       this.pass(materials.sum, this.sum);
     }
     const final = materials.final.uniforms;
-    final.sumAlpha!.value = lit ? 1 : 0;
+    final.sumAlpha!.value = lit ? 1 - SUM_PER_BOOST * this.boost : 0;
     final.blurAlpha!.value = plan.blurAlpha;
     final.useSmooth!.value = sizes.smooth;
     final.sumSize!.value.set(sizes.view.width, sizes.view.height);

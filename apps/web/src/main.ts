@@ -84,6 +84,7 @@ import {
   musicFadeIn,
   zoneSongName,
   ZoneMusic,
+  CarScreenEffect,
   findCarModel,
   formatRaceTime,
   HumanDriver,
@@ -561,6 +562,8 @@ interface Session {
   zones: number;
   /** The zone's camera is on. */
   zoneCamera: boolean;
+  /** The player car's effects on the screen filter (screen-effect.ts in game). */
+  screen: CarScreenEffect;
   /** The cars' shadows from the sun (sun-shadows.ts). */
   shadows: SunShadows;
   /** Every car, the player's first. */
@@ -968,6 +971,9 @@ async function start(setup: Setup): Promise<void> {
     world.add(explosions.group);
     const zone = new ZoneEffect((await assetTexture("game/fx/camera_flash.png")) ?? null);
     world.add(zone.group);
+    // The zone's emblem in the screen filter (`pyros`, found by the car's effect object).
+    post.emblem?.dispose();
+    post.emblem = (await assetTexture("game/fx/pyros.png")) ?? null;
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     // The models' own animation (glows, banners, screens, the obstacles' lights), before the
@@ -994,6 +1000,7 @@ async function start(setup: Setup): Promise<void> {
       zone,
       zones: 0,
       zoneCamera: false,
+      screen: new CarScreenEffect(),
       shadows,
       race: raceSim.race,
       vehicle,
@@ -1542,6 +1549,16 @@ function frameUpdate(now: number): void {
       updateRaceHud(race);
     }
   }
+  if (session?.post[0] && post.enabled) {
+    const [settings, grading] = session.post;
+    const screen = session.screen;
+    post.setCarEffects({
+      settings: screen.apply(settings, grading !== null),
+      rows: screen.rows(settings.gradientRow),
+      boost: screen.boost,
+      emblem: screen.emblem(session.tick * STEP),
+    });
+  }
   post.render(scene, camera);
   session?.jumbotron.capture();
 }
@@ -1648,6 +1665,15 @@ function carEffectsTick(s: Session): void {
   );
   for (const at of fired) void audio?.playOnce(EXPLOSION_EVENT, [at.x, at.y, at.z]);
   zoneTick(s);
+  const hs = s.vehicle.handling.state;
+  s.screen.update(STEP, {
+    boostLevel: hs.boostLevel,
+    speedupFlash: hs.speedupFlash > 0,
+    jumping: hs.jump.active,
+    speed: s.vehicle.state.speed,
+    maxSpeed: s.vehicle.handling.settings.maxSpeed,
+    zones: hs.zones,
+  });
 }
 
 /**

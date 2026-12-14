@@ -80,6 +80,8 @@ Read (2026-12-13; the flash quads' node type and the particles' depth settings d
 
 The particles don't move, so a car in the zone drives into a cloud of them that keeps being thrown 95 m ahead, round and over the road, changing colour.
 
+The zone also changes the screen filter: the track's colour grade gives way to two random rows of the grading texture, with more tint, glow, trails and blur, a flash on entering and leaving, and an emblem that grows with each zone ([post-effects.md](post-effects.md#the-cars-effects)).
+
 In the port: `packages/game/src/zone-effect.ts` (the placing, the counts, the settings) and `apps/web/src/zone-effect.ts` (drawn for the player's car). Ours: one track point ahead, not one per branch; the flashes face the camera (their node is deduced to be a billboard); the particles test against the depth buffer, so the car hides them.
 
 ## Shadows

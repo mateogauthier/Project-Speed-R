@@ -404,6 +404,12 @@ export interface HandlingState {
   boostKick: number;
   /** Seconds left of a speed-up pad's push (`speedup_square_duration` from the last touch). */
   speedupTime: number;
+  /**
+   * The speed-up's second timer (`+0x528`): 0.2 s from each speed-up given (`0x004d8710`),
+   * counted down every tick (`0x004d8fe0`). While it runs, the screen effect counts the car as
+   * boosting at level 1 (`0x004e38f0`; screen-effect.ts).
+   */
+  speedupFlash: number;
   /** Speed below which the boost pushes (`+0x424`). */
   speedLimit: number;
   /** Direction of the boost's push (`+0x410`); zero when there is none. */
@@ -558,6 +564,7 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     zones: 0,
     boostKick: 0,
     speedupTime: 0,
+    speedupFlash: 0,
     speedLimit: s.boostMaxSpeed[0],
     thrust: new THREE.Vector3(),
     boosts: s.boostbarStartingBoosts,

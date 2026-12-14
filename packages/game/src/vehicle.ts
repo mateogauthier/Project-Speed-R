@@ -19,7 +19,7 @@ import { carContact, type HitCar, type HitKind, tailToss } from "./carfu-hits.ts
 import { changeHealth, HEALTH_CRUSHED_WRECK_SECONDS } from "./handling/bars.ts";
 import { ROOF_CONTACT_RADII } from "./handling/edge.ts";
 import { wheelAnchor } from "./handling/forces.ts";
-import { Handling } from "./handling/handling.ts";
+import { Handling, SPEEDUP_FLASH_SECONDS } from "./handling/handling.ts";
 import { handlingSettings, type HandlingSettings, type SpeedClass } from "./handling/settings.ts";
 import {
   type CarfuInput,
@@ -772,6 +772,8 @@ export class Vehicle {
     if (onPad && !this.onPad && handling.body.speed ** 2 >= SPEEDUP_SOUND_MIN_SPEED2) {
       handling.state.sounds.speedup = true;
     }
+    // Ours: a touch's start also starts the speed-up's second timer, as `0x004d8710` does.
+    if (onPad && !this.onPad) handling.state.speedupFlash = SPEEDUP_FLASH_SECONDS;
     this.onPad = onPad;
     handling.update(
       dt,

@@ -114,6 +114,8 @@ export function boostThrust(h: Handling): void {
     st.boostKick -= h.dt;
     body.addForce(st.thrust, BOOST_KICK * s.mass);
   }
+  // The speed-up's second timer runs down every tick (0x004d8fe0).
+  st.speedupFlash -= h.dt;
   const pad = st.speedupTime > 0;
   if (pad) st.speedupTime = Math.max(0, st.speedupTime - h.dt);
   if ((st.boostLevel === 0 && !pad) || !(body.speed < st.speedLimit)) return;

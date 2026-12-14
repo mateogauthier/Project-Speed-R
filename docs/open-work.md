@@ -29,4 +29,5 @@ What's known to be missing or wrong in the prototype, with where to look. Writte
 
 - Championship and profile data (`SRPlayerProfile`, `SRChampionshipVehicle`, points `0x00406e60`), replays, cheats.
 - **The zone**: its look in PCSX2 (the particles' depth settings and the flashes' node are deduced, [executable/car-effects.md](executable/car-effects.md#the-zone)).
+- **The Wii's screen filter**: the grade over the whole picture through the road and car mask is read but not built ([executable/post-effects.md](executable/post-effects.md#the-wii)); whether to offer it as an option is open.
 - A history rewrite of four early `re/tooling` commits that carried machine-specific settings (`ba37d91`, `ab2085f`, `76958cb`, `b6aa59f`) was left for the end.

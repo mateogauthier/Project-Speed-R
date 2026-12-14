@@ -98,6 +98,8 @@ const ZONE_MIN_SPEED = 20;
 const BOOST_KICK_SECONDS = 0.2;
 /** A speed-up needs a thrust direction at least this long, squared (`0x005ebe3c`). */
 const SPEEDUP_MIN_THRUST2 = 0.1;
+/** The speed-up's second timer (`+0x528`), set by `0x004d8710`. */
+export const SPEEDUP_FLASH_SECONDS = 0.2;
 /** The boost bar fills above this speed, by up to `BOOST_FILL_MAX_EXCESS` of speed over it. */
 const BOOST_FILL_SPEED = 55;
 const BOOST_FILL_MAX_EXCESS = 10;
@@ -162,14 +164,16 @@ export class Handling {
    * A speed-up (`0x004d8710`, read in part): a source (the start boost, a speed-up pad, a whole
    * turn in a jump) gives the car a speed-up pad's push for `speedup_square_duration` and the
    * boost's opening kick, unless the car's thrust direction is nothing (it faces against the
-   * track). Ours: one push at a time, where the original keeps a list of sources, each pushing
-   * once; its second 0.2 s timer (`+0x528`) has no reader found. Returns whether it was given.
+   * track), and starts its second 0.2 s timer (`+0x528`, `HandlingState.speedupFlash`). Ours: one
+   * push at a time, where the original keeps a list of sources, each pushing once. Returns whether
+   * it was given.
    */
   speedup(): boolean {
     const st = this.state;
     if (st.thrust.lengthSq() < SPEEDUP_MIN_THRUST2) return false;
     st.speedupTime = this.settings.speedupSquareDuration;
     st.boostKick = BOOST_KICK_SECONDS;
+    st.speedupFlash = SPEEDUP_FLASH_SECONDS;
     st.sounds.speedup = true;
     return true;
   }
