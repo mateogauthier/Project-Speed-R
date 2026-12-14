@@ -1988,7 +1988,7 @@ td button.listening {
 }
 
 .rh-digits {
-  font: 800 46px / 1 var(--display);
+  font: 800 42px / 1 var(--display);
   font-style: oblique 12deg;
   letter-spacing: 1px;
 }
@@ -2065,7 +2065,7 @@ td button.listening {
 }
 
 .rh-dial .rh-gear {
-  font: 800 15px / 1 var(--display);
+  font: 800 14px / 1 var(--display);
   font-style: oblique 12deg;
 }
 

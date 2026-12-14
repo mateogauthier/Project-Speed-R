@@ -126,11 +126,14 @@ const SHIELD =
 /** An icon path placed in a w × h box at x, y. */
 const icon = (d: string, x: number, y: number, w: number, h: number, cls: string) =>
   `<path class="${cls}" d="${d}" transform="translate(${x} ${y}) scale(${w} ${h})" vector-effect="non-scaling-stroke"/>`;
-/** The boost (left) and health (right) arcs, inside it, filling upwards. */
-const BOOST_FROM = 160;
-const BOOST_TO = 262;
-const HEALTH_FROM = 380;
-const HEALTH_TO = 278;
+/**
+ * The boost (left) and health (right) arcs, inside it, filling upwards; they stop short of the
+ * top, which keeps the ring's label clear.
+ */
+const BOOST_FROM = 165;
+const BOOST_TO = 250;
+const HEALTH_FROM = 375;
+const HEALTH_TO = 290;
 
 function speedoSvg(): string {
   const ticks: string[] = [];
@@ -145,24 +148,24 @@ function speedoSvg(): string {
   }
   // The stored boosts: one bolt each, along the ring's opening.
   const marks: string[] = [];
-  for (let i = 0; i < BOOST_MARKS; i++) marks.push(icon(BOLT, 70 + i * 16, 163, 11, 15, "rh-mark"));
+  for (let i = 0; i < BOOST_MARKS; i++) marks.push(icon(BOLT, 71 + i * 16, 164, 10, 14, "rh-mark"));
   return `<svg class="rh-dial" viewBox="0 0 200 200" aria-hidden="true">
     <circle class="rh-face" cx="${C}" cy="${C}" r="97"/>
     <path class="rh-track" d="${arc(88, SPEED_FROM, SPEED_TO)}"/>
     <path class="rh-redzone" d="${arc(88, SPEED_FROM, SPEED_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <path class="rh-rpm" d="${arc(88, SPEED_FROM, SPEED_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <g class="rh-ticks">${ticks.join("")}</g>
-    <text class="rh-ring-label" x="${C}" y="44">rpm</text>
+    <text class="rh-ring-label" x="${C}" y="47">rpm</text>
     <path class="rh-track thin" d="${arc(62, BOOST_FROM, BOOST_TO)}"/>
     <path class="rh-boost" d="${arc(62, BOOST_FROM, BOOST_TO)}" pathLength="100" stroke-dasharray="0 100"/>
     <path class="rh-track thin" d="${arc(62, HEALTH_FROM, HEALTH_TO)}"/>
     <path class="rh-health" d="${arc(62, HEALTH_FROM, HEALTH_TO)}" pathLength="100" stroke-dasharray="0 100"/>
-    ${icon(BOLT, 38, 122, 12, 16, "rh-boost-icon")}
-    ${icon(SHIELD, 149, 122, 13, 16, "rh-health-icon")}
-    <text class="rh-digits" x="${C}" y="111">000</text>
-    <text class="rh-units" x="${C}" y="131">km/h</text>
-    <rect class="rh-gear-chip" x="${C - 14}" y="139" width="28" height="21" rx="5"/>
-    <text class="rh-gear" x="${C}" y="155.5">N</text>
+    ${icon(BOLT, 51, 109, 11, 15, "rh-boost-icon")}
+    ${icon(SHIELD, 138, 109, 12, 15, "rh-health-icon")}
+    <text class="rh-digits" x="${C}" y="104">000</text>
+    <text class="rh-units" x="${C}" y="122">km/h</text>
+    <rect class="rh-gear-chip" x="${C - 12}" y="133" width="24" height="19" rx="4"/>
+    <text class="rh-gear" x="${C}" y="147.5">N</text>
     <g class="rh-marks">${marks.join("")}</g>
   </svg>`;
 }
