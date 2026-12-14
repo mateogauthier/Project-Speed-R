@@ -1375,11 +1375,16 @@ function frameUpdate(now: number): void {
       const controlsFor = (v: Vehicle): VehicleControls | DriverControls => {
         if (!demo) {
           // Every tick reads the player (`0x0042cf40`), so a press made while the car can't
-          // drive is used up there and not kept for later. Ours: no input while held on the
-          // grid (the original's state 1 allows all but the boost).
+          // drive is used up there and not kept for later. Held on the grid (state 1) every
+          // input but the boost is read, and the car only revs its engine for the start boost.
           const stateFour = v.state.destroyed;
+          const beforeStart = race.held(v);
           return humanDriverControls(
-            human.tick({ enabled: race.canDrive(v) && !stateFour, stateFour }),
+            human.tick({
+              enabled: (race.canDrive(v) || beforeStart) && !stateFour,
+              beforeStart,
+              stateFour,
+            }),
           );
         }
         return race.canDrive(v) ? demoControls : NO_INPUT;

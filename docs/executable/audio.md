@@ -138,5 +138,5 @@ Ours: the loops start at random points so the layers don't restart together, par
 
 - What sets the per-car flag `+0x4b2` bit 0 (the AI's engine updates, impacts, skid and scrape all need it), and what bit 1 of `+0x4b0` is (it silences car-to-car impacts).
 - The envelope kinds other than volume (20, 21) and the curve kinds; check against the linked FMOD code.
-- The music playlist's starting position; the slow-motion dip in the music (`0x004d89c0`, unchecked: down to 0.25); the zone mode (`0x00438070`, the `Zone` subgroup's tracks).
+- The music playlist's starting position; the slow-motion dip in the music (`0x004d89c0`, unchecked: down to 0.25); the zone song in full (`0x00438070`, `0x00438320`, read in part: in a one-player race the zone's start asks for it; the race track fades out over the smoothstep, the zone song plays once loaded, and when it ends, or after 15 s, the race track comes back with its 2 s fade-in; which `Zone` event it picks isn't read).
 - The speech manager (which line, when, the allies' and rivals' lines) and the menu sounds: not read yet.

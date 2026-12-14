@@ -146,10 +146,14 @@ export function brake(h: Handling): void {
 /** Below this speed, with no throttle, the car is stopped dead. */
 const STOP_SPEED = 0.2;
 
-/** Constant drag along the motion (`0x004de030`). The slipstream factor isn't modelled yet. */
+/**
+ * Constant drag along the motion (`0x004de030`). The slipstream factor isn't modelled yet. Ours:
+ * with the clutch out (on the grid) the car also stops dead with the throttle open, standing in
+ * for the original's body, which is disabled there.
+ */
 export function linearFriction(h: Handling): void {
   const { settings: s, body } = h;
-  if (body.speed < STOP_SPEED && h.throttle <= 0) {
+  if (body.speed < STOP_SPEED && (h.throttle <= 0 || !h.engine.engaged)) {
     body.newVelocity = new THREE.Vector3();
     return;
   }

@@ -134,6 +134,8 @@ Arguments: a name, a cut flag and a remember flag (read).
 
 ## Events (`0x004c3df0`)
 
+The zone (read, `0x004c3760` from `0x004d85a0`): a human driver's view switches to `ZoneMode` (camera state `0x103`); its entry has other offsets and a stronger boost widening of the field of view (`fov_boost_modifier`), and isn't selectable. Not implemented.
+
 Unconfirmed, **not reviewed yet**: game events switch to the `FalloutTest`, `ExplosionIminent`, `DestroyedTest`, `FinishedRace` and `ZoneMode` configs, depending on the car's state, and set the state word (`1` to freeze, `0x102` back to normal, `0x103` for zone mode).
 
 ## Our implementation

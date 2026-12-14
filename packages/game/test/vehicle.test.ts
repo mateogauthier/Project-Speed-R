@@ -13,6 +13,7 @@ import {
   RESPAWN_HEIGHT,
   setHealth,
   Simulation,
+  startBoostRpm,
   TrackGuide,
   Vehicle,
   WRECK_SECONDS,
@@ -175,6 +176,47 @@ describe("Vehicle", () => {
     expect(Math.abs(car.state.position.x)).toBeLessThan(1);
     expect(car.body.translation().y).toBeCloseTo(RESPAWN_HEIGHT, 1);
     expect(car.state.velocity.length()).toBeLessThan(1);
+  });
+});
+
+describe("Vehicle on the grid", () => {
+  const throttle = (t: number): DriverControls => ({
+    driver: true,
+    throttle: t,
+    steering: 0.5,
+    strafe: 0,
+    boost: true,
+    slide: false,
+  });
+
+  /** Lets the car settle, holds it for 4 s with the throttle `rev`, then starts the race. */
+  function start(rev: number, rpm?: number) {
+    const { car, sim } = setup();
+    for (let i = 0; i < 60; i++) sim.step(() => idle);
+    const before = car.body.translation();
+    car.held = true;
+    for (let i = 0; i < 240; i++) sim.step(() => throttle(rev));
+    const held = { rpm: car.handling.engine.rpm, moved: before.z - car.body.translation().z };
+    if (rpm !== undefined) car.handling.engine.rpm = rpm;
+    car.held = false;
+    sim.step(() => throttle(1));
+    return { car, held };
+  }
+
+  it("revs the engine with the clutch out, and the car stays put without boosting", () => {
+    const { held } = start(1);
+    expect(held.rpm).toBe(settings.engine_max_rpm);
+    expect(Math.abs(held.moved)).toBeLessThan(0.01);
+  });
+
+  it("gives the start boost to an engine within 1000 of 6000 rpm at the start (0x004d84f0)", () => {
+    expect([5000, 5001, 6999, 7000].map(startBoostRpm)).toEqual([false, true, true, false]);
+    const revved = start(0, 6500).car.handling.state;
+    expect(revved.speedupTime).toBeGreaterThan(0);
+    expect(revved.boostKick).toBeGreaterThan(0);
+    // Held at the limiter, or not revved at all: no boost.
+    expect(start(1).car.handling.state.speedupTime).toBe(0);
+    expect(start(0).car.handling.state.speedupTime).toBe(0);
   });
 });
 

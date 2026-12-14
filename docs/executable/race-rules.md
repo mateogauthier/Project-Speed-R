@@ -131,6 +131,14 @@ No timer, no hysteresis. The HUD (`0x0042b540`) shows `/WrongWay` on every tick 
 
 **Driver listener** (`0x004b8fc0`, read): mode events 9, 10, 11 and 12 set the driver states 5, 1, 1 and 2; ignored in states 9, 10 and 11.
 
+### The start boost (read)
+
+In driver states 5 (intro) and 1 (held) the state change (`0x004b9630`) puts the engine's clutch out (`car+0x8b4` `+0x18` = 0), keeps the engine running and disables the car's body (`0x004d88e0`), so nothing moves it. State 1 also sets the controls bit, so every input but the boost is read ([player-input.md](player-input.md)); with the clutch out the throttle only revs the engine, by twice `engine_rev_loss_per_sec` a second less the loss ([vehicle-handling.md](vehicle-handling.md#engine-and-gears)), up to `engine_max_rpm`, and it falls by the loss when released.
+
+On entering state 2 the clutch goes in and the body is enabled; coming from state 1, `0x004d84f0` checks the engine: within 1000 of 6000 rpm (5000 to 7000, both constants in the code), the car gets a speed-up (`0x004d8710`, the speed-up pad's push with the boost's opening kick, [vehicle-handling.md](vehicle-handling.md#boost)), and a human's view gets a world effect (`0x0044c290`, kind 6; not read). With the game's rates (6000 to 12000 rpm a second, 8000 at most) a throttle held through the lights ends at the limiter and misses; the player has to rev to the window and hold it there by pulsing the throttle. The AI takes its own start boost by a roll ([ai.md](ai.md)).
+
+A tutorial lesson (`0x004758d0`, named `start_boost`; its update `0x00475740`) gives the player half a bar and passes when the boost level is 1 to 3 at a check it makes; what it checks isn't read.
+
 ### Ending the race
 
 - **Event 6** (`0x00414ff0`, read) is posted by `0x004b9630` when a driver enters state 6 for the first time and is in **1st place** (stats `+0x34` = 1), or is human while the mode id global `0x005ed7a8` is 8 (a mode not identified). Then: if no human is still racing (state 2), phase 6 at once; otherwise the **30 s time limit** is armed. Deduced: once the winner finishes, the humans still racing have 30 s.

@@ -63,9 +63,17 @@ Ours: no water (we have no water flags per wheel), and at most one new point a f
 - the **debris** (`0x003f64d0`, as the obstacles' hull pieces, [track-loading.md](track-loading.md#obstacles)): direction and speed from (vx, |3 vy|, vz), or (0, 3, 0) for a car at rest, at least 30; `GEO_DEBRIS` four times with spread 0.6 and `GEO_HULL_PIECES` once with spread 1, each piece living 1.25 s;
 - for a human, a camera effect (`0x004c3800` with 0.2 and 0.5), and the camera's own wreck states (`DestroyedTest`, `ExplosionIminent`, [camera.md](camera.md)).
 
-The update also throws a stream of smoke behind a car in some car-fu and bar states (velocity-directed, 120 a second with chance 0.75 a frame); it isn't reached in a single race.
+**The low-health smoke** (read 2026-12-13). The explosion's update (`0x004cda10`) also throws its cartoon smoke from the car that holds it, 120 particles a second (dt · 120, on frames where a random draw is above 0.25), when the driver is in state 4 (out of health), or its bars' low-health flag (`+0x61`) is set outside state 0, or a replay plays back a frame recorded as low health (the replay recorder `0x004ba7d0` stores state 4 for a racing driver with low health; its player `0x003c07c0`). But a driver takes the explosion only on its wreck (state 0, `0x004b9630`) and gives it back on the respawn (`0x004bdd00`, through `0x004f7860`), and state 0 is the one state the test leaves out, so in a race the stream is never reached. No other reader of the low-health flag draws anything: the HUD's (`0x0042b540`) pulses the health curve and the low-health glyph ([../formats/menudefs.md](../formats/menudefs.md)), and the engine trail turns red as the health drops ([Engine trail](#engine-trail)).
 
 Ours: the ribbons' life, colours and spread and the plain burst's direction (straight up) aren't read; the flash is alpha-blended; the hull pieces fall under 9.81 without turning. Not done: the theme particles (`explosion_theme_money`, `level_explosion_theme_default`), the camera effects and the rumble. The PS2 models have `GEO_DEATH` and `GEO_HULL_PIECES` but no `GEO_DEBRIS`; the Wii models' `GEO_DEBRIS` is in their undecoded display lists.
+
+## The zone
+
+Read in part (2026-12-13). Each driver has a zone effect (`+0x1c0`, `vehicle_zone_effects`, built by `0x004ef4e0`): a particle system of up to 1000 particles, fed by eight emitters (`zone_emitter`, `0x004eeb60`) and changed by modifiers named `age_death`, `position`, `bound_update`, `grow_fade` and `color` (`0x004ee850`); the other set-ups (`0x004eed90`, `0x004ee6d0`) aren't read.
+
+The update (`0x004ed420`) shows the effect while the car is in the zone (boost level 4) and hides it after. While shown, it asks the track for points within 95 m of the car (`0x00464bb0`) and, at each, places the emitters around the track's cross-section, at a radius of 3 times a value the track gives there (`0x004650f0`; deduced: its width): seven of them at angles that turn with time (3 · t times a per-emitter rate, plus 15 · k, tables `0x005c2af0`, `0x005c2b10`, `0x005c2b30`; the units aren't checked), the eighth at a random angle and a random distance up to 50 along. Each emits 120 · dt particles a tick (now and then one when that rounds to 0), the eighth twice as many. So the car drives into a tunnel of particles that wraps the road ahead. The render step (`0x004fe310`) shows a driver's effect only in that driver's view, in game modes other than 1 (`0x004edce0`).
+
+Not read yet: the emitters' settings (one is built with 0.5 and 7.5), the modifiers' colours, sizes and lives, the texture, and the tables' values. Not implemented.
 
 ## Shadows
 

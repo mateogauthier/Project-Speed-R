@@ -332,6 +332,14 @@ export class Race {
     return r !== undefined && (r.state === "racing" || r.state === "wreck");
   }
 
+  /**
+   * Whether a car is held on the grid (driver state 1): its player's controls are read, all but
+   * the boost, and the throttle revs the engine for the start boost.
+   */
+  held(vehicle: Vehicle): boolean {
+    return this.racers.find((x) => x.vehicle === vehicle)?.state === "held";
+  }
+
   /** Skips the intro (the original's card calls `GABeginRace` on a click). */
   beginRace(): void {
     if (this.phase === "intro") this.enter("ready");
@@ -391,7 +399,12 @@ export class Race {
 
   /** Mode events 9–12 (`0x004b8fc0`): set every unfinished driver's state. */
   private setDrivers(state: DriverState): void {
-    for (const r of this.racers) if (!r.finished) r.state = state;
+    for (const r of this.racers) {
+      if (r.finished) continue;
+      r.state = state;
+      // Intro and held: the clutch is out until the start (`0x004b9630` cases 5 and 1).
+      r.vehicle.held = state === "intro" || state === "held";
+    }
   }
 
   private updatePhase(dt: number): void {
