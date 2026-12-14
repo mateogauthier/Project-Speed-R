@@ -395,10 +395,21 @@ export interface HandlingState {
   /** 0 none, 1–3 boosts, 4 the zone (`+0x41c`), and the seconds left of it. */
   boostLevel: number;
   boostTime: number;
+  /**
+   * How many times a boost has started the zone (`+0x420`, raised by `0x004d85a0`); a hyperspin
+   * that comes back to level 4 doesn't count. The zone's camera and song start with it.
+   */
+  zones: number;
   /** Seconds left of the push a boost starts with (`+0x428`). */
   boostKick: number;
   /** Seconds left of a speed-up pad's push (`speedup_square_duration` from the last touch). */
   speedupTime: number;
+  /**
+   * The speed-up's second timer (`+0x528`): 0.2 s from each speed-up given (`0x004d8710`),
+   * counted down every tick (`0x004d8fe0`). While it runs, the screen effect counts the car as
+   * boosting at level 1 (`0x004e38f0`; screen-effect.ts).
+   */
+  speedupFlash: number;
   /** Speed below which the boost pushes (`+0x424`). */
   speedLimit: number;
   /** Direction of the boost's push (`+0x410`); zero when there is none. */
@@ -550,8 +561,10 @@ export function createHandlingState(s: HandlingSettings): HandlingState {
     gravityBlend: 0,
     boostLevel: 0,
     boostTime: 0,
+    zones: 0,
     boostKick: 0,
     speedupTime: 0,
+    speedupFlash: 0,
     speedLimit: s.boostMaxSpeed[0],
     thrust: new THREE.Vector3(),
     boosts: s.boostbarStartingBoosts,

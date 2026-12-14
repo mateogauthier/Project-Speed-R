@@ -41,6 +41,10 @@ The player car models (`game/models/vNN_<name>/vNNg<code>p.nif`, the ones `findC
 
 With both discs, 23 of the 25 player models are Wii models. Sweet Tooth (v24) and Chim Chim (v25) have no Wii model and keep the PS2 one, along with its texture upgrades. `manifest.json` counts the outcomes under `upgrades.wii.models`.
 
+## Screen filter files
+
+Each Wii track has its own `post_settings.xml` and a 256 × 256, 24-bit `grading.tga` (rows stored bottom-up). The extractor copies the settings and writes the texture as PNG next to the PS2's, under `tracks/tNN/wii/`, for the web app's Wii screen filter ([executable/post-effects.md](../executable/post-effects.md#the-wii)). Skorost (t06) has none, since the Wii has no such track.
+
 ## Texture matching
 
 Texture names are **not** unique across files: a car's `a` and `p` models each embed their own `VnnTbs1`, and on the Wii the two are different atlases. So a PS2 texture is matched by file first:

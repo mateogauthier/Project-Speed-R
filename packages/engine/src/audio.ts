@@ -472,12 +472,15 @@ export class StreamVoice {
     return this.element.currentTime;
   }
 
-  /** Stops it over the event's fade-out time (FMOD stops an event that way unless told not to). */
-  stop(): void {
+  /**
+   * Stops it over the event's fade-out time (FMOD stops an event that way unless told not to),
+   * or at once when `immediate`.
+   */
+  stop(immediate = false): void {
     if (this.stopped) return;
     this.stopped = true;
     const ctx = this.audio.context;
-    const fadeOut = Math.max(0, this.event.fadeOut) / 1000;
+    const fadeOut = immediate ? 0 : Math.max(0, this.event.fadeOut) / 1000;
     this.fader.gain.setTargetAtTime(0, ctx.currentTime, fadeOut / 4 || 0.001);
     setTimeout(
       () => {

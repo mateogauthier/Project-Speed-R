@@ -19,7 +19,7 @@ import { carContact, type HitCar, type HitKind, tailToss } from "./carfu-hits.ts
 import { changeHealth, HEALTH_CRUSHED_WRECK_SECONDS } from "./handling/bars.ts";
 import { ROOF_CONTACT_RADII } from "./handling/edge.ts";
 import { wheelAnchor } from "./handling/forces.ts";
-import { Handling } from "./handling/handling.ts";
+import { Handling, SPEEDUP_FLASH_SECONDS } from "./handling/handling.ts";
 import { handlingSettings, type HandlingSettings, type SpeedClass } from "./handling/settings.ts";
 import {
   type CarfuInput,
@@ -123,12 +123,12 @@ export interface VehicleOptions {
 
 /** Height above its resting height at which a car is put on the grid (ours). */
 const SPAWN_CLEARANCE = 0.1;
+/** A speed-up's sound needs at least this squared speed (`0x005ebe3c`). */
+const SPEEDUP_SOUND_MIN_SPEED2 = 0.1;
 /**
  * A contact point at most this far from the scenery counts as touching it (m, ours): Rapier also
  * reports contacts a little before the shapes meet.
  */
-/** A speed-up's sound needs at least this squared speed (`0x005ebe3c`). */
-const SPEEDUP_SOUND_MIN_SPEED2 = 0.1;
 const TOUCH_DISTANCE = 0.01;
 /** The car-fu targets are looked for within this distance (`0x004dbfc0`). */
 const TARGET_RANGE = 100;
@@ -156,6 +156,26 @@ function destroyedControls(input: VehicleControls | DriverControls): DriverContr
     ...(lifeSupport && { carfu: { lifeSupport } }),
   };
 }
+
+/**
+ * On the grid only the throttle counts: it revs the engine, whose clutch is out. Ours: the
+ * original reads every input there but the boost, and its car's body is disabled, so nothing
+ * else could move it.
+ */
+function heldControls(input: VehicleControls | DriverControls): DriverControls {
+  const throttle = "driver" in input ? input.throttle : input.throttle - input.brake;
+  return { driver: true, throttle, steering: 0, strafe: 0, boost: false, slide: false };
+}
+
+/** The start boost: at the start the engine is within this of `START_BOOST_RPM` (`0x004d84f0`). */
+const START_BOOST_RPM = 6000;
+const START_BOOST_RPM_RANGE = 1000;
+
+/** Whether an engine at `rpm` when the race starts earns the start boost (`0x004d84f0`). */
+export function startBoostRpm(rpm: number): boolean {
+  return Math.abs(rpm - START_BOOST_RPM) < START_BOOST_RPM_RANGE;
+}
+
 /**
  * The respawn's slots across the road, in the order tried (`0x005bfbf0`): profile points 4 (the
  * centre), 3, 5, 2 and 6.
@@ -377,6 +397,13 @@ export class Vehicle {
   private readonly roadFilter = groups(0xffff, GROUP_ROAD);
   private guideIndex = 0;
   private boostHeld = false;
+  /**
+   * Driver states 5 (intro) and 1 (held before the start), set by the race (`0x004b9630`): the
+   * engine runs with the clutch out, so the throttle only revs it, and the car stays put.
+   */
+  held = false;
+  /** `held` on the last update, to catch the start. */
+  private wasHeld = false;
   /** The latest step's length and steering input (+ left), for the visible wheels. */
   private lastDt = 0;
   private steering = 0;
@@ -701,7 +728,18 @@ export class Vehicle {
     const { body, handling } = this;
     // A wrecked driver doesn't drive, and the engine is off.
     const { wrecked, destroyed } = this.recovery;
-    const controls = wrecked ? NO_CONTROLS : destroyed ? destroyedControls(input) : input;
+    const controls = wrecked
+      ? NO_CONTROLS
+      : destroyed
+        ? destroyedControls(input)
+        : this.held
+          ? heldControls(input)
+          : input;
+    // The start (`0x004b9630` case 2 from state 1): the clutch goes in, and an engine revved to
+    // within 1000 of 6000 rpm gives the car a speed-up (`0x004d84f0`).
+    handling.engine.engaged = !this.held;
+    if (this.wasHeld && !this.held && startBoostRpm(handling.engine.rpm)) handling.speedup();
+    this.wasHeld = this.held;
     handling.state.wrecked = this.recovery.wrecked;
     if (this.ghostTime > 0) {
       this.ghostTime -= dt;
@@ -734,6 +772,8 @@ export class Vehicle {
     if (onPad && !this.onPad && handling.body.speed ** 2 >= SPEEDUP_SOUND_MIN_SPEED2) {
       handling.state.sounds.speedup = true;
     }
+    // Ours: a touch's start also starts the speed-up's second timer, as `0x004d8710` does.
+    if (onPad && !this.onPad) handling.state.speedupFlash = SPEEDUP_FLASH_SECONDS;
     this.onPad = onPad;
     handling.update(
       dt,

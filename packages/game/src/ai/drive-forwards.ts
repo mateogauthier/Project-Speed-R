@@ -38,9 +38,11 @@ export class DriveForwards {
   recoverySteering = 0;
   /**
    * The start boost was rolled (`+0x38`): taken once, when racing, as the speed-up square's push
-   * (`0x004d8710`). Ours: there is no such push yet, so it is only cleared.
+   * (`0x004d8710`).
    */
   startBoost: boolean;
+  /** Set on the tick the start boost is taken; the car's AI gives the push (`VehicleAi`). */
+  startBoostNow = false;
   private readonly stuckCos: number;
   private readonly fullCos: number;
   private readonly halfCos: number;
@@ -147,7 +149,8 @@ export class DriveForwards {
         );
       }
     }
-    if (this.startBoost && race.racing) this.startBoost = false;
+    this.startBoostNow = this.startBoost && race.racing;
+    if (this.startBoostNow) this.startBoost = false;
     if (throttleWeight !== 0) list.add(Channel.Throttle, throttleWeight, throttle, lock);
     if (steeringWeight !== 0) list.add(Channel.Steering, steeringWeight, steering, lock);
   }

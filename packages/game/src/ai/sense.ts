@@ -294,6 +294,7 @@ export class VehicleAi {
     const others = race ? race.racers.map((r) => r.vehicle) : this.vehicle.peers;
     const ctx = senseVehicle(this.vehicle, this.driver, race, others, this.relations);
     const inputs = this.driver.update(dt, ctx);
+    if (this.driver.driveForwards.startBoostNow) this.vehicle.handling.speedup();
     return {
       driver: true,
       throttle: inputs.throttle,

@@ -52,6 +52,8 @@ export interface WiiUpgradeLayer {
    * {@link WII_MODEL_PATTERN}, the Wii archive has it, and every visible mesh decodes.
    */
   model(nifPath: string): Promise<nif.NifFile | undefined>;
+  /** A Wii file's bytes (`path` relative to the game root), if the archive has it. */
+  read(path: string): Promise<Uint8Array | undefined>;
   /** Count of texture outcomes so far, for the extraction report. */
   readonly outcomes: Readonly<Record<WiiTextureOutcome, number>>;
   /** Count of model outcomes so far (only for paths matching {@link WII_MODEL_PATTERN}). */
@@ -134,6 +136,10 @@ export function wiiUpgradeLayer(zip: ZipArchive): WiiUpgradeLayer {
   return {
     outcomes,
     modelOutcomes,
+    async read(path) {
+      const entry = zip.find(WII_ZIP_PREFIX + path);
+      return entry ? zip.read(entry) : undefined;
+    },
     async model(nifPath) {
       if (!WII_MODEL_PATTERN.test(nifPath)) return undefined;
       // The same path, or else the folder's only player model: the Wii build names Iodyne's

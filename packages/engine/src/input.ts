@@ -129,24 +129,27 @@ export function axisDeadZone(index: number): number {
  */
 export function defaultBindings(): Bindings {
   return {
+    // Ours (the original has no keyboard map), laid out like the pad: the left hand drives on
+    // W A S D as the left stick does, and the right hand's arrows are the jack jumps, as the right
+    // stick is. No Ctrl: Ctrl+W, with W held, closes the browser's tab.
     keyboard: {
-      accelerate: [key("KeyW"), key("ArrowUp")],
-      brake: [key("KeyS"), key("ArrowDown")],
-      steerLeft: [key("KeyA"), key("ArrowLeft")],
-      steerRight: [key("KeyD"), key("ArrowRight")],
+      accelerate: [key("KeyW")],
+      brake: [key("KeyS")],
+      steerLeft: [key("KeyA")],
+      steerRight: [key("KeyD")],
       strafeLeft: [key("KeyQ")],
       strafeRight: [key("KeyE")],
       boost: [key("Space")],
-      shuntLeft: [],
-      shuntRight: [],
-      spin: [],
-      handBrake: [],
-      jackForward: [],
-      jackBack: [],
-      jackLeft: [],
-      jackRight: [],
-      jumpJack: [],
-      lifeSupport: [],
+      shuntLeft: [key("KeyZ")],
+      shuntRight: [key("KeyX")],
+      spin: [key("KeyF")],
+      handBrake: [key("Slash")],
+      jackForward: [key("ArrowUp")],
+      jackBack: [key("ArrowDown")],
+      jackLeft: [key("ArrowLeft")],
+      jackRight: [key("ArrowRight")],
+      jumpJack: [key("ShiftRight")],
+      lifeSupport: [key("ShiftLeft")],
       camera: [key("KeyC")],
       reset: [key("KeyR")],
       pause: [key("Escape")],
@@ -192,6 +195,25 @@ export function mergeBindings(saved: unknown): Bindings {
     }
   }
   return out;
+}
+
+/**
+ * Keyboard bindings saved before every action had a default key: each action left with none
+ * gets its default keys that no other action uses there. For loading older saves only; in newer
+ * ones an empty action is the player's choice.
+ */
+export function fillUnboundKeys(bindings: Bindings): Bindings {
+  const defaults = defaultBindings().keyboard;
+  const keyboard = { ...bindings.keyboard };
+  const used = new Set(
+    ACTIONS.flatMap((a) => keyboard[a]).flatMap((b) => (b.device === "key" ? [b.code] : [])),
+  );
+  for (const a of ACTIONS) {
+    if (keyboard[a].length) continue;
+    keyboard[a] = defaults[a].filter((b) => b.device !== "key" || !used.has(b.code));
+    for (const b of keyboard[a]) if (b.device === "key") used.add(b.code);
+  }
+  return { ...bindings, keyboard };
 }
 
 /** Guesses the controller family from a `Gamepad.id` string (vendor ID or product name). */

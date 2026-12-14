@@ -32,7 +32,10 @@ import {
   Jumbotron,
   NifAnimator,
   mergeBindings,
+  fillUnboundKeys,
   PostEffects,
+  POST_MASK_CAR_LAYER,
+  POST_MASK_ROAD_LAYER,
   type GradingImage,
   type Action,
   type AssetSource,
@@ -81,6 +84,9 @@ import {
   type LoopCommand,
   MusicPlaylist,
   musicFadeIn,
+  zoneSongName,
+  ZoneMusic,
+  CarScreenEffect,
   findCarModel,
   formatRaceTime,
   HumanDriver,
@@ -138,6 +144,7 @@ import { EngineTrail, SpeedLines, type EffectTextures, type TrailOutlet } from "
 import { ObstacleMeshes } from "./obstacle-meshes.ts";
 import { Explosions } from "./explosion.ts";
 import { Sparks } from "./sparks.ts";
+import { ZoneEffect } from "./zone-effect.ts";
 import { SunShadows } from "./sun-shadows.ts";
 import { TyreTrails, type WheelLocators } from "./tyre-trails.ts";
 import { padMeshes } from "./pad-meshes.ts";
@@ -155,6 +162,10 @@ let audioLoad: Promise<GameAudio | null> | undefined;
 let playlist: MusicPlaylist | undefined;
 /** The music track playing, if any. */
 let music: StreamVoice | undefined;
+/** The music's zone mode, and the zone song while it plays (docs/executable/audio.md#music). */
+const zoneMusic = new ZoneMusic();
+let zoneSong: StreamVoice | undefined;
+let zoneSongEnded = false;
 const loadAudio = () =>
   (audioLoad ??= GameAudio.load(assets).then((a) => {
     audio = a;
@@ -174,7 +185,7 @@ for (const type of ["keydown", "pointerdown"] as const) {
   window.addEventListener(type, () => {
     if (paused) return;
     audio?.resume();
-    music?.play();
+    playMusic();
   });
 }
 
@@ -191,8 +202,10 @@ const controlsMenu = $("controls");
 const resultsMenu = $("results");
 const hud = $("hud");
 
-// Version 2: the original's action set and pad defaults (2026-12-07); older saves are dropped.
-const BINDINGS_KEY = "speed-r.bindings.v2";
+// Version 3: a default key for every action (2026-12-13). Version 2 (the original's action set
+// and pad defaults, 2026-12-07) is read once and its unbound actions filled; older are dropped.
+const BINDINGS_KEY = "speed-r.bindings.v3";
+const BINDINGS_KEY_V2 = "speed-r.bindings.v2";
 
 // --- Rendering --------------------------------------------------------------------------------
 
@@ -216,15 +229,30 @@ post.samples = Math.min(graphics.samples, renderer.capabilities.maxSamples);
 const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 const maxSamples = renderer.capabilities.maxSamples;
 
-/** The track's screen filter, from the options; the `nopost` and `ps2post` flags win. */
+/** The track's screen filter, from the options; the `nopost`, `ps2post` and `wiipost` flags win. */
 function screenFilter(): Graphics["filter"] {
-  return noPost ? "off" : ps2Post ? "ps2" : graphics.filter;
+  return noPost ? "off" : ps2Post ? "ps2" : wiiPost ? "wii" : graphics.filter;
+}
+
+/**
+ * The filter's settings and grading for the options: the Wii's (extracted from the Wii data, in
+ * the track's `wii/`) for the Wii filter, else the PS2's (also when the Wii's are missing).
+ */
+function activePost(s: Session): [PostSettings | null, GradingImage | null] {
+  return screenFilter() === "wii" && s.wiiPost[0] ? s.wiiPost : s.post;
 }
 
 function configurePost(): void {
   const filter = screenFilter();
   post.exact = filter === "ps2";
-  post.configure(filter === "off" ? null : (session?.post[0] ?? null), session?.post[1] ?? null);
+  const wii = filter === "wii" && session?.wiiPost[0] != null;
+  post.mode = wii ? "wii" : "ps2";
+  // The car's effects differ by platform too; a switch starts them again.
+  if (session && session.screen.platform !== post.mode) {
+    session.screen = new CarScreenEffect(Math.random, post.mode);
+  }
+  const [settings, grading] = session ? activePost(session) : [null, null];
+  post.configure(filter === "off" ? null : settings, grading);
 }
 
 /** Applies changed graphics options at once and saves them. */
@@ -307,6 +335,7 @@ async function assetTexture(path: string): Promise<THREE.Texture | undefined> {
   }
 }
 
+/** A track's screen filter: its `post_settings.xml` and `grading.png` in `dir`, null if missing. */
 async function trackPost(dir: string): Promise<[PostSettings | null, GradingImage | null]> {
   const settings = await text(`${dir}/post_settings.xml`)
     .then(parsePostSettings)
@@ -354,6 +383,9 @@ let manifest: AssetManifest;
 let tracks: TrackEntry[] = [];
 let cars: CarEntry[] = [];
 let cameraConfigs: VehicleCameraConfig[] = [];
+/** The camera the zone switches to (`0x004c3760`), if `cameras.xml` has it. */
+const ZONE_CAMERA = "ZoneMode";
+let zoneCamera: VehicleCameraConfig | undefined;
 
 async function loadCatalogue(): Promise<void> {
   manifest = await assets.manifest();
@@ -391,7 +423,9 @@ async function loadCatalogue(): Promise<void> {
       },
     ];
   });
-  cameraConfigs = parseVehicleCameras(await text("game/cameras.xml")).filter((c) => c.selectable);
+  const cameras = parseVehicleCameras(await text("game/cameras.xml"));
+  cameraConfigs = cameras.filter((c) => c.selectable);
+  zoneCamera = cameras.find((c) => c.name === ZONE_CAMERA);
 
   const trackSelect = $<HTMLSelectElement>("track");
   trackSelect.replaceChildren(...tracks.map((t) => new Option(t.name, t.dir)));
@@ -508,6 +542,8 @@ interface Session {
   setup: Setup;
   /** The track's screen-filter settings and grading, kept for the graphics options. */
   post: [PostSettings | null, GradingImage | null];
+  /** The same from the Wii data, for the Wii filter (nulls without the Wii data). */
+  wiiPost: [PostSettings | null, GradingImage | null];
   /** The race's results were shown (once: the placings, then the end menu, stay as left). */
   resultsShown?: boolean;
   /** The player's speed lines (car-effects.ts). */
@@ -540,6 +576,14 @@ interface Session {
   /** The wrecks' explosion and the cars' sparks (explosion.ts, sparks.ts). */
   explosions: Explosions;
   sparks: Sparks;
+  /** The zone's particle tunnel for the player's car (zone-effect.ts). */
+  zone: ZoneEffect;
+  /** The player's zone count last tick (`HandlingState.zones`): a rise is a new zone. */
+  zones: number;
+  /** The zone's camera is on. */
+  zoneCamera: boolean;
+  /** The player car's effects on the screen filter (screen-effect.ts in game). */
+  screen: CarScreenEffect;
   /** The cars' shadows from the sun (sun-shadows.ts). */
   shadows: SunShadows;
   /** Every car, the player's first. */
@@ -568,6 +612,7 @@ let paused = false;
 let demo = false;
 let noPost = false;
 let ps2Post = false;
+let wiiPost = false;
 /**
  * `#…&telemetry`: logs every step that kicks the player's car along the track's up by more than
  * `KICK_SPEED`, with where the kick came from, to the console and `window.speedrKicks`; and
@@ -632,7 +677,7 @@ function writeHash(setup: Setup, go: boolean): void {
     opp: String(setup.opponents),
     seed: String(setup.seed),
   });
-  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}${ps2Post ? "&ps2post" : ""}${telemetry ? "&telemetry" : ""}`;
+  const flags = `${go ? "&go" : ""}${demo ? "&demo" : ""}${aiDebug ? "&aiDebug" : ""}${noPost ? "&nopost" : ""}${ps2Post ? "&ps2post" : ""}${wiiPost ? "&wiipost" : ""}${telemetry ? "&telemetry" : ""}`;
   history.replaceState(null, "", `#${p}${flags}`);
 }
 
@@ -653,6 +698,7 @@ function applyHash(): boolean {
   demo = p.has("demo");
   noPost = p.has("nopost");
   ps2Post = p.has("ps2post");
+  wiiPost = p.has("wiipost");
   telemetry = p.has("telemetry");
   startAt = Number(p.get("at")) || 0;
   return p.has("go");
@@ -726,6 +772,7 @@ async function start(setup: Setup): Promise<void> {
       aiText,
       rivals,
       [postSettings, grading],
+      wiiPost,
     ] = await Promise.all([
       counted(loadRapier()),
       counted(json<TrackLayout>(`${dir}/layout.json`)),
@@ -760,6 +807,7 @@ async function start(setup: Setup): Promise<void> {
         ),
       ),
       counted(trackPost(dir)),
+      counted(trackPost(`${dir}/wii`)),
     ]);
 
     loading.say(ourText().buildingTrack);
@@ -770,7 +818,10 @@ async function start(setup: Setup): Promise<void> {
     const hidden = new URLSearchParams(location.hash.slice(1)).get("hide")?.split(",") ?? [];
     if (hidden.length) env.traverse((o) => void (hidden.includes(o.name) && (o.visible = false)));
     world.add(road, env);
-    if (profiles) world.add(await trackCaps(dir, layout, setup.layout, profiles));
+    const caps = profiles ? await trackCaps(dir, layout, setup.layout, profiles) : null;
+    if (caps) world.add(caps);
+    // The road and its caps for the Wii filter's mask.
+    for (const part of [road, caps]) part?.traverse((o) => o.layers.enable(POST_MASK_ROAD_LAYER));
     scene.add(world);
     world.updateMatrixWorld(true);
     const roadMeshes: CollisionMesh[] = meshesFromScene(road);
@@ -838,6 +889,7 @@ async function start(setup: Setup): Promise<void> {
     const vehicle = raceSim.vehicles[0]!;
     // The original draws the model at the car's `magical_scale`.
     carModel.scale.setScalar(vehicle.modelScale);
+    carModel.traverse((o) => o.layers.enable(POST_MASK_CAR_LAYER));
     scene.add(carModel);
     const carList: Car[] = [
       {
@@ -945,6 +997,11 @@ async function start(setup: Setup): Promise<void> {
       ribbons: await assetTexture("game/fx/explosion_ribbons.png"),
     });
     world.add(explosions.group);
+    const zone = new ZoneEffect((await assetTexture("game/fx/camera_flash.png")) ?? null);
+    world.add(zone.group);
+    // The zone's emblem in the screen filter (`pyros`, found by the car's effect object).
+    post.emblem?.dispose();
+    post.emblem = (await assetTexture("game/fx/pyros.png")) ?? null;
 
     const chase = new ChaseCamera(camera, cameraConfigs[0]!);
     // The models' own animation (glows, banners, screens, the obstacles' lights), before the
@@ -957,6 +1014,7 @@ async function start(setup: Setup): Promise<void> {
     session = {
       setup,
       post: [postSettings, grading],
+      wiiPost,
       speedLines,
       notes: { finalLap: 0, best: 0, wins: 0, finished: false },
       raceSim,
@@ -968,6 +1026,10 @@ async function start(setup: Setup): Promise<void> {
       obstacles: obstacleMeshes,
       explosions,
       sparks,
+      zone,
+      zones: 0,
+      zoneCamera: false,
+      screen: new CarScreenEffect(),
       shadows,
       race: raceSim.race,
       vehicle,
@@ -1028,6 +1090,8 @@ function stop(): void {
   session.sim.world.free();
   session.jumbotron.dispose();
   session.explosions.dispose();
+  session.zone.dispose();
+  endZoneSong();
   session.sparks.dispose();
   session.shadows.dispose(renderer);
   for (const c of session.cars) c.tyres?.dispose();
@@ -1112,6 +1176,13 @@ function loadBindings(): Bindings {
   try {
     const saved = localStorage.getItem(BINDINGS_KEY);
     if (saved) return mergeBindings(JSON.parse(saved));
+    const older = localStorage.getItem(BINDINGS_KEY_V2);
+    if (older) {
+      const bindings = fillUnboundKeys(mergeBindings(JSON.parse(older)));
+      localStorage.setItem(BINDINGS_KEY, JSON.stringify(bindings));
+      localStorage.removeItem(BINDINGS_KEY_V2);
+      return bindings;
+    }
   } catch {
     // Ignore unreadable saved bindings.
   }
@@ -1202,9 +1273,10 @@ function setPaused(value: boolean): void {
   if (value) {
     audio?.suspend();
     music?.pause();
+    zoneSong?.pause();
   } else {
     audio?.resume();
-    music?.play();
+    playMusic();
   }
   if (pauseScreen) {
     if (value) {
@@ -1365,11 +1437,16 @@ function frameUpdate(now: number): void {
       const controlsFor = (v: Vehicle): VehicleControls | DriverControls => {
         if (!demo) {
           // Every tick reads the player (`0x0042cf40`), so a press made while the car can't
-          // drive is used up there and not kept for later. Ours: no input while held on the
-          // grid (the original's state 1 allows all but the boost).
+          // drive is used up there and not kept for later. Held on the grid (state 1) every
+          // input but the boost is read, and the car only revs its engine for the start boost.
           const stateFour = v.state.destroyed;
+          const beforeStart = race.held(v);
           return humanDriverControls(
-            human.tick({ enabled: race.canDrive(v) && !stateFour, stateFour }),
+            human.tick({
+              enabled: (race.canDrive(v) || beforeStart) && !stateFour,
+              beforeStart,
+              stateFour,
+            }),
           );
         }
         return race.canDrive(v) ? demoControls : NO_INPUT;
@@ -1442,7 +1519,7 @@ function frameUpdate(now: number): void {
       const { state } = vehicle;
       session.chase.update(dt, view);
       updateEngineSounds(session);
-      music?.fade(musicFadeIn(music.time));
+      updateMusic(dt);
       // The cars' effects (car-effects.ts), after the camera moved: the diamonds face it.
       const now = performance.now() / 1000;
       const effectCar = (c: Car) => ({
@@ -1500,6 +1577,16 @@ function frameUpdate(now: number): void {
       originalHud?.update({ ...values, splits: splitRows(race, session.cars, 4) });
       updateRaceHud(race);
     }
+  }
+  const [settings, grading] = session ? activePost(session) : [null, null];
+  if (session && settings && post.enabled) {
+    const screen = session.screen;
+    post.setCarEffects({
+      settings: screen.apply(settings, grading !== null),
+      rows: screen.rows(settings.gradientRow),
+      boost: screen.filterBoost,
+      emblem: screen.emblem(session.tick * STEP),
+    });
   }
   post.render(scene, camera);
   session?.jumbotron.capture();
@@ -1606,6 +1693,92 @@ function carEffectsTick(s: Session): void {
     STEP,
   );
   for (const at of fired) void audio?.playOnce(EXPLOSION_EVENT, [at.x, at.y, at.z]);
+  zoneTick(s);
+  const hs = s.vehicle.handling.state;
+  s.screen.update(STEP, {
+    boostLevel: hs.boostLevel,
+    speedupFlash: hs.speedupFlash > 0,
+    jumping: hs.jump.active,
+    speed: s.vehicle.state.speed,
+    maxSpeed: s.vehicle.handling.settings.maxSpeed,
+    zones: hs.zones,
+  });
+}
+
+/**
+ * One simulation tick of the zone for the player's car (docs/executable/vehicle-handling.md#boost):
+ * its particle tunnel while the boost level is 4; on a new zone (`0x004d85a0`) the `ZoneMode`
+ * camera and the zone song; when the level drops, the selected camera again (`0x004d9ed0`).
+ */
+function zoneTick(s: Session): void {
+  const v = s.vehicle;
+  const hs = v.handling.state;
+  s.zone.step(s.tick * STEP, STEP, v);
+  if (hs.zones > s.zones) {
+    if (zoneCamera) {
+      s.chase.config = zoneCamera;
+      s.zoneCamera = true;
+    }
+    startZoneSong();
+  }
+  s.zones = hs.zones;
+  if (s.zoneCamera && hs.boostLevel !== 4) {
+    s.zoneCamera = false;
+    s.chase.config = cameraConfigs[s.cameraIndex]!;
+  }
+}
+
+/**
+ * The zone asks for its song (`0x00438070`): the race track pauses, and the zone version of the
+ * track playing starts once loaded. Online races count too: each browser has one player.
+ */
+function startZoneSong(): void {
+  const track = playlist?.current;
+  if (!audio || !music || !track) return;
+  zoneMusic.request();
+  music.pause();
+  zoneSong?.stop();
+  zoneSong = undefined;
+  zoneSongEnded = false;
+  const a = audio;
+  void a
+    .playStream(`SR/Music/${zoneSongName(track)}`, () => {
+      zoneSongEnded = true;
+    })
+    .then((voice) => {
+      if (!voice) return;
+      if (zoneMusic.phase !== "zone" || zoneSong) return voice.stop();
+      zoneSong = voice;
+      voice.fade(0);
+      if (!paused) voice.play();
+    });
+}
+
+/** Each frame: the race track's fade, and the zone song's (its event's own fade-in). */
+function updateMusic(dt: number): void {
+  if (zoneMusic.update(dt, zoneSongEnded)) {
+    zoneSong?.stop(true);
+    zoneSong = undefined;
+    if (!paused) music?.play();
+  }
+  if (zoneSong) {
+    const fadeIn = zoneSong.event.fadeIn / 1000;
+    zoneSong.fade(fadeIn > 0 ? Math.min(1, zoneSong.time / fadeIn) : 1);
+  }
+  music?.fade(zoneMusic.raceTrackFade ?? musicFadeIn(music.time));
+}
+
+/** Ends the zone song at once (the race is over). */
+function endZoneSong(): void {
+  zoneSong?.stop(true);
+  zoneSong = undefined;
+  zoneMusic.phase = "off";
+}
+
+/** Plays whichever music the race has now: the zone song while the zone mode has it. */
+function playMusic(): void {
+  if (zoneMusic.phase === "zone") zoneSong?.play();
+  else music?.play();
 }
 
 /** Each frame, after the cars moved and the camera followed: tyre trails, sparks, explosions. */
@@ -1625,6 +1798,7 @@ function updateWearEffects(s: Session, dt: number): void {
   }
   s.sparks.update(dt, camera);
   s.explosions.update(dt, camera);
+  s.zone.update(dt, camera);
   const player = s.cars[0];
   if (player) s.shadows.follow(player.model.position);
 }

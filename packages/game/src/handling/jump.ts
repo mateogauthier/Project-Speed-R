@@ -28,6 +28,9 @@ const JUMP_SPIN_MIN_TIME = 0.01;
 const JUMP_TURN_MIN_SPIN = 0.5;
 const JUMP_TURN_MIN_TIME = 0.1;
 
+/** A jump's roll or pitch beyond this counts as a whole turn, for a speed-up (rad, `0x005ebf9c`). */
+const WHOLE_TURN = (3 * Math.PI) / 2;
+
 const TWO_PI = 2 * Math.PI;
 const tmp = new THREE.Vector3();
 
@@ -50,8 +53,8 @@ export function jumpStartOrEnd(h: Handling, track: TrackFrame): void {
   const j = st.jump;
   const path = track.jump;
   if (j.active && (!path || path.piece !== j.piece || st.jumpRefused)) {
-    // A whole turn (270° or more) of roll or pitch earns a speed-up (`0x004d8710`); speed-ups
-    // aren't implemented yet, so the angles are only cleared.
+    // A whole turn (more than 270°) of roll or pitch earns a speed-up (`0x004d8710`).
+    if (Math.abs(j.roll) > WHOLE_TURN || Math.abs(j.pitch) > WHOLE_TURN) h.speedup();
     j.active = false;
     j.roll = 0;
     j.pitch = 0;

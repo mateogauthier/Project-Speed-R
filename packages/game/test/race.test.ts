@@ -277,6 +277,9 @@ describe("Race", () => {
     const race = new Race(guide, [a.vehicle]);
     expect(race.phase).toBe("ready");
     expect(race.canDrive(a.vehicle)).toBe(false);
+    // Held: the clutch is out and the throttle revs the engine for the start boost.
+    expect(race.held(a.vehicle)).toBe(true);
+    expect(a.vehicle.held).toBe(true);
     const lights: string[] = [];
     let green = -1;
     for (let i = 0; i < 60 * 5; i++) {
@@ -288,6 +291,8 @@ describe("Race", () => {
     expect(lights).toEqual(["off", "red", "amber", "green"]);
     expect(green).toBeCloseTo(READY_SECONDS + LIGHTS_SECONDS, 1);
     expect(race.canDrive(a.vehicle)).toBe(true);
+    expect(race.held(a.vehicle)).toBe(false);
+    expect(a.vehicle.held).toBe(false);
     expect(RED_AT).toBe(1);
     expect(AMBER_AT).toBe(2);
   });

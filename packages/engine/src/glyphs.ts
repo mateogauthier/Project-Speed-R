@@ -45,6 +45,17 @@ const KEYS: Record<string, string> = {
   Enter: "Enter",
   Backspace: "Backspace",
   Tab: "Tab",
+  Slash: "/",
+  Backslash: "\\",
+  Period: ".",
+  Comma: ",",
+  Semicolon: ";",
+  Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Minus: "-",
+  Equal: "=",
+  Backquote: "`",
 };
 
 /** Text label for a binding, using the conventions of the given controller family. */
@@ -55,7 +66,9 @@ export function glyphLabel(binding: Binding, family: ControllerFamily): string {
       if (KEYS[c]) return KEYS[c];
       if (/^Key[A-Z]$/.test(c)) return c.slice(3);
       if (/^Digit\d$/.test(c)) return c.slice(5);
-      if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(c)) return c.replace(/(Left|Right)$/, "");
+      // Which of the pair: both Shifts can be bound (life support and the jump jack).
+      const modifier = /^(Shift|Control|Alt|Meta)(Left|Right)$/.exec(c);
+      if (modifier) return `${modifier[2]} ${modifier[1] === "Control" ? "Ctrl" : modifier[1]}`;
       return c;
     }
     case "button": {

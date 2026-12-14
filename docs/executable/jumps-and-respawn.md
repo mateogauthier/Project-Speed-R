@@ -39,7 +39,7 @@ With `car+0x494` set, the handling update (`0x004e23f0`) runs `0x004e0450`, `0x0
 
 ### End
 
-- **Read** (`0x004d98f0`): on a tick where the car's piece isn't a jump piece any more, the flag is cleared. A roll or pitch of more than 3π/2 (**270°**, `0x005ebf9c`) then gives the car a **speed-up** (`0x004d8710`, read in part: like a speed-up pad, once per source at a time), and both angles are zeroed.
+- **Read** (`0x004d98f0`): on a tick where the car's piece isn't a jump piece any more, the flag is cleared. A roll or pitch of more than 3π/2 (**270°**, `0x005ebf9c`) then gives the car a **speed-up** (`0x004d8710`, [vehicle-handling.md](vehicle-handling.md#boost); `jumpStartOrEnd` calls `Handling.speedup`), and both angles are zeroed.
 - The piece changes when the follower relocates the car (`0x003ec9c0`, every tick); how it picks the piece isn't read.
 - After landing, the normal handling runs again, including the slide rule for a hard landing ([vehicle-handling.md](vehicle-handling.md#slide-state-0x004d9130)).
 
